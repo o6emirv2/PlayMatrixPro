@@ -17,8 +17,14 @@ const startedAt = Date.now();
 
 router.get('/health', (_req, res) => {
   const s = fb.get();
-  res.json({ ok: true, service: 'playmatrix', version: '2.0.0', db: s.mode, uptimeSec: Math.round((Date.now() - startedAt) / 1000), time: Date.now() });
+  res.json({ ok: true, service: 'playmatrix', version: require('../../package.json').version, db: s.mode, ready: fb.dbReady(), dbStatus: s.dbStatus, uptimeSec: Math.round((Date.now() - startedAt) / 1000), time: Date.now() });
 });
+
+function setupView() {
+  const s = fb.get();
+  if (fb.dbReady()) return { ready: true };
+  return { ready: false, status: s.dbStatus, projectId: s.projectId, databaseId: s.databaseId, help: fb.SETUP_HELP[s.dbStatus] || '', checkedAt: s.lastProbeAt };
+}
 
 router.get('/public/config', (_req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -30,9 +36,12 @@ router.get('/public/config', (_req, res) => {
     devAuth: env.devAuth,
     firebase: env.firebase.web,
     config: configService.publicView(),
-    live: live.summary()
+    live: live.summary(),
+    setup: setupView()
   });
 });
+
+router.get('/public/feed', (_req, res) => { const feed = require('../services/feed'); res.set('Cache-Control', 'no-store'); res.json({ ok: true, items: feed.list(20), thresholds: feed.THRESHOLDS }); });
 
 router.get('/public/live', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, ...live.summary() }); });
 

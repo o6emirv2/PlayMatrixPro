@@ -53,12 +53,11 @@ function view() {
 }
 
 async function load() {
-  if (loaded) return;
-  loaded = true;
+  if (loaded || !fb.dbReady()) return;
   try {
     const db = fb.get().db;
-    if (!db) return;
     const snap = await db.collection('config').doc('botStats').get();
+    loaded = true;
     if (!snap.exists) return;
     const saved = snap.data() || {};
     const next = fresh();
@@ -69,7 +68,7 @@ async function load() {
 }
 
 async function save(force = false) {
-  if (!dirty && !force) return;
+  if ((!dirty && !force) || !fb.dbReady()) return;
   try {
     const db = fb.get().db;
     if (!db) return;

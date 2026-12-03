@@ -43,8 +43,8 @@ api.use(express.json({ limit: '64kb' }));
 api.use(limiter({ windowMs: 5 * 60000, max: 900 }));
 api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  if (!fb.get().ready && !['/health', '/public/config', '/public/live'].includes(req.path)) {
-    return res.status(503).json({ ok: false, error: 'SERVICE_UNAVAILABLE', message: messageFor('SERVICE_UNAVAILABLE') });
+  if (!fb.dbReady() && !['/health', '/public/config', '/public/live', '/public/feed'].includes(req.path)) {
+    return res.status(503).json({ ok: false, error: 'SETUP_REQUIRED', message: messageFor('SETUP_REQUIRED') });
   }
   return next();
 });
@@ -72,7 +72,7 @@ const staticOpts = (maxAge) => ({
 app.use('/assets', express.static(path.join(ROOT, 'assets'), { ...staticOpts('7d'), index: false }));
 app.use('/shared', express.static(path.join(ROOT, 'shared'), { ...staticOpts('1d'), index: false }));
 for (const dir of ['games', 'admin', 'legal']) app.use(`/${dir}`, express.static(path.join(ROOT, dir), staticOpts(0)));
-const ROOT_FILES = ['index.html', '404.html', 'robots.txt', 'sitemap.xml', 'site.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'sw.js'];
+const ROOT_FILES = ['index.html', '404.html', 'offline.html', 'robots.txt', 'sitemap.xml', 'site.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'sw.js'];
 app.get('/', (_req, res) => res.sendFile(path.join(ROOT, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }));
 for (const file of ROOT_FILES) app.get(`/${file}`, (_req, res) => res.sendFile(path.join(ROOT, file), { headers: { 'Cache-Control': file.endsWith('.html') || file === 'sw.js' ? 'no-cache' : 'public, max-age=86400' } }));
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
@@ -101,22 +101,51 @@ const server = http.createServer(app);
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
 let flushTimer = null;
+let dataBooted = false;
+let recoveryTimer = null;
+
+/** Veritabanına bağlı açılış işleri (yalnızca bir kez, veritabanı erişilebilir olunca). */
+async function bootData() {
+  if (dataBooted) return;
+  dataBooted = true;
+  await configService.load();
+  for (const g of games.load()) { try { await g.onDatabaseReady?.(); } catch (error) { log.error(`Oyun verisi yüklenemedi: ${g.name}`, error); } }
+  economy.refundOrphanStakes().catch((error) => log.error('Açılış iadesi başarısız', error));
+  social.loadGlobal().catch(() => null);
+  rewards.startScheduler();
+  social.startMaintenance();
+  flushTimer = setInterval(() => economy.weekly.flush().catch(() => null), 30000);
+  flushTimer.unref();
+}
+
+function reportSetup() {
+  const s = fb.get();
+  log.error(`VERİTABANI HAZIR DEĞİL (${s.dbStatus}) — proje: ${s.projectId || '-'}, veritabanı: ${s.databaseId || '-'}. ${fb.SETUP_HELP[s.dbStatus] || ''}`, { detail: s.dbError });
+}
+
+function scheduleRecovery() {
+  if (recoveryTimer || !fb.get().ready) return;
+  recoveryTimer = setInterval(async () => {
+    if (!(await fb.probe())) return;
+    clearInterval(recoveryTimer);
+    recoveryTimer = null;
+    log.info('Veritabanı erişilebilir oldu; servis tam kapasiteyle açılıyor.');
+    await bootData().catch((error) => log.error('Veri açılışı başarısız', error));
+  }, 20000);
+  recoveryTimer.unref();
+}
 
 async function start() {
   fb.init();
-  await configService.load();
+  const dbOk = await fb.probe();
+  if (!dbOk) reportSetup();
   const io = realtime.init(server);
-  for (const g of games.load()) { try { await g.init?.(io); } catch (error) { log.error(`Oyun başlatılamadı: ${g.name}`, error); } }
+  for (const g of games.load()) { try { await g.init?.(io, { dbReady: dbOk }); } catch (error) { log.error(`Oyun başlatılamadı: ${g.name}`, error); } }
+  require('./server/services/metrics').start({ crashProfitFn: () => games.get('crash')?.admin?.state()?.stats?.houseProfit });
   await new Promise((resolve) => server.listen(env.port, resolve));
-  log.info(`PlayMatrix dinleniyor :${env.port}`, { env: env.nodeEnv, db: fb.get().mode, origins: env.allowedOrigins });
-  if (fb.get().ready) {
-    economy.refundOrphanStakes().catch((error) => log.error('Açılış iadesi başarısız', error));
-    social.loadGlobal().catch(() => null);
-    rewards.startScheduler();
-    social.startMaintenance();
-    flushTimer = setInterval(() => economy.weekly.flush().catch(() => null), 30000);
-    flushTimer.unref();
-  }
+  log.info(`PlayMatrix dinleniyor :${env.port}`, { env: env.nodeEnv, db: fb.get().mode, dbStatus: fb.get().dbStatus, origins: env.allowedOrigins });
+  if (dbOk) await bootData();
+  else scheduleRecovery();
 }
 
 let shuttingDown = false;
@@ -128,7 +157,7 @@ async function shutdown(signal) {
   timeout.unref();
   try {
     for (const g of games.load()) { try { await g.shutdown?.(); } catch (error) { log.error(`Oyun kapanışı hatası: ${g.name}`, error); } }
-    await economy.weekly.flush().catch(() => null);
+    if (fb.dbReady()) await economy.weekly.flush().catch(() => null);
   } finally {
     server.close(() => process.exit(0));
     realtime.io?.close();

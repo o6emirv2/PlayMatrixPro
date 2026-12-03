@@ -2,7 +2,7 @@
 import { h, icon, fmtNum, replace } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { toast, confirmDialog, avatar } from '../core/ui.js';
-import { A, getPath, setPath, page, card, grid, stat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration } from './kit.js';
+import { A, getPath, setPath, page, card, grid, stat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration, downloadCsv, csvButton, stamp } from './kit.js';
 
 const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 function markDirty(section) { A.dirty.add(section); document.querySelectorAll(`[data-savebar="${section}"]`).forEach((el) => el.classList.add('is-dirty')); }
@@ -361,7 +361,18 @@ export async function renderAudit() {
       { label: 'Son işlem', render: (x) => ago(x.lastSeen) },
       { label: 'Bitiş', render: (x) => when(x.expiresAt) }
     ], s.sessions)),
-    card('Denetim kaydı', h('div', { class: 'ad-stack' }, filter, listBox)),
+    card('Denetim kaydı', h('div', { class: 'ad-stack' }, filter, listBox), { actions: csvButton(() => {
+      const q = filter.value.trim().toLowerCase();
+      const rows = a.entries.filter((e) => !q || e.action.toLowerCase().includes(q));
+      downloadCsv('denetim', [
+        { label: 'Tarih', value: (e) => stamp(e.at) },
+        { label: 'İşlem', value: (e) => e.action },
+        { label: 'Yönetici', value: (e) => e.actor?.email || '' },
+        { label: 'Hedef', value: (e) => e.target || '' },
+        { label: 'IP', value: (e) => e.ip || '' },
+        { label: 'Ayrıntı', value: (e) => (e.details ? JSON.stringify(e.details) : '') }
+      ], rows);
+    }) }),
     card('Çalışma zamanı olayları', table([
       { label: 'Zaman', render: (e) => when(e.at) },
       { label: 'Düzey', render: (e) => chip(({ error: 'Hata', warn: 'Uyarı', info: 'Bilgi' })[e.level] || e.level, e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : '') },

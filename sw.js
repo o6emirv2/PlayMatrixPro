@@ -1,8 +1,8 @@
 /* PlayMatrix servis çalışanı: çevrimdışı kabuk + görsel/yazı tipi önbelleği. API ve soket asla önbelleğe alınmaz. */
-const VERSION = 'pm-v2.1.0';
+const VERSION = 'pm-v2.2.0';
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
-const PRECACHE = ['/', '/index.html', '/404.html', '/assets/css/core.css', '/assets/css/panels.css', '/assets/css/home.css', '/assets/img/crest-96.webp', '/assets/img/crest-192.webp', '/assets/icons/sprite.svg'];
+const PRECACHE = ['/', '/index.html', '/404.html', '/offline.html', '/assets/js/offline.js', '/assets/css/legal.css', '/assets/css/core.css', '/assets/css/panels.css', '/assets/css/home.css', '/assets/img/crest-96.webp', '/assets/img/crest-192.webp', '/assets/icons/sprite.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(PAGES).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -33,5 +33,5 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(fetch(req).then((res) => {
     if (res.ok && (req.mode === 'navigate' || /\.(js|css|html)$/.test(url.pathname))) { const copy = res.clone(); caches.open(PAGES).then((c) => c.put(req, copy)); }
     return res;
-  }).catch(async () => (await caches.match(req)) || (req.mode === 'navigate' ? caches.match('/') : Response.error())));
+  }).catch(async () => (await caches.match(req)) || (req.mode === 'navigate' ? (await caches.match('/offline.html')) || caches.match('/') : Response.error())));
 });

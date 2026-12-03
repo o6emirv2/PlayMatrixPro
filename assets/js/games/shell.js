@@ -6,6 +6,7 @@ import { onStatus } from '../core/socket.js';
 import { openModal, toast } from '../core/ui.js';
 import { sound } from '../core/sound.js';
 import { openAuth, openUsernameSetup } from '../home/authui.js';
+import { updateWallet } from '../core/appshell.js';
 
 const TITLES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 
@@ -28,7 +29,7 @@ export function renderBar(page, rules) {
   if (p) {
     right.append(
       h('span', { class: 'gbar-user' }, conn),
-      h('span', { class: 'gbar-wallet', id: 'gWallet', title: 'Bakiye' }, icon('chip'), h('b', { id: 'gBalance' }, fmtNum(p.balance)), h('small', {}, 'MC')),
+      h('span', { class: 'gbar-wallet', id: 'gWallet', title: 'Bakiye' }, icon('chip'), h('b', { id: 'gBalance', data: { value: String(p.balance) } }, fmtNum(p.balance)), h('small', {}, 'MC')),
       levelRing(p));
   } else {
     right.append(h('span', { class: 'gbar-user' }, conn), h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => openAuth('login') } }, 'Giriş yap'));
@@ -71,8 +72,7 @@ export async function initGame({ page, rules, onReady }) {
   on('balance', (b) => {
     const el = qs('#gBalance');
     if (!el) return rerender();
-    el.textContent = fmtNum(b);
-    const w = qs('#gWallet'); if (w) { w.classList.remove('is-bump'); void w.offsetWidth; w.classList.add('is-bump'); }
+    updateWallet(el, qs('#gWallet'), b);
   });
   on('registered', (p) => toast({ title: `Hoş geldin, ${p.username}!`, body: `${fmtNum(p.balance)} MC kayıt ödülün hesabında.`, tone: 'gold' }));
   renderBar(page, rules);

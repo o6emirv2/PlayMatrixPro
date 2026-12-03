@@ -202,6 +202,7 @@ module.exports = {
   router,
   init,
   shutdown,
+  onDatabaseReady: () => botStats.load(),
   admin: {
     list: () => tables.adminList(),
     stats: () => tables.adminStats(),

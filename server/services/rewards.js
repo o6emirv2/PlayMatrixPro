@@ -96,6 +96,7 @@ async function distributeWeekly(weekKey = time.previousWeekKey(), { actor = null
     try {
       const r = await economy.credit({ uid: row.uid, amount, reason: 'weekly_reward', key: `weekly_${weekKey}_${rank}`, meta: { weekKey, rank, wagered: row.wagered } });
       winners.push({ ...row, rank, amount, duplicate: r.duplicate });
+      if (!r.duplicate) require('./feed').weeklyPrize({ uid: row.uid, rank, amount });
       if (!r.duplicate) notifications.push(row.uid, { type: 'reward', title: `Haftanın ${rank}. oyuncusu sensin`, body: `${weekKey} haftası aktiflik ödülü olarak ${amount.toLocaleString('tr-TR')} MC hesabına eklendi.` }).catch(() => null);
     } catch (error) { log.error('Haftalık ödül verilemedi', { weekKey, uid: row.uid, error }); }
   }

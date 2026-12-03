@@ -2,7 +2,7 @@
 import { h, icon, fmtNum, replace, debounce } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { toast, avatar, confirmDialog, openModal } from '../core/ui.js';
-import { page, card, grid, stat, table, chip, mc, when, ago, run } from './kit.js';
+import { page, card, grid, stat, table, chip, mc, when, ago, run, downloadCsv, csvButton, stamp } from './kit.js';
 
 const SORTS = [['recent', 'Yeni kayıt'], ['active', 'Son görülen'], ['balance', 'Bakiye'], ['level', 'Seviye']];
 const FILTERS = [['', 'Tümü'], ['online', 'Çevrimiçi'], ['banned', 'Yasaklı']];
@@ -20,11 +20,29 @@ export async function renderUsers(main) {
   const state = { q: '', sort: 'recent', filter: '' };
   try { Object.assign(state, JSON.parse(sessionStorage.getItem('pm_admin_users') || '{}')); } catch (_) { /* yoksay */ }
   const results = h('div', { class: 'ad-results' }, h('div', { class: 'ad-loading' }, h('span', { class: 'spinner' })));
+  let lastUsers = [];
+  const exportBtn = csvButton(() => {
+    if (!lastUsers.length) { toast({ title: 'Dışa aktarılacak kullanıcı yok', tone: 'warn' }); return; }
+    const file = downloadCsv('kullanicilar', [
+      { label: 'UID', value: (u) => u.uid },
+      { label: 'Kullanıcı adı', value: (u) => u.username || '' },
+      { label: 'E-posta', value: (u) => u.email || '' },
+      { label: 'Bakiye (MC)', value: (u) => Number(u.balance) || 0 },
+      { label: 'Seviye', value: (u) => Number(u.level) || 1 },
+      { label: 'E-posta doğrulandı', value: (u) => (u.emailVerified ? 'evet' : 'hayır') },
+      { label: 'Yasaklı', value: (u) => (u.banned ? 'evet' : 'hayır') },
+      { label: 'Susturuldu', value: (u) => (u.muted ? 'evet' : 'hayır') },
+      { label: 'Kayıt', value: (u) => stamp(u.createdAt) },
+      { label: 'Son görülme', value: (u) => (u.online ? 'çevrimiçi' : stamp(u.lastSeenAt)) }
+    ], lastUsers);
+    toast({ title: `${lastUsers.length} kullanıcı dışa aktarıldı`, body: file, tone: 'ok' });
+  });
   const load = async () => {
     try { sessionStorage.setItem('pm_admin_users', JSON.stringify(state)); } catch (_) { /* yoksay */ }
     const qs = new URLSearchParams({ q: state.q, sort: state.sort, filter: state.filter, limit: '80' });
     try {
       const r = await api.get(`/api/admin/users?${qs}`);
+      lastUsers = r.users || [];
       replace(results, table([
         { label: 'Oyuncu', render: (u) => h('span', { class: 'ad-user' }, avatar({ avatar: u.avatar, frame: u.frame, size: 32, online: u.online }), h('span', {}, h('b', {}, u.username || '(profil yok)'), h('small', {}, u.email || u.uid))) },
         { label: 'Bakiye', num: true, render: (u) => mc(u.balance) },
@@ -43,7 +61,7 @@ export async function renderUsers(main) {
   filterSel.addEventListener('change', () => { state.filter = filterSel.value; load(); });
   load();
   return page('Kullanıcılar', 'Bir oyuncuya tıklayarak bakiye, seviye, yaptırım ve profil işlemlerini yap.',
-    card('', h('div', { class: 'ad-stack' }, h('div', { class: 'ad-toolbar' }, search, sortSel, filterSel), results)));
+    card('', h('div', { class: 'ad-stack' }, h('div', { class: 'ad-toolbar' }, search, sortSel, filterSel, exportBtn), results)));
 }
 
 /* ------------------------------ Ayrıntı ------------------------------ */
@@ -135,7 +153,14 @@ export async function renderUser(main, uid) {
     { label: 'Tutar', num: true, render: (r) => h('span', { class: r.delta >= 0 ? 'is-pos' : 'is-neg' }, `${r.delta >= 0 ? '+' : '−'}${fmtNum(Math.abs(r.delta))}`) },
     { label: 'Bakiye', num: true, render: (r) => fmtNum(r.balanceAfter) },
     { label: 'Not', render: (r) => r.meta?.note || r.meta?.game || '' }
-  ], d.ledger, { empty: 'Hareket yok.', cls: 'is-scroll' }));
+  ], d.ledger, { empty: 'Hareket yok.', cls: 'is-scroll' }), { actions: d.ledger.length ? csvButton(() => downloadCsv(`hareketler-${(p.username || uid).toLowerCase()}`, [
+    { label: 'Tarih', value: (r) => stamp(r.at) },
+    { label: 'İşlem', value: (r) => r.label || r.reason },
+    { label: 'Kod', value: (r) => r.reason },
+    { label: 'Tutar (MC)', value: (r) => Number(r.delta) || 0 },
+    { label: 'Bakiye (MC)', value: (r) => Number(r.balanceAfter) || 0 },
+    { label: 'Not', value: (r) => r.meta?.note || r.meta?.game || '' }
+  ], d.ledger)) : null });
 
   /* Oyunlar */
   const stats = p.statsDetail || {};

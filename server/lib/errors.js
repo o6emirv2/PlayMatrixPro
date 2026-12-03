@@ -17,6 +17,7 @@ const MESSAGES = Object.freeze({
   CONFLICT: 'İşlem mevcut durumla çakışıyor.',
   MAINTENANCE: 'Bu bölüm şu an bakımda. Lütfen daha sonra tekrar dene.',
   GAME_DISABLED: 'Bu oyun şu an kapalı.',
+  SETUP_REQUIRED: 'PlayMatrix kısa bir bakımda. Birkaç dakika içinde yeniden açılacak.',
   SERVICE_UNAVAILABLE: 'Sunucu şu an hizmet veremiyor. Lütfen biraz sonra tekrar dene.',
   USERNAME_TAKEN: 'Bu kullanıcı adı alınmış.',
   USERNAME_INVALID: 'Kullanıcı adı 3–16 karakter olmalı; harf, rakam ve alt çizgi kullanabilirsin.',

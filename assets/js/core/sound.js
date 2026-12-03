@@ -41,8 +41,22 @@ const SOUNDS = {
   count: () => tone({ freq: 980, dur: 0.05, type: 'sine', gain: 0.03 })
 };
 
+/* Dokunsal geri bildirim (destekleyen telefonlarda kısa titreşim). Ayrı bir kullanıcı ayarıdır. */
+let haptics = true;
+try { haptics = localStorage.getItem('pm_haptics') !== 'off'; } catch (_) { /* yoksay */ }
+const VIBRATE = { win: [14, 50, 22], cashout: [10, 30, 12], lose: 26, crash: [24, 40, 30], capture: 9, notify: 7, bet: 6, move: 5, card: 5 };
+export const haptic = {
+  get supported() { return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'; },
+  get enabled() { return haptics; },
+  set(on) { haptics = !!on; try { localStorage.setItem('pm_haptics', haptics ? 'on' : 'off'); } catch (_) { /* yoksay */ } },
+  play(name) {
+    if (!haptics || !this.supported || !VIBRATE[name]) return;
+    try { navigator.vibrate(VIBRATE[name]); } catch (_) { /* yoksay */ }
+  }
+};
+
 export const sound = {
-  play(name) { if (!enabled) return; try { SOUNDS[name]?.(); } catch (_) { /* yoksay */ } },
+  play(name) { haptic.play(name); if (!enabled) return; try { SOUNDS[name]?.(); } catch (_) { /* yoksay */ } },
   get enabled() { return enabled; },
   set(on) { enabled = !!on; try { localStorage.setItem('pm_sound', enabled ? 'on' : 'off'); } catch (_) { /* yoksay */ } }
 };

@@ -35,6 +35,8 @@ async function run({ call, step, tokens, wait }) {
     assert.equal(r.ok, true, r.message);
     assert.ok(r.users.total >= 2);
     assert.ok(r.crash && r.bots && r.tables && r.server);
+    assert.ok(Array.isArray(r.metrics.items) && r.metrics.items.length >= 1 && r.metrics.stepMs === 60000);
+    assert.ok(Array.isArray(r.feed));
   });
 
   await step('admin: crash tavanı 100x üstüne çıkarılamaz, kuyruk ve simülasyon çalışır', async () => {

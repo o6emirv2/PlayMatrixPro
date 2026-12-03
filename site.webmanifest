@@ -4,21 +4,100 @@
   "description": "Sanal MC ile Crash, Satranç ve Pişti oyna. Gerçek para içermez.",
   "lang": "tr",
   "dir": "ltr",
-  "start_url": "/?pwa=1",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#0A1D16",
   "theme_color": "#0A1D16",
-  "categories": ["games", "entertainment"],
+  "categories": [
+    "games",
+    "entertainment"
+  ],
   "icons": [
-    { "src": "/assets/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/assets/img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/img/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Crash", "url": "/games/crash/", "icons": [{ "src": "/assets/img/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Satranç", "url": "/games/chess/", "icons": [{ "src": "/assets/img/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Pişti", "url": "/games/pisti/", "icons": [{ "src": "/assets/img/icon-192.png", "sizes": "192x192" }] }
-  ]
+    {
+      "name": "Crash oyna",
+      "short_name": "Crash",
+      "description": "Canlı Crash masasına git",
+      "url": "/games/crash/?source=pwa",
+      "icons": [
+        {
+          "src": "/assets/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Satranç oyna",
+      "short_name": "Satranç",
+      "description": "Bot ya da oyuncuya karşı satranç",
+      "url": "/games/chess/?source=pwa",
+      "icons": [
+        {
+          "src": "/assets/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Pişti oyna",
+      "short_name": "Pişti",
+      "description": "Bot ya da oyuncuya karşı pişti",
+      "url": "/games/pisti/?source=pwa",
+      "icons": [
+        {
+          "src": "/assets/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Günlük çark",
+      "short_name": "Çark",
+      "description": "Günlük ödül çarkını çevir",
+      "url": "/?panel=wheel&source=pwa",
+      "icons": [
+        {
+          "src": "/assets/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "id": "/?source=pwa",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": [
+      "focus-existing",
+      "auto"
+    ]
+  }
 }

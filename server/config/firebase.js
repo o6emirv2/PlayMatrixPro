@@ -67,10 +67,11 @@ function init() {
       const { getFirestore, FieldValue } = require('firebase-admin/firestore');
       const { getAuth } = require('firebase-admin/auth');
       const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount), projectId: serviceAccount.project_id || env.firebase.projectId });
-      const db = getFirestore(app);
+      const dbId = env.firebase.databaseId && env.firebase.databaseId !== '(default)' ? env.firebase.databaseId : '';
+      const db = dbId ? getFirestore(app, dbId) : getFirestore(app);
       try { db.settings({ ignoreUndefinedProperties: true }); } catch (_) { /* settings yalnızca bir kez ayarlanabilir */ }
-      state = { mode: 'firestore', ready: true, db, auth: getAuth(app), FieldValue, projectId: serviceAccount.project_id };
-      log.info('Firebase Admin hazır', { projectId: serviceAccount.project_id });
+      state = { mode: 'firestore', ready: true, db, auth: getAuth(app), FieldValue, projectId: serviceAccount.project_id, databaseId: dbId || '(default)', dbStatus: 'unknown', dbError: null, lastProbeAt: 0 };
+      log.info('Firebase Admin hazır', { projectId: serviceAccount.project_id, databaseId: dbId || '(default)' });
       return state;
     } catch (error) {
       log.error('Firebase Admin başlatılamadı', error);
@@ -78,13 +79,50 @@ function init() {
   }
   if (!env.isProduction) {
     const { MemoryFirestore, FieldValue } = require('../lib/memoryFirestore');
-    state = { mode: 'memory', ready: true, db: new MemoryFirestore(), auth: createDevAuth(), FieldValue, projectId: 'dev-memory' };
+    state = { mode: 'memory', ready: true, db: new MemoryFirestore(), auth: createDevAuth(), FieldValue, projectId: 'dev-memory', databaseId: 'memory', dbStatus: 'ok', dbError: null, lastProbeAt: Date.now() };
     log.warn('Geliştirme modu: bellek içi veritabanı ve DEV kimlik doğrulama kullanılıyor (veriler yeniden başlatmada silinir).');
     return state;
   }
   log.error('FIREBASE_SERVICE_ACCOUNT eksik veya geçersiz. API istekleri 503 döndürecek.');
-  state = { mode: 'disabled', ready: false, db: null, auth: null, FieldValue: null, projectId: null };
+  state = { mode: 'disabled', ready: false, db: null, auth: null, FieldValue: null, projectId: null, databaseId: null, dbStatus: 'no-credentials', dbError: 'FIREBASE_SERVICE_ACCOUNT eksik', lastProbeAt: Date.now() };
   return state;
 }
 
-module.exports = { init, get: () => init(), parseServiceAccount };
+/**
+ * Veritabanına gerçekten erişilebiliyor mu? Firestore veritabanı projede oluşturulmamışsa her istek
+ * "5 NOT_FOUND" ile düşer; bu durumda sunucu ayakta kalır, oyunculara bakım ekranı gösterilir ve
+ * veritabanı oluşturulunca kendiliğinden tam kapasiteye geçer.
+ * Durumlar: ok | missing | denied | datastore | error | no-credentials | unknown
+ */
+async function probe() {
+  const s = init();
+  if (s.mode !== 'firestore') return s.dbStatus === 'ok';
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('Firestore yanıt vermedi (zaman aşımı)'), { code: 'TIMEOUT' })), 12000).unref?.());
+  try {
+    await Promise.race([s.db.collection('config').doc('system').get(), timeout]);
+    s.dbStatus = 'ok';
+    s.dbError = null;
+  } catch (error) {
+    const msg = String(error?.message || error);
+    const code = error?.code;
+    if (code === 5 || /NOT_FOUND/.test(msg)) s.dbStatus = 'missing';
+    else if (code === 7 || /PERMISSION_DENIED/.test(msg)) s.dbStatus = 'denied';
+    else if (/Datastore Mode/i.test(msg)) s.dbStatus = 'datastore';
+    else s.dbStatus = 'error';
+    s.dbError = msg.slice(0, 300);
+  }
+  s.lastProbeAt = Date.now();
+  return s.dbStatus === 'ok';
+}
+
+const dbReady = () => { const s = init(); return !!(s.ready && s.dbStatus === 'ok'); };
+
+const SETUP_HELP = {
+  missing: 'Firestore veritabanı bulunamadı. Firebase Console → Build → Firestore Database → "Create database" (Native/Standard mod, konum: eur3 veya europe-west1) ile oluşturun. Sunucu 20 saniyede bir tekrar dener ve veritabanı açılınca kendiliğinden devam eder.',
+  denied: 'Hizmet hesabının Firestore yetkisi yok. Google Cloud → IAM sayfasında hizmet hesabına "Cloud Datastore User" (veya Firebase Admin) rolünü verin ya da Firebase Console\'dan yeni bir özel anahtar oluşturup FIREBASE_SERVICE_ACCOUNT değerini güncelleyin.',
+  datastore: 'Bu projedeki veritabanı Datastore modunda. PlayMatrix Firestore (Native/Standard) modu gerektirir; yeni bir Firestore veritabanı oluşturup FIRESTORE_DATABASE_ID ile adını verin.',
+  error: 'Firestore\'a bağlanılamadı. Ağ, kimlik bilgisi ve proje ayarlarını kontrol edin.',
+  'no-credentials': 'FIREBASE_SERVICE_ACCOUNT ortam değişkeni eksik veya geçersiz.'
+};
+
+module.exports = { init, get: () => init(), parseServiceAccount, probe, dbReady, SETUP_HELP };
