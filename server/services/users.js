@@ -90,7 +90,7 @@ function privateProfile(user) {
       emailVerify: { amount: cfg.rewards.emailVerify, claimed: !!user.rewards?.emailVerifyAt, at: user.rewards?.emailVerifyAt || 0 }
     },
     usernameChangesLeft: Math.max(0, USERNAME_CHANGE_LIMIT - Number(user.usernameChanges || 0)),
-    settings: { theme: user.settings?.theme || '', sound: user.settings?.sound !== false, dmPolicy: user.settings?.dmPolicy === 'all' ? 'all' : 'friends' },
+    settings: { theme: user.settings?.theme || '', sound: user.settings?.sound !== false, dmPolicy: user.settings?.dmPolicy === 'all' ? 'all' : 'friends', showInFeed: user.settings?.showInFeed !== false },
     blocked: Array.isArray(user.blocked) ? user.blocked.slice(0, 200) : [],
     muted: isMuted(user) ? { until: user.status.mutedUntil, reason: user.status.muteReason || '' } : null,
     lastBroadcastReadAt: Number(user.lastBroadcastReadAt || 0),
@@ -132,7 +132,7 @@ async function createProfile({ uid, email, emailVerified, username, fullName }) 
       rewards: { signupAt: now, emailVerifyAt: 0 },
       usernameChanges: 0,
       status: { banned: false, banReason: '', banUntil: 0, mutedUntil: 0, muteReason: '', sessionsRevokedAt: 0 },
-      settings: { theme: '', sound: true, dmPolicy: 'friends' },
+      settings: { theme: '', sound: true, dmPolicy: 'friends', showInFeed: true },
       blocked: [],
       lastBroadcastReadAt: now,
       createdAt: now,
@@ -202,6 +202,7 @@ async function updateProfile(uid, input = {}) {
     if (s.theme !== undefined) patch['settings.theme'] = ['', 'cuha', 'gece', 'bordo', 'obsidyen'].includes(s.theme) ? s.theme : '';
     if (s.sound !== undefined) patch['settings.sound'] = V.bool(s.sound);
     if (s.dmPolicy !== undefined) patch['settings.dmPolicy'] = s.dmPolicy === 'all' ? 'all' : 'friends';
+    if (s.showInFeed !== undefined) patch['settings.showInFeed'] = V.bool(s.showInFeed);
   }
   await usersCol().doc(uid).update(patch);
   invalidate(uid);

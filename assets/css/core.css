@@ -503,6 +503,71 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   .consent-actions { justify-content: flex-end; }
 }
 
+
+/* =====================================================================
+   Uygulama kabuğu: sayfa geçişleri, ilerleme çubuğu, bağlantı durumu,
+   bakiye animasyonları, ana ekrana yükleme, tam ekran (PWA) ayarları
+   ===================================================================== */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(root) { animation-name: vtOut; }
+::view-transition-new(root) { animation-name: vtIn; }
+@keyframes vtOut { to { opacity: 0; transform: translateY(-6px) scale(.995); } }
+@keyframes vtIn { from { opacity: 0; transform: translateY(8px) scale(1.005); } }
+
+html { -webkit-tap-highlight-color: transparent; }
+button, a, .btn, [role="button"], label.switch, .tab { touch-action: manipulation; }
+
+.app-progress { position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px); z-index: 2000; height: 2px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.app-progress i { display: block; height: 100%; width: 0; border-radius: 0 2px 2px 0; background: linear-gradient(90deg, var(--gold), var(--gold-hi)); box-shadow: 0 0 10px rgba(247, 228, 168, .55); }
+.app-progress.is-on { opacity: 1; }
+.app-progress.is-on i { animation: progressGrow 9s cubic-bezier(.08, .7, .2, 1) forwards; }
+.app-progress.is-nav i { animation-duration: 3s; }
+.app-progress.is-done i { width: 100%; animation: none; transition: width .18s ease-out; }
+@keyframes progressGrow { 0% { width: 0; } 15% { width: 42%; } 100% { width: 94%; } }
+
+.conn-pill { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 10px); z-index: 1900; display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; transform: translateX(-50%); font-size: 13px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--bg-3) 92%, transparent); border: 1px solid var(--line-2); box-shadow: var(--shadow-lg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: popIn .25s var(--ease); }
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; background: #FFC56B; animation: pulseWarn 1.4s infinite; }
+.conn-pill.is-offline .conn-dot { background: var(--red); animation: none; }
+.conn-pill.is-ok .conn-dot { background: var(--mint); animation: none; }
+@keyframes pulseWarn { 50% { opacity: .35; } }
+
+.delta-float { position: absolute; right: 6px; top: -4px; z-index: 5; padding: 2px 8px; border-radius: 999px; font-family: var(--font-ui); font-size: 12px; font-weight: 750; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; animation: deltaUp 1.4s cubic-bezier(.2, .8, .2, 1) forwards; }
+.delta-float.is-up { color: #0B2A1C; background: var(--mint); box-shadow: 0 6px 16px -6px rgba(127, 220, 166, .8); }
+.delta-float.is-down { color: #fff; background: rgba(238, 93, 111, .92); }
+@keyframes deltaUp { 0% { opacity: 0; transform: translateY(4px) scale(.9); } 15% { opacity: 1; transform: translateY(-8px) scale(1); } 75% { opacity: 1; transform: translateY(-16px); } 100% { opacity: 0; transform: translateY(-24px); } }
+.wallet, .gbar-wallet { position: relative; }
+.wallet.is-up, .gbar-wallet.is-up { animation: walletGlowUp .9s var(--ease); }
+.wallet.is-down, .gbar-wallet.is-down { animation: walletGlowDown .7s var(--ease); }
+@keyframes walletGlowUp { 30% { box-shadow: 0 0 0 3px rgba(127, 220, 166, .35), 0 0 24px rgba(127, 220, 166, .25); } }
+@keyframes walletGlowDown { 30% { box-shadow: 0 0 0 3px rgba(238, 93, 111, .25); } }
+
+.install-hint { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 900; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 18px; background: color-mix(in srgb, var(--bg-3) 94%, transparent); border: 1px solid var(--line-2); box-shadow: var(--shadow-lg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); animation: sheetIn .35s var(--ease); }
+.install-hint img { width: 44px; height: 44px; border-radius: 11px; }
+.install-hint-text { display: grid; gap: 2px; min-width: 0; }
+.install-hint-text strong { font-size: 14.5px; }
+.install-hint-text span { font-size: 12.5px; color: var(--text-2); }
+.install-hint-actions { display: flex; align-items: center; gap: 4px; }
+.install-hint.is-leaving { animation: sheetOut .25s forwards; }
+.install-steps { display: grid; gap: 10px; margin-top: 12px; }
+.install-step { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); font-size: 14px; }
+.install-step .i { color: var(--gold); }
+.install-num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 750; color: var(--gold-ink); background: var(--gold); }
+
+/* Ana ekrandan açıldığında (tam ekran) çentik ve alt çubuk boşlukları */
+.is-standalone body { overscroll-behavior-y: none; }
+.is-standalone .site-footer .footer-legal { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .app-progress i { animation: none !important; width: 60%; }
+  .delta-float { display: none; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Kurulum / veritabanı bekleme ekranı */
+.maintenance-title { font-size: clamp(30px, 6vw, 40px); }
+.maintenance.is-setup .maintenance-card { max-width: 560px; }
+.setup-meta { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.setup-steps { display: grid; gap: 8px; width: 100%; padding: 14px 16px 14px 34px; text-align: left; list-style: decimal; border-radius: 14px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); font-size: 14px; color: var(--text-2); }
+.setup-steps b { color: var(--gold-hi); }

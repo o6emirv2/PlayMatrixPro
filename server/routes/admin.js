@@ -101,7 +101,9 @@ router.get('/admin/dashboard', async (req, res) => {
     pending: { reports: reports.length, tickets: tickets.filter((t) => t.status === 'open').length, ticketsActive: tickets.length },
     weekly: { weekKey: time.weekKey(), resetsAt: time.nextWeekReset(), top: standings },
     maintenance: configService.get().maintenance,
-    server: systemInfo()
+    server: systemInfo(),
+    metrics: require('../services/metrics').series(),
+    feed: require('../services/feed').list(12)
   });
 });
 

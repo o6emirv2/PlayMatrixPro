@@ -4,7 +4,8 @@ import { api } from '../core/api.js';
 import * as auth from '../core/auth.js';
 import { state, setProfile, on } from '../core/store.js';
 import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js';
-import { sound } from '../core/sound.js';
+import { sound, haptic } from '../core/sound.js';
+import { install } from '../core/appshell.js';
 import { checkVerification } from '../core/app.js';
 
 const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti', game: 'Oyun' };
@@ -125,9 +126,13 @@ function settingsTab(p, rerender) {
   const themes = h('div', { class: 'theme-picks' }, ...THEMES.map((t) => h('button', { class: 'theme-pick', type: 'button', 'aria-pressed': String(t.id === current), on: { click: async () => { rememberTheme(t.id); applyTheme(state.config?.theme?.default, t.id); rerender('settings'); api.patch('/api/me', { settings: { theme: t.id } }).catch(() => null); } } },
     h('span', { class: 'theme-swatch', style: { background: `linear-gradient(135deg, ${t.swatch[0]} 55%, ${t.swatch[1]} 55%)` } }), t.name)));
   const soundSwitch = h('input', { type: 'checkbox', checked: sound.enabled || undefined, 'aria-label': 'Sesler' });
+  const hapticSwitch = h('input', { type: 'checkbox', checked: haptic.enabled || undefined, 'aria-label': 'Titreşim' });
+  hapticSwitch.addEventListener('change', () => { haptic.set(hapticSwitch.checked); if (hapticSwitch.checked) haptic.play('notify'); });
   soundSwitch.addEventListener('change', () => { sound.set(soundSwitch.checked); api.patch('/api/me', { settings: { sound: soundSwitch.checked } }).catch(() => null); });
   const dmSwitch = h('input', { type: 'checkbox', checked: p.settings?.dmPolicy === 'all' || undefined, 'aria-label': 'Herkesten mesaj' });
   dmSwitch.addEventListener('change', () => api.patch('/api/me', { settings: { dmPolicy: dmSwitch.checked ? 'all' : 'friends' } }).then((r) => setProfile(r.profile)).catch(toastError));
+  const feedSwitch = h('input', { type: 'checkbox', checked: p.settings?.showInFeed !== false || undefined, 'aria-label': 'Canlı akışta görün' });
+  feedSwitch.addEventListener('change', () => api.patch('/api/me', { settings: { showInFeed: feedSwitch.checked } }).then((r) => { setProfile(r.profile); toast({ title: feedSwitch.checked ? 'Büyük anların canlı akışta görünecek' : 'Artık canlı akışta görünmeyeceksin', tone: 'ok' }); }).catch((error) => { feedSwitch.checked = !feedSwitch.checked; toastError(error); }));
 
   const pwBtn = h('button', { class: 'btn btn-line btn-sm', type: 'button' }, 'Şifreyi değiştir');
   pwBtn.addEventListener('click', () => openPasswordChange());
@@ -147,7 +152,10 @@ function settingsTab(p, rerender) {
     allowTheme ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Tema'), themes) : null,
     h('div', {},
       h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Oyun sesleri'), h('p', {}, 'Çark, kart ve çarpan sesleri.')), h('span', { class: 'switch' }, soundSwitch, h('span'))),
-      state.config?.chat?.dmFriendsOnly ? null : h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Herkesten mesaj al'), h('p', {}, 'Kapalıyken yalnızca arkadaşların yazabilir.')), h('span', { class: 'switch' }, dmSwitch, h('span')))),
+      haptic.supported ? h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Titreşim'), h('p', {}, 'Kazanç, pişti ve çıkışta kısa titreşim.')), h('span', { class: 'switch' }, hapticSwitch, h('span'))) : null,
+      install.available ? h('div', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Uygulama olarak yükle'), h('p', {}, 'Ana ekrandan tam ekran açılır.')), h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => install.prompt() } }, icon('smartphone'), 'Yükle')) : null,
+      state.config?.chat?.dmFriendsOnly ? null : h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Herkesten mesaj al'), h('p', {}, 'Kapalıyken yalnızca arkadaşların yazabilir.')), h('span', { class: 'switch' }, dmSwitch, h('span'))),
+      h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Canlı akışta görün'), h('p', {}, 'Büyük Crash çıkışların, masa galibiyetlerin ve seviye atlamaların ana sayfadaki canlı akışta adınla paylaşılır.')), h('span', { class: 'switch' }, feedSwitch, h('span')))),
     h('div', { class: 'subhead' }, 'Güvenlik'),
     h('div', { style: { display: 'flex', gap: '8px', 'flex-wrap': 'wrap' } }, pwBtn, resetBtn, everywhere),
     h('hr', { class: 'divider' }),

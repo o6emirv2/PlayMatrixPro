@@ -1,0 +1,18 @@
+# Bağımlılıklar ve derleme çıktıları
+node_modules/
+coverage/
+*.log
+npm-debug.log*
+
+# Gizli bilgiler — ASLA depoya eklemeyin
+.env
+.env.*
+!.env.example
+*service-account*.json
+firebase-adminsdk*.json
+
+# Sistem dosyaları
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

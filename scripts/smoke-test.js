@@ -159,6 +159,44 @@ const emit = (s, ev, payload = {}) => new Promise((resolve) => s.emit(ev, payloa
     assert.equal(after, before);
   });
   await step('admin girişi: yetkisiz hesap reddedilir', async () => { const r = await call('POST', '/api/admin/auth/start', { token: A }); assert.ok(['FORBIDDEN', 'NOT_FOUND'].includes(r.error)); });
+  await step('kurulum durumu: veritabanı hazır, sağlık ve yapılandırma bildirir', async () => {
+    const hl = await call('GET', '/api/health');
+    assert.equal(hl.ready, true); assert.equal(hl.dbStatus, 'ok');
+    const c = await call('GET', '/api/public/config');
+    assert.deepEqual(c.setup, { ready: true });
+  });
+  await step('canlı akış: büyük anlar yayınlanır, "akışta görünme" kapalıysa yazılmaz', async () => {
+    const feed = require('../server/services/feed');
+    const s = await connect(A);
+    const got = [];
+    s.on('feed:item', (it) => got.push(it));
+    const sub = await emit(s, 'feed:subscribe');
+    assert.equal(sub.ok, true); assert.ok(Array.isArray(sub.items)); assert.equal(sub.thresholds.crashMult, 5);
+    feed.crashCashout({ uid: 'bobbyuid0', multiplier: 12.5, payout: 6250 });
+    feed.crashCashout({ uid: 'bobbyuid0', multiplier: 1.4, payout: 140 }); // eşik altı: yazılmaz
+    await wait(250);
+    assert.equal(got.length, 1); assert.equal(got[0].username, 'Bobby'); assert.equal(got[0].mult, 12.5);
+    const off = await call('PATCH', '/api/me', { token: B, body: { settings: { showInFeed: false } } });
+    assert.equal(off.profile.settings.showInFeed, false);
+    feed.tableWin({ game: 'pisti', uid: 'bobbyuid0', payout: 4000 });
+    await wait(250);
+    assert.equal(got.length, 1);
+    const pub = await call('GET', '/api/public/feed');
+    assert.equal(pub.items[0].username, 'Bobby'); assert.ok(pub.thresholds);
+    await call('PATCH', '/api/me', { token: B, body: { settings: { showInFeed: true } } });
+    s.close();
+  });
+  await step('metrikler: sonuçlanan bahis dakikalık hacme yazılır', async () => {
+    const metrics = require('../server/services/metrics');
+    const economy = require('../server/services/economy');
+    const before = metrics.series().items.at(-1).wagered;
+    economy.events.emit('settled', { uid: 'x', game: 'crash', outcome: 'loss', amount: 700, payout: 0 });
+    const now = metrics.series().items.at(-1);
+    assert.equal(now.wagered - before, 700); assert.equal(now.partial, true);
+    const closed = metrics.sample();
+    assert.ok(closed.wagered >= 700); assert.ok(Number.isFinite(closed.lagMs) && closed.lagMs >= 0);
+    assert.equal(metrics.series().items.at(-1).wagered, 0);
+  });
 
   try { await require('./smoke-games').run({ call, connect, emit, step, wait, tokens: { A, B, C, ADM } }); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') results.push(['✗', 'oyun testleri yüklenemedi', error.message]); }
   try { await require('./smoke-admin').run({ call, connect, emit, step, wait, tokens: { A, B, C, ADM } }); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') results.push(['✗', 'admin testleri yüklenemedi', error.message]); }

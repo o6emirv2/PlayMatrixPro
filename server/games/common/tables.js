@@ -25,6 +25,7 @@ const economy = require('../../services/economy');
 const users = require('../../services/users');
 const social = require('../../services/social');
 const botStats = require('../../services/botStats');
+const feed = require('../../services/feed');
 const { configService } = require('../../services/configService');
 const liveStats = require('../../realtime/liveStats');
 const realtime = require('../../realtime/socket');
@@ -555,6 +556,10 @@ class TableManager {
       return this.settle(table, p, o.payout, o.outcome, { countWager: o.counted, extra: { opponent: opp ? opp.username : '', note: this.reasonLabel(reason) } });
     }));
     table.result.settled = true;
+    if (!aborted && !draw && !table.practice && winner) {
+      const w = humans.find((p) => p.uid === winner);
+      if (w) feed.tableWin({ game: this.game, uid: w.uid, payout: outcomes[w.uid]?.payout || 0, bot: table.bot ? table.bot.label : '' });
+    }
     if (table.bot) {
       const human = humans[0];
       const o = human ? outcomes[human.uid] : null;

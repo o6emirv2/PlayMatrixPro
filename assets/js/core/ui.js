@@ -123,6 +123,7 @@ export function openMenu(anchor, items) {
   if (activeMenu) { activeMenu.close(); return null; }
   const menu = h('div', { class: 'menu', role: 'menu' });
   for (const item of items) {
+    if (!item) continue;
     if (item === 'sep') { menu.append(h('div', { class: 'menu-sep' })); continue; }
     if (item.node) { menu.append(item.node); continue; }
     menu.append(h('button', { class: `menu-item ${item.danger ? 'is-danger' : ''}`, role: 'menuitem', type: 'button', on: { click: () => { close(); item.onClick?.(); } } }, item.icon ? icon(item.icon) : null, h('span', {}, item.label), item.badge ? h('span', { class: 'chip chip-gold', style: { 'margin-left': 'auto', height: '22px' } }, item.badge) : null));

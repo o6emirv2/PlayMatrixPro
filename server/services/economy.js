@@ -169,7 +169,10 @@ async function settleStake({ uid, stakeId, payout = 0, outcome, game, countWager
   users.invalidate(uid);
   if (result && !result.duplicate) {
     events.emit('balance', { uid, balance: result.balance, delta: result.payout, reason: `${game}_${outcome}` });
-    if (countWager && outcome !== 'refund') weekly.add(uid, result.amount, result);
+    if (countWager && outcome !== 'refund') {
+      weekly.add(uid, result.amount, result);
+      events.emit('settled', { uid, game, outcome, amount: result.amount, payout: result.payout });
+    }
     if (result.levelUp) events.emit('levelUp', { uid, level: result.level, previousLevel: result.previousLevel });
   }
   return result;

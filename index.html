@@ -193,25 +193,45 @@
       </div>
     </section>
 
-    <!-- SIRALAMA -->
+    <!-- SIRALAMA + CANLI AKIŞ -->
     <section class="board-section wrap" id="siralama" aria-labelledby="boardTitle">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title" id="boardTitle">Sıralama</h2>
-          <p class="section-lead" id="boardLead">Seviye, oyunlarda harcanan toplam MC ile yükselir.</p>
+      <div class="community">
+        <div class="community-board">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title" id="boardTitle">Sıralama</h2>
+              <p class="section-lead" id="boardLead">Seviye, oyunlarda harcanan toplam MC ile yükselir.</p>
+            </div>
+            <div class="tabs" role="tablist" aria-label="Sıralama türü" id="boardTabs">
+              <button class="tab" role="tab" aria-selected="true" data-tab="level">Seviye</button>
+              <button class="tab" role="tab" aria-selected="false" data-tab="weekly">Bu hafta</button>
+              <button class="tab" role="tab" aria-selected="false" data-tab="balance">Bakiye</button>
+            </div>
+          </div>
+          <div class="board panel" id="board" role="tabpanel" aria-live="polite">
+            <ol class="board-list" id="boardList">
+              <li class="board-row is-skeleton"><span class="skel"></span></li>
+              <li class="board-row is-skeleton"><span class="skel"></span></li>
+              <li class="board-row is-skeleton"><span class="skel"></span></li>
+            </ol>
+          </div>
         </div>
-        <div class="tabs" role="tablist" aria-label="Sıralama türü" id="boardTabs">
-          <button class="tab" role="tab" aria-selected="true" data-tab="level">Seviye</button>
-          <button class="tab" role="tab" aria-selected="false" data-tab="weekly">Bu hafta</button>
-          <button class="tab" role="tab" aria-selected="false" data-tab="balance">Bakiye</button>
-        </div>
-      </div>
-      <div class="board panel" id="board" role="tabpanel" aria-live="polite">
-        <ol class="board-list" id="boardList">
-          <li class="board-row is-skeleton"><span class="skel"></span></li>
-          <li class="board-row is-skeleton"><span class="skel"></span></li>
-          <li class="board-row is-skeleton"><span class="skel"></span></li>
-        </ol>
+
+        <aside class="feed" id="canli" aria-labelledby="feedTitle">
+          <div class="feed-head">
+            <div>
+              <h2 class="feed-title" id="feedTitle">Canlı akış</h2>
+              <p class="feed-lead">Masalarda şu an yaşananlar.</p>
+            </div>
+            <span class="feed-online" title="Şu an çevrimiçi oyuncu"><span class="live-dot" aria-hidden="true"></span><b id="feedOnline" class="num" hidden></b><span id="feedOnlineLabel">Canlı</span></span>
+          </div>
+          <ol class="feed-list" id="feedList" aria-live="off">
+            <li class="feed-item is-skeleton"><span class="skel"></span></li>
+            <li class="feed-item is-skeleton"><span class="skel"></span></li>
+            <li class="feed-item is-skeleton"><span class="skel"></span></li>
+            <li class="feed-item is-skeleton"><span class="skel"></span></li>
+          </ol>
+        </aside>
       </div>
     </section>
   </main>

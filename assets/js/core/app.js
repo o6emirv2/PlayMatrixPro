@@ -3,12 +3,13 @@
  * yapılandırma → tema → bakım/duyuru → kimlik → profil → soket → anlık olaylar → çerez onayı.
  */
 import { h, icon, qs } from './dom.js';
-import { loadPublicConfig, getConfig, setConfig } from './config.js';
+import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js';
 import { api, setTokenProvider, onAuthError } from './api.js';
 import * as auth from './auth.js';
 import { state, emit, on, setProfile, setBalance, setUnread, setState } from './store.js';
 import { connectSocket, reauthSocket, onSocket } from './socket.js';
 import { toast, toastError, applyTheme, showWaking } from './ui.js';
+import { initAppShell } from './appshell.js';
 
 let pendingProfile = null;
 let booted = false;
@@ -98,6 +99,41 @@ function renderMaintenance(page) {
   document.body.append(card);
 }
 
+/**
+ * Sunucu ayakta ama veritabanı henüz hazır değil (ör. Firestore oluşturulmamış). Oyunculara sakin bir bakım
+ * ekranı, yöneticiye ise ne yapılması gerektiğini anlatan teknik ayrıntı gösterilir. Hazır olunca sayfa
+ * kendiliğinden yenilenir.
+ */
+function renderSetup(setup, page) {
+  const isAdmin = page === 'admin';
+  const status = h('p', { class: 'faint small', 'aria-live': 'polite' }, 'Durum her 15 saniyede bir kontrol ediliyor.');
+  const steps = isAdmin ? h('ol', { class: 'setup-steps' },
+    h('li', {}, 'Firebase Console\'u aç: ', h('b', {}, setup.projectId || 'proje')),
+    h('li', {}, 'Build menüsünden Firestore Database bölümüne gir.'),
+    h('li', {}, 'Create database düğmesine bas; Standard/Native modu ve eur3 (Avrupa) konumunu seç.'),
+    h('li', {}, 'Güvenlik kuralı olarak üretim modunu seç; sunucu Admin SDK ile çalıştığı için ek kural gerekmez.'),
+    h('li', {}, 'Bu sayfa veritabanı açıldıktan en geç 30 saniye sonra kendiliğinden yenilenir.')) : null;
+  const card = h('div', { class: 'maintenance is-setup', role: 'alert' },
+    h('div', { class: 'maintenance-card' },
+      h('img', { src: '/assets/img/crest-192.webp', alt: '' }),
+      h('h1', { class: 'display maintenance-title' }, isAdmin ? 'Kurulum tamamlanmadı' : 'Kısa bir bakımdayız'),
+      h('p', { class: 'muted' }, isAdmin ? (setup.help || 'Veritabanına ulaşılamıyor.') : 'PlayMatrix birkaç dakika içinde yeniden açılacak. Hazır olduğunda bu sayfa kendiliğinden yenilenir.'),
+      isAdmin ? h('p', { class: 'setup-meta' }, `Durum kodu: ${setup.status}`, h('br'), `Proje: ${setup.projectId || '-'}, veritabanı: ${setup.databaseId || '(default)'}`) : null,
+      steps,
+      h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+      status));
+  document.body.append(card);
+  const tick = async () => {
+    try {
+      const r = await fetch(`${await resolveApiBase()}/api/public/config`, { cache: 'no-store' }).then((x) => x.json());
+      if (r?.setup?.ready) { status.textContent = 'Hazır, sayfa yenileniyor…'; setTimeout(() => location.reload(), 600); return; }
+      status.textContent = `Son kontrol ${new Date().toLocaleTimeString('tr-TR')}. Bekleniyor…`;
+    } catch (_) { status.textContent = 'Sunucuya ulaşılamadı, tekrar denenecek.'; }
+    setTimeout(tick, 15000);
+  };
+  setTimeout(tick, 15000);
+}
+
 function renderConsent(cfg) {
   let choice = '';
   try { choice = localStorage.getItem('pm_consent') || ''; } catch (_) { /* yoksay */ }
@@ -152,6 +188,7 @@ function wireRealtime() {
  * page: 'home' | 'crash' | 'chess' | 'pisti'
  */
 export async function boot({ page = 'home' } = {}) {
+  initAppShell({ page });
   if (booted) return state;
   booted = true;
   state.page = page;
@@ -168,6 +205,12 @@ export async function boot({ page = 'home' } = {}) {
     throw error;
   }
   showWaking(false);
+  if (cfg.setup && cfg.setup.ready === false) {
+    state.config = cfg.config;
+    applyTheme(cfg.config.theme.default);
+    renderSetup(cfg.setup, page);
+    return new Promise(() => {}); // kurulum bitene kadar uygulama başlamaz; hazır olunca sayfa yenilenir
+  }
   state.config = cfg.config;
   state.firebase = cfg.firebase;
   state.live = cfg.live;

@@ -188,3 +188,45 @@ export async function run(btn, fn, okText) {
     return r;
   } catch (error) { toastError(error, 'İşlem tamamlanamadı'); return null; } finally { if (btn) btn.disabled = false; }
 }
+
+/* ---------------- CSV dışa aktarma ---------------- */
+const pad2 = (n) => String(n).padStart(2, '0');
+/** İstanbul saatiyle "2026-12-03 16:04" biçimi (tablolarda sıralanabilir). */
+export function stamp(ts) {
+  if (!ts) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
+/**
+ * Satırları CSV olarak indirir. Türkçe Excel ile açılsın diye UTF-8 BOM ve noktalı virgül kullanılır;
+ * "=, +, -, @" ile başlayan metinler formül olarak çalışmasın diye kaçışlanır.
+ * @param {string} name  dosya adı öneki (ör. "kullanicilar")
+ * @param {{label:string, value:(row:any)=>any}[]} columns
+ * @param {any[]} rows
+ */
+export function downloadCsv(name, columns, rows) {
+  const cell = (v) => {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [columns.map((c) => cell(c.label)).join(';'), ...rows.map((r) => columns.map((c) => cell(c.value(r))).join(';'))];
+  const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  const now = new Date();
+  const file = `playmatrix-${name}-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}.csv`;
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: file, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return file;
+}
+
+export function csvButton(onClick, label = 'CSV indir') {
+  return h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: onClick } }, icon('download'), label);
+}
+

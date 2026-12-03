@@ -47,6 +47,7 @@ const env = Object.freeze({
   allowedOrigins,
   firebase: {
     serviceAccountRaw: process.env.FIREBASE_SERVICE_ACCOUNT || process.env.FIREBASE_KEY || '',
+    databaseId: String(process.env.FIRESTORE_DATABASE_ID || '').trim(),
     projectId: firebaseWeb.projectId,
     web: firebaseWeb
   },

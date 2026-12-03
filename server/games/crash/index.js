@@ -19,6 +19,7 @@ const V = require('../../lib/validate');
 const log = require('../../lib/logger').child('crash');
 const fb = require('../../config/firebase');
 const economy = require('../../services/economy');
+const feed = require('../../services/feed');
 const users = require('../../services/users');
 const { configService } = require('../../services/configService');
 const liveStats = require('../../realtime/liveStats');
@@ -262,7 +263,10 @@ function cashoutBet(bet, multiplier, mode) {
   room()?.emit('crash:cashout', { roundId: r.id, uid: bet.uid, username: bet.username, slot: bet.slot, multiplier: m, payout: bet.payout, mode });
   emitPlayers();
   settleWithRetry(bet, bet.payout, 'win').then((res) => {
-    if (res && !res.duplicate) realtime.emitToUser(bet.uid, 'crash:won', { roundId: r.id, slot: bet.slot, multiplier: m, payout: bet.payout, balance: res.balance, mode });
+    if (res && !res.duplicate) {
+      realtime.emitToUser(bet.uid, 'crash:won', { roundId: r.id, slot: bet.slot, multiplier: m, payout: bet.payout, balance: res.balance, mode });
+      feed.crashCashout({ uid: bet.uid, multiplier: m, payout: bet.payout });
+    }
   });
   return bet;
 }
@@ -412,6 +416,7 @@ async function loadStats() {
   } catch (error) { log.warn('Crash istatistikleri yüklenemedi', error); }
 }
 async function saveStats() {
+  if (!fb.dbReady()) return;
   const s = fb.get();
   if (!s.db) return;
   try { await s.db.collection('config').doc('crashStats').set({ ...st.stats, history: st.history.slice(0, HISTORY_MAX), updatedAt: Date.now() }); } catch (error) { log.warn('Crash istatistikleri yazılamadı', error); }
@@ -423,9 +428,9 @@ const router = express.Router();
 router.get('/state', (_req, res) => res.json({ ok: true, state: publicState() }));
 
 let statsTimer = null;
-async function init(io) {
+async function init(io, { dbReady = true } = {}) {
   st.io = io;
-  await loadStats();
+  if (dbReady) await loadStats();
   realtime.onConnection((socket, _io, { handler }) => {
     socket.on('crash:subscribe', handler(async () => { socket.join('crash'); return { state: publicState(socket.data.uid || '') }; }, { auth: false }));
     socket.on('crash:unsubscribe', () => socket.leave('crash'));
@@ -465,7 +470,7 @@ async function shutdown() {
 }
 
 module.exports = {
-  name: 'crash', router, init, shutdown,
+  name: 'crash', router, init, shutdown, onDatabaseReady: loadStats,
   admin: { state: adminState, forceCrashNow, setNextPoint, pause, resume, simulate, resetStats },
   _internals: { pickFromEdge, pickFromTable, multAt, timeFor, st }
 };

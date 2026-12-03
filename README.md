@@ -4,9 +4,9 @@ Crash, Satranç ve Pişti oynanan, sanal **MC** (gerçek para değeri yoktur) il
 Tek bir Node.js sunucusu hem web sayfalarını hem de API + gerçek zamanlı (Socket.io) bağlantıları sunar;
 veriler Firebase (Firestore + Authentication) üzerinde tutulur.
 
-- **Ana sayfa:** canlı Crash önizlemesi, masalar, günlük çark, haftalık yarış, promosyon kodu, sıralama, profil, Sosyal Merkez, bildirimler, destek.
+- **Ana sayfa:** giriş yapan oyuncuya kişisel karşılama ve "bugün" şeridi (seviye, çark, haftalık sıra), canlı Crash önizlemesi, masalar, günlük çark, haftalık yarış, promosyon kodu, sıralama, **canlı akış** (büyük Crash çıkışları, masa galibiyetleri, seviye atlamaları; oyuncu profilinden kapatılabilir), profil, Sosyal Merkez, bildirimler, destek. Ana ekrana yüklenebilir (PWA) ve çevrimdışı sayfası vardır.
 - **Oyunlar:** Crash (en fazla 100x), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişilik, tek deste, bot + PvP).
-- **Yönetim paneli:** `/admin/` — 3 adımlı giriş, kullanıcılar, bakiye, seviye, yaptırımlar, Crash kontrol merkezi, bot zorlukları, ödüller, çark, promosyon kodları, ana sayfa içeriği, renk teması, sohbet moderasyonu, destek, duyurular, bakım modu, denetim kaydı.
+- **Yönetim paneli:** `/admin/` — 3 adımlı giriş, canlı metrik grafikleri (çevrimiçi, bahis hacmi, Crash kasa neti, bellek, olay döngüsü), komut paleti (`Ctrl/⌘ K`), klavye kısayolları (`?`), CSV dışa aktarma (kullanıcılar, hesap hareketleri, denetim kaydı), kullanıcılar, bakiye, seviye, yaptırımlar, Crash kontrol merkezi, bot zorlukları, ödüller, çark, promosyon kodları, ana sayfa içeriği, renk teması, sohbet moderasyonu, destek, duyurular, bakım modu, denetim kaydı.
 
 ## Hızlı başlangıç (yerel)
 
@@ -50,6 +50,7 @@ canlıda şifre ve PIN özetleri tanımlı değilse panel hiç açılmaz.
 | `LOG_LEVEL` | hayır | `info` (varsayılan), `warn`, `error`, `debug`. |
 | `ADMIN_SESSION_HOURS` / `ADMIN_IDLE_MINUTES` | hayır | Yönetici oturumu süresi (8 sa) ve boşta kalma sınırı (60 dk). |
 | `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, … | hayır | Boşsa koddaki `playmatrixpro-b18b7` proje ayarları kullanılır. |
+| `FIRESTORE_DATABASE_ID` | hayır | Varsayılan `(default)`. Firestore'da adlandırılmış bir veritabanı kullanıyorsanız adını yazın. |
 
 **Canlıda asla `DEV_AUTH` tanımlamayın.**
 
@@ -77,6 +78,11 @@ vermiyorsa `PUBLIC_API_URL`'yi, o da yoksa Render adresini kullanır):
 
 ## Firebase ayarları
 
+0. **Firestore veritabanını oluşturun (bir kez):** Firebase Console → *Build → Firestore Database → Create database*,
+   **Standard / Native** mod, konum `eur3` ya da `europe-west1`, "production mode" kuralları.
+   Veritabanı yoksa sunucu çökmez: loglarda `VERİTABANI HAZIR DEĞİL (missing)` yazar, `/api/health` `ready:false` döner,
+   oyunculara "kısa bakım" ekranı, `/admin/` sayfasına kurulum adımları gösterilir. Sunucu 20 saniyede bir yeniden dener
+   ve veritabanı oluşunca kendiliğinden açılır (yeniden dağıtım gerekmez).
 1. **Authentication → Sign-in method:** E-posta/Şifre açık.
 2. **Authentication → Settings → Authorized domains:** `playmatrix.com.tr`, `www.playmatrix.com.tr` ve Render adresi
    (`zentrastoreproyonlendirme.onrender.com`) ekli olmalı.

@@ -3,10 +3,13 @@ import { resolveApiBase } from './config.js';
 
 let tokenProvider = async () => null;
 let adminSessionProvider = () => null;
+let activityHook = null;
 const listeners = new Set();
 
 export function setTokenProvider(fn) { tokenProvider = fn; }
 export function setAdminSessionProvider(fn) { adminSessionProvider = fn; }
+/** Ağ etkinliği göstergesi için: istek başlarken +1, biterken -1 bildirilir. */
+export function setActivityHook(fn) { activityHook = fn; }
 /** Oturum geçersizleştiğinde (401/ACCOUNT_BANNED) dinleyicilere haber verir. */
 export function onAuthError(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
@@ -16,7 +19,12 @@ export class ApiError extends Error {
 
 const NETWORK_MESSAGE = 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.';
 
-async function request(method, path, body, { auth = true, timeout = 20000, retries = method === 'GET' ? 2 : 0 } = {}) {
+async function request(method, path, body, opts = {}) {
+  activityHook?.(1);
+  try { return await send(method, path, body, opts); } finally { activityHook?.(-1); }
+}
+
+async function send(method, path, body, { auth = true, timeout = 20000, retries = method === 'GET' ? 2 : 0 } = {}) {
   const base = await resolveApiBase();
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';

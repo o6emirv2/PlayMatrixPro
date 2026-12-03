@@ -75,6 +75,8 @@ function init(server) {
     socket.on('presence:activity', (data) => { if (uid) presence.setActivity(uid, socket.id, String(data?.activity || 'home')); });
 
     socket.on('chat:global:join', () => socket.join('chat:global'));
+    socket.on('feed:subscribe', handler(socket, async () => { const feed = require('../services/feed'); socket.join('feed'); return { items: feed.list(20), thresholds: feed.THRESHOLDS }; }, { auth: false }));
+    socket.on('feed:unsubscribe', () => socket.leave('feed'));
     socket.on('chat:global:leave', () => socket.leave('chat:global'));
     socket.on('chat:global:send', handler(socket, async (data) => ({ item: await social.sendGlobal(uid, data.text) })));
     socket.on('dm:send', handler(socket, async (data) => ({ item: await social.sendDM(uid, String(data.to || ''), data.text) })));
@@ -106,6 +108,9 @@ function init(server) {
 function wireEvents() {
   economy.events.on('balance', ({ uid, balance, delta, reason }) => io.to(`user:${uid}`).emit('wallet', { balance, delta, reason }));
   economy.events.on('levelUp', ({ uid, level, previousLevel }) => {
+    const prev = Number(previousLevel) || level - 1;
+    const crossed = [10, 25, 45, 65, 85, 100].filter((t) => t > prev && t <= level);
+    if (crossed.length) require('../services/feed').levelUp({ uid, level: crossed[crossed.length - 1] });
     io.to(`user:${uid}`).emit('level:up', { level, previousLevel });
     notifications.push(uid, { type: 'level', title: `Seviye ${level}!`, body: `Tebrikler, ${level}. seviyeye ulaştın.`, link: '/?panel=profile' }).catch(() => null);
   });
@@ -123,6 +128,7 @@ function wireEvents() {
   });
   social.events.on('friends:changed', ({ uids }) => uids.forEach((u) => io.to(`user:${u}`).emit('friends:changed', {})));
   social.events.on('report', () => io.to('admin').emit('admin:event', { type: 'report' }));
+  require('../services/feed').events.on('item', (item) => io.to('feed').emit('feed:item', item));
   require('../services/support').events.on('ticket', (t) => io.to('admin').emit('admin:event', { type: 'ticket', subject: t.subject }));
   presence.on('change', async ({ uid, online, activity }) => {
     try {
