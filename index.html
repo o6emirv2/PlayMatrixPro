@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="tr" data-theme="cuha">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PlayMatrix — Crash, Satranç ve Pişti</title>
+  <meta name="description" content="PlayMatrix'te Crash, Satranç ve Pişti oyna. Gerçek para yok: sanal MC ile rekabet et, günlük çark ve haftalık ödülleri topla.">
+  <meta name="theme-color" content="#0A1D16">
+  <link rel="canonical" href="https://playmatrix.com.tr/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:site_name" content="PlayMatrix">
+  <meta property="og:title" content="PlayMatrix — Crash, Satranç ve Pişti">
+  <meta property="og:description" content="Üç masa, tek hesap. Sanal MC ile oyna, günlük çark ve haftalık ödülleri topla.">
+  <meta property="og:url" content="https://playmatrix.com.tr/">
+  <meta property="og:image" content="https://playmatrix.com.tr/assets/img/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="/assets/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/core.css">
+  <link rel="stylesheet" href="/assets/css/panels.css">
+  <link rel="stylesheet" href="/assets/css/home.css">
+  <script type="module" src="/assets/js/home/main.js"></script>
+</head>
+<body class="page-home">
+  <a class="skip-link" href="#icerik">İçeriğe geç</a>
+  <div id="announce" class="announce" hidden></div>
+
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner wrap">
+      <a class="brand" href="/" aria-label="PlayMatrix ana sayfa">
+        <img src="/assets/img/crest-96.webp" alt="" width="40" height="40" class="brand-crest">
+        <span class="brand-word">PlayMatrix</span>
+      </a>
+      <nav class="topnav" aria-label="Ana menü">
+        <a href="#oyunlar">Oyunlar</a>
+        <a href="#oduller">Ödüller</a>
+        <a href="#siralama">Sıralama</a>
+      </nav>
+      <div class="top-actions" id="topActions">
+        <span class="skel top-skel" aria-hidden="true"></span>
+      </div>
+    </div>
+  </header>
+
+  <main id="icerik">
+    <!-- KAHRAMAN: başlık + canlı Crash turu -->
+    <section class="hero wrap" aria-labelledby="heroTitle">
+      <div class="hero-copy">
+        <h1 class="hero-title display" id="heroTitle">Üç masa, tek hesap.</h1>
+        <p class="hero-text" id="heroText">Crash'te zamanlamanı, satrançta hamleni, piştide hafızanı konuştur. Gerçek para yok; sadece MC ve rekabet var.</p>
+        <div class="hero-ctas" id="heroCtas">
+          <button class="btn btn-gold btn-lg" type="button" data-action="register">Ücretsiz hesap aç</button>
+          <button class="btn btn-line btn-lg" type="button" data-action="login">Giriş yap</button>
+        </div>
+        <div class="hero-meta" id="heroMeta">
+          <div class="bonus-pill"><span class="bonus-amt mc">1.000</span><span>kayıt ödülü</span></div>
+          <div class="bonus-pill"><span class="bonus-amt mc">2.500</span><span>e-posta onayı</span></div>
+        </div>
+      </div>
+
+      <aside class="live" id="liveCrash" aria-label="Canlı Crash turu">
+        <div class="live-head">
+          <span class="live-name"><span class="live-dot" aria-hidden="true"></span>Crash</span>
+          <span class="live-status" id="liveStatus">Bağlanılıyor…</span>
+        </div>
+        <div class="live-stage">
+          <canvas id="liveCanvas" width="640" height="360" aria-hidden="true"></canvas>
+          <div class="live-readout">
+            <div class="live-mult display num" id="liveMult">1,00x</div>
+            <div class="live-sub" id="liveSub">Tur bekleniyor</div>
+          </div>
+        </div>
+        <div class="live-history" id="liveHistory" aria-label="Son turlar"></div>
+        <div class="live-foot">
+          <span class="faint" id="livePlayers">—</span>
+          <a class="btn btn-gold btn-sm" href="/games/crash/">Crash'e katıl</a>
+        </div>
+      </aside>
+    </section>
+
+    <!-- MASALAR -->
+    <section class="tables-section wrap" id="oyunlar" aria-labelledby="tablesTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="tablesTitle">Masalar</h2>
+          <p class="section-lead">Bahsini seç, masaya otur. Sonuçlar sunucuda hesaplanır, MC anında hesabına geçer.</p>
+        </div>
+      </div>
+      <div class="tables" id="tables">
+        <article class="table table-crash" data-game="crash">
+          <div class="table-art" aria-hidden="true">
+            <svg viewBox="0 0 320 160" class="crash-art"><path class="crash-art-grid" d="M0 40H320M0 80H320M0 120H320M80 0V160M160 0V160M240 0V160"/><path class="crash-art-curve" d="M8 152 C 120 150, 210 120, 300 18"/><circle class="crash-art-dot" cx="300" cy="18" r="6"/></svg>
+          </div>
+          <div class="table-body">
+            <div class="table-top"><h3 class="table-name display">Crash</h3><span class="chip chip-gold" data-badge>Canlı</span></div>
+            <p class="table-desc">Çarpan yükselirken çıkışını al. Tur en fazla 100x'e kadar gider.</p>
+            <dl class="table-facts">
+              <div><dt>Bahis</dt><dd data-range>10 – 5.000 MC</dd></div>
+              <div><dt>Şu an</dt><dd data-live>—</dd></div>
+            </dl>
+            <a class="btn btn-gold btn-block" href="/games/crash/" data-cta>Masaya otur</a>
+          </div>
+        </article>
+
+        <article class="table table-chess" data-game="chess">
+          <div class="table-art" aria-hidden="true">
+            <div class="board-art"></div>
+            <svg class="piece-art"><use href="/assets/icons/sprite.svg#i-chess-knight"/></svg>
+          </div>
+          <div class="table-body">
+            <div class="table-top"><h3 class="table-name display">Satranç</h3><span class="chip" data-badge hidden></span></div>
+            <p class="table-desc">Bota ya da gerçek rakibe karşı oyna. Dört zorluk seviyesi, antrenman modu.</p>
+            <dl class="table-facts">
+              <div><dt>Bahis</dt><dd data-range>500 – 5.000 MC</dd></div>
+              <div><dt>Açık masa</dt><dd data-live>—</dd></div>
+            </dl>
+            <a class="btn btn-gold btn-block" href="/games/chess/" data-cta>Masaya otur</a>
+          </div>
+        </article>
+
+        <article class="table table-pisti" data-game="pisti">
+          <div class="table-art" aria-hidden="true">
+            <div class="fan">
+              <span class="pcard pcard-red"><b>10</b><i class="suit-d"></i></span>
+              <span class="pcard"><b>J</b><i class="suit-c"></i></span>
+              <span class="pcard"><b>A</b><i class="suit-s"></i></span>
+            </div>
+          </div>
+          <div class="table-body">
+            <div class="table-top"><h3 class="table-name display">Pişti</h3><span class="chip" data-badge hidden></span></div>
+            <p class="table-desc">Klasik 52 kart. Pişti 10, vale piştisi 20 puan; kartları say, masayı topla.</p>
+            <dl class="table-facts">
+              <div><dt>Bahis</dt><dd data-range>500 – 5.000 MC</dd></div>
+              <div><dt>Açık masa</dt><dd data-live>—</dd></div>
+            </dl>
+            <a class="btn btn-gold btn-block" href="/games/pisti/" data-cta>Masaya otur</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ÖDÜLLER -->
+    <section class="rewards-section wrap" id="oduller" aria-labelledby="rewardsTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="rewardsTitle">Ödüller</h2>
+          <p class="section-lead">Her gün çark, her hafta yarış. Promosyon kodları duyurularda paylaşılır.</p>
+        </div>
+      </div>
+      <div class="rewards">
+        <article class="reward reward-wheel panel" id="rewardWheel">
+          <div class="wheel-mini" aria-hidden="true"><canvas id="wheelMini" width="260" height="260"></canvas><span class="wheel-mini-pin"></span></div>
+          <div class="reward-copy">
+            <h3 class="reward-title">Günlük çark</h3>
+            <p class="muted" id="wheelText">Her gün 00:00'da yenilenir.</p>
+            <button class="btn btn-gold" type="button" id="wheelBtn" data-action="wheel">Çarkı çevir</button>
+          </div>
+        </article>
+
+        <article class="reward reward-weekly panel" id="rewardWeekly">
+          <div class="weekly-head">
+            <h3 class="reward-title">Haftalık aktiflik</h3>
+            <span class="chip" id="weeklyCountdown">—</span>
+          </div>
+          <p class="muted">Hafta boyunca en çok MC harcayan ilk üç oyuncu ödül alır.</p>
+          <ol class="podium" id="podium">
+            <li class="podium-step" data-rank="2"><span class="podium-rank">2</span><span class="podium-prize mc">1.500</span><span class="podium-name">—</span></li>
+            <li class="podium-step" data-rank="1"><span class="podium-rank">1</span><span class="podium-prize mc">2.500</span><span class="podium-name">—</span></li>
+            <li class="podium-step" data-rank="3"><span class="podium-rank">3</span><span class="podium-prize mc">500</span><span class="podium-name">—</span></li>
+          </ol>
+          <p class="weekly-me faint" id="weeklyMe">Sıralamaya girmek için oyna.</p>
+        </article>
+
+        <article class="reward reward-promo" id="rewardPromo">
+          <div class="ticket">
+            <h3 class="reward-title">Promosyon kodu</h3>
+            <form class="promo-form" id="promoForm" autocomplete="off">
+              <label class="sr-only" for="promoInput">Promosyon kodu</label>
+              <input class="input promo-input" id="promoInput" name="code" maxlength="24" placeholder="KODU YAZ" spellcheck="false" autocapitalize="characters">
+              <button class="btn btn-gold" type="submit" id="promoBtn">Kullan</button>
+            </form>
+            <p class="field-hint" id="promoHint">Kodlar Telegram ve Instagram duyurularında paylaşılır.</p>
+          </div>
+          <ul class="bonus-list" id="bonusList">
+            <li><span class="bonus-check" data-state="todo"></span><span>Kayıt ödülü</span><span class="mc" data-amt="signup">1.000</span></li>
+            <li><span class="bonus-check" data-state="todo"></span><span>E-posta doğrulama</span><span class="mc" data-amt="email">2.500</span></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- SIRALAMA -->
+    <section class="board-section wrap" id="siralama" aria-labelledby="boardTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="boardTitle">Sıralama</h2>
+          <p class="section-lead" id="boardLead">Seviye, oyunlarda harcanan toplam MC ile yükselir.</p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Sıralama türü" id="boardTabs">
+          <button class="tab" role="tab" aria-selected="true" data-tab="level">Seviye</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="weekly">Bu hafta</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="balance">Bakiye</button>
+        </div>
+      </div>
+      <div class="board panel" id="board" role="tabpanel" aria-live="polite">
+        <ol class="board-list" id="boardList">
+          <li class="board-row is-skeleton"><span class="skel"></span></li>
+          <li class="board-row is-skeleton"><span class="skel"></span></li>
+          <li class="board-row is-skeleton"><span class="skel"></span></li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="/assets/img/crest-96.webp" alt="" width="48" height="48">
+        <div>
+          <strong class="display footer-word">PlayMatrix</strong>
+          <p class="faint footer-note">PlayMatrix'te gerçek para kullanılmaz. MC yalnızca oyun içi sanal puandır; satın alınamaz, nakde çevrilemez ve devredilemez.</p>
+        </div>
+      </div>
+      <nav class="footer-links" aria-label="Alt menü">
+        <a href="/legal/kullanim-kosullari.html">Kullanım koşulları</a>
+        <a href="/legal/gizlilik.html">Gizlilik ve KVKK</a>
+        <a href="/legal/sorumlu-oyun.html">Sorumlu oyun</a>
+        <button type="button" data-action="support">Destek</button>
+      </nav>
+      <div class="footer-contact" id="footerContact">
+        <a class="footer-mail" href="mailto:playmatrixdestek@gmail.com">playmatrixdestek@gmail.com</a>
+        <div class="footer-socials">
+          <a class="icon-btn" href="https://t.me/playmatrixresmi" target="_blank" rel="noopener" aria-label="Telegram"><svg class="i"><use href="/assets/icons/sprite.svg#i-brand-telegram"/></svg></a>
+          <a class="icon-btn" href="https://www.instagram.com/playmatrix_games" target="_blank" rel="noopener" aria-label="Instagram"><svg class="i"><use href="/assets/icons/sprite.svg#i-brand-instagram"/></svg></a>
+          <a class="icon-btn" href="https://www.tiktok.com/@playmatrixresmi" target="_blank" rel="noopener" aria-label="TikTok"><svg class="i"><use href="/assets/icons/sprite.svg#i-brand-tiktok"/></svg></a>
+        </div>
+      </div>
+    </div>
+    <div class="wrap footer-base faint">© 2026 PlayMatrix</div>
+  </footer>
+
+  <nav class="mobile-nav" id="mobileNav" aria-label="Mobil menü">
+    <a href="#icerik" data-nav="home"><svg class="i"><use href="/assets/icons/sprite.svg#i-house"/></svg><span>Ana sayfa</span></a>
+    <a href="#oyunlar" data-nav="games"><svg class="i"><use href="/assets/icons/sprite.svg#i-gamepad-2"/></svg><span>Oyunlar</span></a>
+    <a href="#oduller" data-nav="rewards"><svg class="i"><use href="/assets/icons/sprite.svg#i-gift"/></svg><span>Ödüller</span></a>
+    <button type="button" data-action="social"><svg class="i"><use href="/assets/icons/sprite.svg#i-users"/></svg><span>Sosyal</span><b class="nav-dot" id="navSocialDot" hidden></b></button>
+    <button type="button" data-action="profile"><svg class="i"><use href="/assets/icons/sprite.svg#i-user"/></svg><span>Profil</span></button>
+  </nav>
+  <noscript><div class="announce" data-tone="danger">PlayMatrix'i kullanmak için tarayıcında JavaScript'i etkinleştir.</div></noscript>
+</body>
+</html>

@@ -1,0 +1,100 @@
+/* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman textContent ile basılır (XSS koruması). */
+
+const SPRITE = new URL('../../icons/sprite.svg', import.meta.url).pathname;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** h('div', { class, on: { click }, data: {...}, attrs }, ...children) */
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') el.className = value;
+    else if (key === 'text') el.textContent = value;
+    else if (key === 'on') for (const [ev, fn] of Object.entries(value)) el.addEventListener(ev, fn);
+    else if (key === 'data') for (const [k, v] of Object.entries(value)) el.dataset[k] = v;
+    else if (key === 'style') for (const [k, v] of Object.entries(value)) el.style.setProperty(k, v);
+    else if (key === 'html') el.innerHTML = value; // yalnızca sabit, güvenilir şablonlar için
+    else if (value === true) el.setAttribute(key, '');
+    else el.setAttribute(key, String(value));
+  }
+  append(el, children);
+  return el;
+}
+
+export function append(el, children) {
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+export function icon(name, cls = '') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', `i ${cls}`.trim());
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', `${SPRITE}#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+export const qs = (sel, root = document) => root.querySelector(sel);
+export const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
+export function clear(el) { while (el && el.firstChild) el.removeChild(el.firstChild); return el; }
+export function replace(el, ...children) { clear(el); return append(el, children); }
+
+/* ---------- Biçimlendirme (tr-TR) ---------- */
+const nf = new Intl.NumberFormat('tr-TR');
+export const fmtNum = (n) => nf.format(Math.trunc(Number(n) || 0));
+export const fmtMC = (n) => `${fmtNum(n)} MC`;
+export function mc(n, cls = '') { return h('span', { class: `mc ${cls}`.trim() }, fmtNum(n)); }
+export const fmtMult = (m) => `${(Math.floor(Number(m || 1) * 100) / 100).toFixed(2).replace('.', ',')}x`;
+export const fmtPct = (p) => `%${(Math.round(Number(p || 0) * 10) / 10).toString().replace('.', ',')}`;
+
+export function timeAgo(ts) {
+  const diff = Date.now() - Number(ts || 0);
+  if (diff < 45000) return 'az önce';
+  const min = Math.round(diff / 60000);
+  if (min < 60) return `${min} dk önce`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr} sa önce`;
+  const day = Math.round(hr / 24);
+  if (day === 1) return 'dün';
+  if (day < 7) return `${day} gün önce`;
+  return new Date(Number(ts)).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', timeZone: 'Europe/Istanbul' });
+}
+
+export function clock(ts) { return new Date(Number(ts)).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }); }
+export function dateTime(ts) { return new Date(Number(ts)).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }); }
+
+export function countdown(ms) {
+  let s = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(s / 86400); s -= d * 86400;
+  const hh = Math.floor(s / 3600); s -= hh * 3600;
+  const mm = Math.floor(s / 60); s -= mm * 60;
+  const p = (n) => String(n).padStart(2, '0');
+  if (d > 0) return `${d}g ${p(hh)}:${p(mm)}:${p(s)}`;
+  if (hh > 0) return `${p(hh)}:${p(mm)}:${p(s)}`;
+  return `${p(mm)}:${p(s)}`;
+}
+
+export function debounce(fn, ms = 250) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Butonu yükleniyor durumuna alır, iş bitince eski haline döndürür. */
+export async function withLoading(btn, fn) {
+  if (!btn) return fn();
+  btn.classList.add('is-loading');
+  btn.disabled = true;
+  try { return await fn(); } finally { btn.classList.remove('is-loading'); btn.disabled = false; }
+}
+
+export function params() { return new URLSearchParams(location.search); }
+export function setParam(key, value) {
+  const url = new URL(location.href);
+  if (value === null || value === undefined || value === '') url.searchParams.delete(key); else url.searchParams.set(key, value);
+  history.replaceState(null, '', url);
+}
+
+export const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;

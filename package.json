@@ -1,0 +1,30 @@
+{
+  "name": "playmatrix",
+  "version": "2.1.0",
+  "private": true,
+  "description": "PlayMatrix — Crash, Satranç ve Pişti oyun platformu (sanal MC, gerçek para içermez)",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "NODE_ENV=development DEV_AUTH=1 node server.js",
+    "check": "node scripts/check-syntax.js",
+    "test": "node scripts/smoke-test.js",
+    "hash-secret": "node scripts/hash-admin-secret.js"
+  },
+  "dependencies": {
+    "compression": "^1.8.1",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "firebase-admin": "^13.5.0",
+    "helmet": "^8.1.0",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

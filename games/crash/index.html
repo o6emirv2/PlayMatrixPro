@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="tr" data-theme="cuha">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Crash — PlayMatrix</title>
+  <meta name="description" content="PlayMatrix Crash: çarpan yükselirken doğru anda çık. Sanal MC ile oynanır, tur en fazla 100x'e kadar gider.">
+  <meta name="theme-color" content="#0A1D16">
+  <link rel="canonical" href="https://playmatrix.com.tr/games/crash/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:title" content="PlayMatrix Crash">
+  <meta property="og:description" content="Çarpan yükselirken çık. En yüksek 100x.">
+  <meta property="og:image" content="https://playmatrix.com.tr/assets/img/og.png">
+  <link rel="preload" href="/assets/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/core.css">
+  <link rel="stylesheet" href="/assets/css/panels.css">
+  <link rel="stylesheet" href="/assets/css/game.css">
+  <link rel="stylesheet" href="/assets/css/crash.css">
+  <script type="module" src="/assets/js/games/crash.js"></script>
+</head>
+<body class="game-page page-crash">
+  <div id="announce" class="announce" hidden></div>
+  <header class="gbar" id="gbar"></header>
+
+  <div class="cr-history" id="crHistory" aria-label="Son turların patlama çarpanları"></div>
+
+  <main class="cr-layout">
+    <section class="cr-stage" id="crStage" aria-label="Crash turu">
+      <canvas id="crCanvas" aria-hidden="true"></canvas>
+      <div class="cr-readout" aria-live="polite">
+        <div class="cr-phase" id="crPhase">Bağlanılıyor</div>
+        <div class="cr-mult display num" id="crMult">1,00x</div>
+        <div class="cr-sub" id="crSub"></div>
+        <div class="cr-countbar" id="crCountbar" hidden><span></span></div>
+      </div>
+      <div class="cr-float" id="crFloat" aria-hidden="true"></div>
+    </section>
+
+    <aside class="cr-side panel" aria-label="Bu turdaki oyuncular">
+      <div class="cr-side-head">
+        <div class="tabs" role="tablist">
+          <button class="tab" role="tab" aria-selected="true" data-side="round">Bu tur</button>
+          <button class="tab" role="tab" aria-selected="false" data-side="history">Geçmiş</button>
+        </div>
+        <span class="faint cr-totals" id="crTotals">—</span>
+      </div>
+      <div class="cr-side-body" id="crSide"></div>
+    </aside>
+
+    <section class="cr-bets" id="crBets" aria-label="Bahis panelleri"></section>
+  </main>
+</body>
+</html>

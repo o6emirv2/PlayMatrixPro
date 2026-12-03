@@ -1,0 +1,422 @@
+'use strict';
+/**
+ * Sistem ayarları: Firestore `config/system` belgesinde tutulur, bellekte önbelleklenir.
+ * Admin paneli bu servis üzerinden günceller; her alan sınırlandırılarak (clamp) doğrulanır.
+ */
+const { EventEmitter } = require('events');
+const fb = require('../config/firebase');
+const log = require('../lib/logger').child('config');
+
+const BOT_LEVELS = ['easy', 'medium', 'hard', 'expert'];
+const MAX_CRASH_MULTIPLIER = 100; // gereksinim: crash çarpanı en fazla 100x
+const BOT_MODES = ['level', 'choice', 'fixed'];
+const BOT_LABELS = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
+const THEMES = ['cuha', 'gece', 'bordo', 'obsidyen'];
+
+const DEFAULTS = Object.freeze({
+  maintenance: {
+    site: false,
+    message: 'Kısa bir bakım çalışması yapıyoruz. Birazdan tekrar buradayız.',
+    games: { crash: false, chess: false, pisti: false }
+  },
+  theme: { default: 'cuha', allowUserChoice: true },
+  home: {
+    announcement: { enabled: false, text: '', link: '', tone: 'info' },
+    heroTitle: 'Üç masa, tek hesap.',
+    heroText: 'Crash\'te zamanlamanı, satrançta hamleni, piştide hafızanı konuştur. Gerçek para yok; sadece MC ve rekabet var.',
+    gameBadges: { crash: 'Canlı', chess: '', pisti: '' },
+    gameOrder: ['crash', 'chess', 'pisti'],
+    contact: {
+      email: 'playmatrixdestek@gmail.com',
+      telegram: 'https://t.me/playmatrixresmi',
+      instagram: 'https://www.instagram.com/playmatrix_games',
+      tiktok: 'https://www.tiktok.com/@playmatrixresmi'
+    }
+  },
+  rewards: {
+    signup: 1000,
+    emailVerify: 2500,
+    weekly: { enabled: true, prizes: [2500, 1500, 500], minWager: 1000 }
+  },
+  wheel: {
+    enabled: true,
+    requireVerified: true,
+    segments: [
+      { amount: 100, weight: 30 },
+      { amount: 250, weight: 25 },
+      { amount: 500, weight: 18 },
+      { amount: 750, weight: 10 },
+      { amount: 1000, weight: 8 },
+      { amount: 1500, weight: 5 },
+      { amount: 2500, weight: 3 },
+      { amount: 5000, weight: 1 }
+    ]
+  },
+  promo: { requireVerified: true },
+  levels: { base: 4000, growth: 7, maxLevel: 100 },
+  games: {
+    crash: {
+      enabled: true,
+      minBet: 10,
+      maxBet: 5000,
+      maxMultiplier: 100,
+      countdownSec: 7,
+      mode: 'edge',
+      houseEdge: 4,
+      speed: 1,
+      maxWinPerBet: 500000,
+      riskTable: [
+        { min: 1.0, max: 1.0, weight: 4 },
+        { min: 1.01, max: 1.49, weight: 30 },
+        { min: 1.5, max: 1.99, weight: 20 },
+        { min: 2.0, max: 2.99, weight: 16 },
+        { min: 3.0, max: 4.99, weight: 12 },
+        { min: 5.0, max: 9.99, weight: 9 },
+        { min: 10.0, max: 24.99, weight: 5 },
+        { min: 25.0, max: 49.99, weight: 2.4 },
+        { min: 50.0, max: 99.99, weight: 1.2 },
+        { min: 100, max: 100, weight: 0.4 }
+      ],
+      queue: []
+    },
+    chess: {
+      enabled: true,
+      minBet: 500,
+      maxBet: 5000,
+      rakePct: 0,
+      clockMin: 10,
+      incrementSec: 0,
+      botEnabled: true,
+      botPracticeEnabled: true,
+      bot: {
+        mode: 'level',
+        defaultLevel: 'medium',
+        allowedLevels: ['easy', 'medium', 'hard', 'expert'],
+        allowHarder: true,
+        smooth: true,
+        levelThresholds: { medium: 10, hard: 25, expert: 45 },
+        payouts: { easy: 1.5, medium: 1.75, hard: 2, expert: 2.4 },
+        levels: {
+          easy: { depth: 1, blunderPct: 35, thinkMs: 900 },
+          medium: { depth: 2, blunderPct: 12, thinkMs: 1200 },
+          hard: { depth: 3, blunderPct: 4, thinkMs: 1500 },
+          expert: { depth: 4, blunderPct: 0, thinkMs: 2000 }
+        }
+      }
+    },
+    pisti: {
+      enabled: true,
+      minBet: 500,
+      maxBet: 5000,
+      rakePct: 0,
+      turnSec: 20,
+      botEnabled: true,
+      botPracticeEnabled: true,
+      bot: {
+        mode: 'level',
+        defaultLevel: 'medium',
+        allowedLevels: ['easy', 'medium', 'hard', 'expert'],
+        allowHarder: true,
+        smooth: true,
+        levelThresholds: { medium: 10, hard: 25, expert: 45 },
+        payouts: { easy: 1.5, medium: 1.7, hard: 1.85, expert: 2 },
+        levels: {
+          easy: { mistakePct: 45, memoryPct: 0, thinkMs: 1100 },
+          medium: { mistakePct: 20, memoryPct: 50, thinkMs: 1000 },
+          hard: { mistakePct: 7, memoryPct: 90, thinkMs: 900 },
+          expert: { mistakePct: 0, memoryPct: 100, thinkMs: 800 }
+        }
+      }
+    }
+  },
+  chat: {
+    enabled: true,
+    requireVerified: false,
+    slowModeSec: 3,
+    maxLength: 280,
+    allowLinks: false,
+    bannedWords: [],
+    retentionDays: 7,
+    dmFriendsOnly: true,
+    dmRetentionDays: 30
+  },
+  security: { maxSignupsPerIp: 3 }
+});
+
+const clone = (v) => structuredClone(v);
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+
+function deepMerge(base, patch) {
+  if (!isObj(patch)) return clone(base);
+  const out = clone(base);
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    if (isObj(v) && isObj(out[k])) out[k] = deepMerge(out[k], v);
+    else if (v !== undefined) out[k] = clone(v);
+  }
+  return out;
+}
+
+const clampInt = (v, min, max, d) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+const clampNum = (v, min, max, d, dec = 2) => { const n = Number(v); if (!Number.isFinite(n)) return d; const f = 10 ** dec; return Math.round(Math.min(max, Math.max(min, n)) * f) / f; };
+const text = (v, max, d = '') => (typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, max) : d);
+const bool = (v, d) => (typeof v === 'boolean' ? v : d);
+const url = (v, d = '') => { const t = text(v, 300, d); return !t || /^https:\/\/[^\s<>"']+$/i.test(t) || /^mailto:[^\s<>"']+$/i.test(t) ? t : d; };
+
+function sanitizeBot(input, defaults, kind) {
+  const b = isObj(input) ? input : {};
+  const allowed = Array.isArray(b.allowedLevels) ? b.allowedLevels.filter((l) => BOT_LEVELS.includes(l)) : defaults.allowedLevels;
+  const t = isObj(b.levelThresholds) ? b.levelThresholds : {};
+  const medium = clampInt(t.medium, 2, 999, defaults.levelThresholds.medium);
+  const hard = clampInt(t.hard, medium + 1, 999, Math.max(medium + 1, defaults.levelThresholds.hard));
+  const expert = clampInt(t.expert, hard + 1, 1000, Math.max(hard + 1, defaults.levelThresholds.expert));
+  const out = {
+    mode: BOT_MODES.includes(b.mode) ? b.mode : defaults.mode,
+    defaultLevel: BOT_LEVELS.includes(b.defaultLevel) ? b.defaultLevel : defaults.defaultLevel,
+    allowedLevels: allowed.length ? BOT_LEVELS.filter((l) => allowed.includes(l)) : [defaults.defaultLevel],
+    allowHarder: bool(b.allowHarder, defaults.allowHarder),
+    smooth: bool(b.smooth, defaults.smooth),
+    levelThresholds: { medium, hard, expert },
+    payouts: {},
+    levels: {}
+  };
+  if (!out.allowedLevels.includes(out.defaultLevel)) out.allowedLevels = BOT_LEVELS.filter((l) => l === out.defaultLevel || out.allowedLevels.includes(l));
+  for (const level of BOT_LEVELS) {
+    const src = isObj(b.levels?.[level]) ? b.levels[level] : {};
+    const d = defaults.levels[level];
+    out.levels[level] = kind === 'chess'
+      ? { depth: clampInt(src.depth, 1, 5, d.depth), blunderPct: clampInt(src.blunderPct, 0, 90, d.blunderPct), thinkMs: clampInt(src.thinkMs, 300, 6000, d.thinkMs) }
+      : { mistakePct: clampInt(src.mistakePct, 0, 90, d.mistakePct), memoryPct: clampInt(src.memoryPct, 0, 100, d.memoryPct), thinkMs: clampInt(src.thinkMs, 300, 5000, d.thinkMs) };
+    out.payouts[level] = clampNum(b.payouts?.[level], 1, 5, defaults.payouts[level]);
+  }
+  return out;
+}
+
+/**
+ * Bahis limitleri. Proje gereksinimi olan mutlak sınırlar (Crash 10–5.000, Satranç/Pişti 500–5.000)
+ * admin panelinden daraltılabilir ama aşılamaz.
+ */
+const BET_BOUNDS = { crash: [10, 5000], chess: [500, 5000], pisti: [500, 5000] };
+function sanitizeBets(src, d, game) {
+  const [lo, hi] = BET_BOUNDS[game] || [1, 1_000_000];
+  const minBet = clampInt(src.minBet, lo, hi, d.minBet);
+  const maxBet = Math.max(minBet, clampInt(src.maxBet, lo, hi, d.maxBet));
+  return { minBet, maxBet };
+}
+
+function sanitizeRiskTable(rows, maxMultiplier, fallback) {
+  if (!Array.isArray(rows)) return clone(fallback);
+  const clean = rows.slice(0, 30).map((r) => {
+    const min = clampNum(r?.min, 1, maxMultiplier, 1);
+    const max = clampNum(r?.max, min, maxMultiplier, min);
+    const weight = clampNum(r?.weight, 0, 100000, 0, 3);
+    return { min, max, weight };
+  }).filter((r) => r.weight > 0);
+  return clean.length ? clean.sort((a, b) => a.min - b.min) : clone(fallback);
+}
+
+function sanitize(input) {
+  const c = deepMerge(DEFAULTS, input);
+  const D = DEFAULTS;
+  const out = {};
+  out.maintenance = {
+    site: bool(c.maintenance.site, false),
+    message: text(c.maintenance.message, 300, D.maintenance.message) || D.maintenance.message,
+    games: { crash: bool(c.maintenance.games?.crash, false), chess: bool(c.maintenance.games?.chess, false), pisti: bool(c.maintenance.games?.pisti, false) }
+  };
+  out.theme = { default: THEMES.includes(c.theme.default) ? c.theme.default : 'cuha', allowUserChoice: bool(c.theme.allowUserChoice, true) };
+  const order = Array.isArray(c.home.gameOrder) ? c.home.gameOrder.filter((g) => ['crash', 'chess', 'pisti'].includes(g)) : [];
+  out.home = {
+    announcement: {
+      enabled: bool(c.home.announcement?.enabled, false),
+      text: text(c.home.announcement?.text, 220),
+      link: url(c.home.announcement?.link),
+      tone: ['info', 'gold', 'danger'].includes(c.home.announcement?.tone) ? c.home.announcement.tone : 'info'
+    },
+    heroTitle: text(c.home.heroTitle, 80, D.home.heroTitle) || D.home.heroTitle,
+    heroText: text(c.home.heroText, 260, D.home.heroText) || D.home.heroText,
+    gameBadges: { crash: text(c.home.gameBadges?.crash, 16), chess: text(c.home.gameBadges?.chess, 16), pisti: text(c.home.gameBadges?.pisti, 16) },
+    gameOrder: [...new Set([...order, 'crash', 'chess', 'pisti'])],
+    contact: {
+      email: text(c.home.contact?.email, 120, D.home.contact.email),
+      telegram: url(c.home.contact?.telegram, ''),
+      instagram: url(c.home.contact?.instagram, ''),
+      tiktok: url(c.home.contact?.tiktok, '')
+    }
+  };
+  const prizes = Array.isArray(c.rewards.weekly?.prizes) ? c.rewards.weekly.prizes : D.rewards.weekly.prizes;
+  out.rewards = {
+    signup: clampInt(c.rewards.signup, 0, 1_000_000, D.rewards.signup),
+    emailVerify: clampInt(c.rewards.emailVerify, 0, 1_000_000, D.rewards.emailVerify),
+    weekly: {
+      enabled: bool(c.rewards.weekly?.enabled, true),
+      prizes: [0, 1, 2].map((i) => clampInt(prizes[i], 0, 10_000_000, D.rewards.weekly.prizes[i])),
+      minWager: clampInt(c.rewards.weekly?.minWager, 0, 100_000_000, D.rewards.weekly.minWager)
+    }
+  };
+  const segs = Array.isArray(c.wheel.segments) ? c.wheel.segments.slice(0, 12).map((s) => ({ amount: clampInt(s?.amount, 1, 10_000_000, 100), weight: clampNum(s?.weight, 0, 100000, 1, 3) })).filter((s) => s.weight > 0) : [];
+  out.wheel = {
+    enabled: bool(c.wheel.enabled, true),
+    requireVerified: bool(c.wheel.requireVerified, true),
+    segments: segs.length >= 4 ? segs : clone(D.wheel.segments)
+  };
+  out.promo = { requireVerified: bool(c.promo.requireVerified, true) };
+  out.levels = {
+    base: clampInt(c.levels.base, 1000, 1_000_000, D.levels.base),
+    growth: clampNum(c.levels.growth, 0, 50, D.levels.growth, 2),
+    maxLevel: clampInt(c.levels.maxLevel, 10, 500, D.levels.maxLevel)
+  };
+  const cr = c.games.crash;
+  const maxMultiplier = clampNum(cr.maxMultiplier, 2, MAX_CRASH_MULTIPLIER, D.games.crash.maxMultiplier);
+  out.games = {
+    crash: {
+      enabled: bool(cr.enabled, true),
+      ...sanitizeBets(cr, D.games.crash, 'crash'),
+      maxMultiplier,
+      countdownSec: clampInt(cr.countdownSec, 4, 30, D.games.crash.countdownSec),
+      mode: ['edge', 'table'].includes(cr.mode) ? cr.mode : 'edge',
+      houseEdge: clampNum(cr.houseEdge, 0, 30, D.games.crash.houseEdge),
+      speed: clampNum(cr.speed, 0.5, 3, 1),
+      maxWinPerBet: clampInt(cr.maxWinPerBet, 100, 1_000_000_000, D.games.crash.maxWinPerBet),
+      riskTable: sanitizeRiskTable(cr.riskTable, maxMultiplier, D.games.crash.riskTable),
+      queue: Array.isArray(cr.queue) ? cr.queue.slice(0, 50).map((v) => clampNum(v, 1, maxMultiplier, 1)).filter((v) => v >= 1) : []
+    }
+  };
+  for (const g of ['chess', 'pisti']) {
+    const src = c.games[g];
+    const d = D.games[g];
+    const base = {
+      enabled: bool(src.enabled, true),
+      ...sanitizeBets(src, d, g),
+      rakePct: clampNum(src.rakePct, 0, 25, d.rakePct),
+      botEnabled: bool(src.botEnabled, true),
+      botPracticeEnabled: bool(src.botPracticeEnabled, true),
+      bot: sanitizeBot(src.bot, d.bot, g)
+    };
+    if (g === 'chess') { base.clockMin = clampInt(src.clockMin, 1, 60, d.clockMin); base.incrementSec = clampInt(src.incrementSec, 0, 60, d.incrementSec); }
+    else base.turnSec = clampInt(src.turnSec, 8, 90, d.turnSec);
+    out.games[g] = base;
+  }
+  const words = Array.isArray(c.chat.bannedWords) ? c.chat.bannedWords.map((w) => text(w, 40)).filter(Boolean).slice(0, 500) : [];
+  out.chat = {
+    enabled: bool(c.chat.enabled, true),
+    requireVerified: bool(c.chat.requireVerified, false),
+    slowModeSec: clampInt(c.chat.slowModeSec, 0, 120, D.chat.slowModeSec),
+    maxLength: clampInt(c.chat.maxLength, 40, 500, D.chat.maxLength),
+    allowLinks: bool(c.chat.allowLinks, false),
+    bannedWords: [...new Set(words)],
+    retentionDays: clampInt(c.chat.retentionDays, 1, 90, D.chat.retentionDays),
+    dmFriendsOnly: bool(c.chat.dmFriendsOnly, true),
+    dmRetentionDays: clampInt(c.chat.dmRetentionDays, 1, 365, D.chat.dmRetentionDays)
+  };
+  out.security = { maxSignupsPerIp: clampInt(c.security.maxSignupsPerIp, 1, 100, D.security.maxSignupsPerIp) };
+  return out;
+}
+
+class ConfigService extends EventEmitter {
+  constructor() { super(); this.current = sanitize({}); this.loaded = false; this.updatedAt = 0; }
+
+  async load() {
+    const { db } = fb.get();
+    if (!db) { this.loaded = true; return this.current; }
+    try {
+      const snap = await db.collection('config').doc('system').get();
+      if (snap.exists) { this.current = sanitize(snap.data()?.data || {}); this.updatedAt = Number(snap.data()?.updatedAt || 0); }
+      this.loaded = true;
+    } catch (error) {
+      log.error('Ayarlar yüklenemedi, varsayılanlar kullanılıyor', error);
+    }
+    return this.current;
+  }
+
+  get() { return this.current; }
+
+  /** patch: kısmi ayar nesnesi. Diziler bütün olarak değiştirilir. */
+  async update(patch, actor = {}) {
+    const next = sanitize(deepMerge(this.current, patch));
+    const { db } = fb.get();
+    const updatedAt = Date.now();
+    if (db) await db.collection('config').doc('system').set({ data: next, updatedAt, updatedBy: actor.uid || 'system' });
+    const previous = this.current;
+    this.current = next;
+    this.updatedAt = updatedAt;
+    this.emit('change', next, previous);
+    return next;
+  }
+
+  /** İstemcilere gönderilebilecek, gizli olmayan alt küme. */
+  publicView() {
+    const c = this.current;
+    const botView = (g) => ({
+      enabled: c.games[g].botEnabled,
+      practice: c.games[g].botPracticeEnabled,
+      mode: c.games[g].bot.mode,
+      defaultLevel: c.games[g].bot.defaultLevel,
+      allowedLevels: c.games[g].bot.allowedLevels,
+      allowHarder: c.games[g].bot.allowHarder,
+      levelThresholds: c.games[g].bot.levelThresholds,
+      payouts: c.games[g].bot.payouts
+    });
+    return {
+      maintenance: c.maintenance,
+      theme: c.theme,
+      home: c.home,
+      rewards: { signup: c.rewards.signup, emailVerify: c.rewards.emailVerify, weekly: c.rewards.weekly },
+      wheel: { enabled: c.wheel.enabled, requireVerified: c.wheel.requireVerified, segments: c.wheel.segments.map((s) => ({ amount: s.amount })) },
+      promo: c.promo,
+      levels: c.levels,
+      games: {
+        crash: { enabled: c.games.crash.enabled, minBet: c.games.crash.minBet, maxBet: c.games.crash.maxBet, maxMultiplier: c.games.crash.maxMultiplier, countdownSec: c.games.crash.countdownSec, maxWinPerBet: c.games.crash.maxWinPerBet },
+        chess: { enabled: c.games.chess.enabled, minBet: c.games.chess.minBet, maxBet: c.games.chess.maxBet, rakePct: c.games.chess.rakePct, clockMin: c.games.chess.clockMin, incrementSec: c.games.chess.incrementSec, bot: botView('chess') },
+        pisti: { enabled: c.games.pisti.enabled, minBet: c.games.pisti.minBet, maxBet: c.games.pisti.maxBet, rakePct: c.games.pisti.rakePct, turnSec: c.games.pisti.turnSec, bot: botView('pisti') }
+      },
+      chat: { enabled: c.chat.enabled, requireVerified: c.chat.requireVerified, slowModeSec: c.chat.slowModeSec, maxLength: c.chat.maxLength, dmFriendsOnly: c.chat.dmFriendsOnly, retentionDays: c.chat.retentionDays, dmRetentionDays: c.chat.dmRetentionDays }
+    };
+  }
+
+  /**
+   * Bota karşı oyunun zorluğunu belirler.
+   *   mode 'level'  : oyuncunun seviyesi kademeyi belirler (Kolay → Orta → Zor → Usta). "smooth" açıksa
+   *                   iki eşik arasındaki her seviyede parametreler kademeli olarak sertleşir. allowHarder açıksa
+   *                   oyuncu kendi kademesinden daha zor bir botu seçebilir, daha kolayını seçemez.
+   *   mode 'choice' : oyuncu izin verilen kademelerden seçer.
+   *   mode 'fixed'  : herkes varsayılan kademeye karşı oynar.
+   * Antrenman (bahissiz) oyunlarda oyuncu izin verilen her kademeyi seçebilir.
+   * Dönüş: { tier, label, params, payout, scaled }
+   */
+  resolveBot(game, { requested = '', playerLevel = 1, practice = false } = {}) {
+    const bot = this.current.games[game].bot;
+    const pack = (tier, params = bot.levels[tier], scaled = false) => ({ tier, label: BOT_LABELS[tier], params: { ...params }, payout: practice ? 0 : bot.payouts[tier], scaled });
+    const allowed = bot.allowedLevels;
+    if (practice) return pack(allowed.includes(requested) ? requested : (allowed.includes(bot.defaultLevel) ? bot.defaultLevel : allowed[0]));
+    if (bot.mode === 'fixed') return pack(bot.defaultLevel);
+    if (bot.mode === 'choice') return pack(allowed.includes(requested) ? requested : bot.defaultLevel);
+    const base = this.tierForLevel(game, playerLevel);
+    const baseIdx = BOT_LEVELS.indexOf(base);
+    if (bot.allowHarder && allowed.includes(requested) && BOT_LEVELS.indexOf(requested) > baseIdx) return pack(requested);
+    if (!bot.smooth || base === 'expert') return pack(base);
+    // kademe içi yumuşak geçiş
+    const t = bot.levelThresholds;
+    const starts = { easy: 1, medium: t.medium, hard: t.hard, expert: t.expert };
+    const next = BOT_LEVELS[baseIdx + 1];
+    const span = Math.max(1, starts[next] - starts[base]);
+    const f = Math.min(1, Math.max(0, (playerLevel - starts[base]) / span));
+    const a = bot.levels[base]; const b = bot.levels[next];
+    const lerp = (x, y) => Math.round(x + (y - x) * f);
+    const params = game === 'chess'
+      ? { depth: a.depth, nextDepth: b.depth, deeperPct: Math.round(f * 100), blunderPct: lerp(a.blunderPct, b.blunderPct), thinkMs: lerp(a.thinkMs, b.thinkMs) }
+      : { mistakePct: lerp(a.mistakePct, b.mistakePct), memoryPct: lerp(a.memoryPct, b.memoryPct), thinkMs: lerp(a.thinkMs, b.thinkMs) };
+    return pack(base, params, f > 0);
+  }
+
+  tierForLevel(game, playerLevel = 1) {
+    const t = this.current.games[game].bot.levelThresholds;
+    if (playerLevel >= t.expert) return 'expert';
+    if (playerLevel >= t.hard) return 'hard';
+    if (playerLevel >= t.medium) return 'medium';
+    return 'easy';
+  }
+}
+
+const configService = new ConfigService();
+module.exports = { configService, DEFAULTS, sanitize, BOT_LEVELS, BOT_MODES, BOT_LABELS, THEMES };

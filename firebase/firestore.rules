@@ -1,0 +1,11 @@
+rules_version = '2';
+// PlayMatrix: tarayıcı Firestore'a hiçbir şekilde doğrudan erişemez.
+// Tüm okuma/yazma işlemleri sunucudaki Firebase Admin SDK üzerinden, doğrulama ve işlem (transaction) ile yapılır.
+// Admin SDK bu kurallardan etkilenmez; bu yüzden en güvenli kural "her şeyi reddet"tir.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

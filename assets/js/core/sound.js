@@ -1,0 +1,51 @@
+/* Küçük WebAudio sentezleyici: dosya indirmeden arayüz sesleri. Kullanıcı ayarına uyar. */
+let ctx = null;
+let enabled = true;
+try { enabled = localStorage.getItem('pm_sound') !== 'off'; } catch (_) { /* yoksay */ }
+
+function ac() {
+  if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); }
+  if (ctx.state === 'suspended') ctx.resume().catch(() => null);
+  return ctx;
+}
+
+function tone({ freq = 440, to = null, dur = 0.08, type = 'sine', gain = 0.05, delay = 0 }) {
+  const c = ac();
+  if (!c) return;
+  const t = c.currentTime + delay;
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(c.destination);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+const SOUNDS = {
+  tick: () => tone({ freq: 1800, dur: 0.025, type: 'square', gain: 0.015 }),
+  click: () => tone({ freq: 700, dur: 0.04, type: 'triangle', gain: 0.03 }),
+  bet: () => { tone({ freq: 520, dur: 0.06, type: 'triangle', gain: 0.05 }); tone({ freq: 780, dur: 0.08, type: 'triangle', gain: 0.04, delay: 0.05 }); },
+  cashout: () => { [660, 880, 1320].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'sine', gain: 0.05, delay: i * 0.07 })); },
+  win: () => { [523, 659, 784, 1046].forEach((f, i) => tone({ freq: f, dur: 0.16, type: 'sine', gain: 0.05, delay: i * 0.08 })); },
+  lose: () => tone({ freq: 300, to: 120, dur: 0.35, type: 'sawtooth', gain: 0.03 }),
+  crash: () => { tone({ freq: 220, to: 60, dur: 0.45, type: 'sawtooth', gain: 0.05 }); tone({ freq: 90, dur: 0.3, type: 'square', gain: 0.02, delay: 0.02 }); },
+  card: () => tone({ freq: 1200, to: 500, dur: 0.06, type: 'triangle', gain: 0.03 }),
+  move: () => tone({ freq: 420, dur: 0.05, type: 'triangle', gain: 0.05 }),
+  capture: () => { tone({ freq: 300, dur: 0.06, type: 'square', gain: 0.03 }); tone({ freq: 600, dur: 0.07, type: 'triangle', gain: 0.04, delay: 0.04 }); },
+  notify: () => { tone({ freq: 880, dur: 0.08, gain: 0.04 }); tone({ freq: 1320, dur: 0.1, gain: 0.03, delay: 0.08 }); },
+  count: () => tone({ freq: 980, dur: 0.05, type: 'sine', gain: 0.03 })
+};
+
+export const sound = {
+  play(name) { if (!enabled) return; try { SOUNDS[name]?.(); } catch (_) { /* yoksay */ } },
+  get enabled() { return enabled; },
+  set(on) { enabled = !!on; try { localStorage.setItem('pm_sound', enabled ? 'on' : 'off'); } catch (_) { /* yoksay */ } }
+};
+
+// Tarayıcılar ses bağlamını ilk kullanıcı etkileşiminde açmaya izin verir.
+window.addEventListener('pointerdown', () => { if (enabled) ac(); }, { once: true, passive: true });

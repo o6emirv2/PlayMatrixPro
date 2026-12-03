@@ -1,0 +1,101 @@
+/* =====================================================================
+   Crash
+   ===================================================================== */
+.cr-history { display: flex; gap: 6px; align-items: center; padding: 10px 16px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); background: rgba(0, 0, 0, .18); min-height: 46px; }
+.cr-history::-webkit-scrollbar { display: none; }
+.cr-chip { flex: none; height: 26px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #9FB0C8; background: rgba(255, 255, 255, .05); border: 1px solid transparent; }
+.cr-chip.is-mid { color: var(--gold-hi); background: rgba(227, 190, 102, .12); }
+.cr-chip.is-high { color: var(--gold-ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
+.cr-chip.is-max { color: #fff; background: linear-gradient(180deg, #F27D8C, var(--red)); }
+.cr-chip.is-new { animation: popIn .4s var(--ease); }
+
+.cr-layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: minmax(340px, 1fr) auto; gap: 16px; width: 100%; max-width: 1400px; margin: 0 auto; padding: 16px; }
+.cr-stage {
+  position: relative;
+  min-height: 340px;
+  border-radius: var(--r-xl);
+  overflow: hidden;
+  background:
+    radial-gradient(110% 80% at 85% 0%, rgba(255, 214, 140, .09), transparent 55%),
+    radial-gradient(70% 60% at 10% 100%, rgba(80, 120, 200, .08), transparent 60%),
+    linear-gradient(180deg, #0B1322 0%, #060A13 100%);
+  border: 1px solid rgba(227, 190, 102, .28);
+  box-shadow: inset 0 0 0 6px rgba(0, 0, 0, .25), inset 0 0 0 7px rgba(227, 190, 102, .12);
+  isolation: isolate;
+}
+.cr-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cr-readout { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none; padding: 20px; }
+.cr-phase { font-size: 13px; font-weight: 650; letter-spacing: .02em; color: #9FB0C8; }
+.cr-mult { font-size: clamp(72px, 11vw, 168px); line-height: .92; color: var(--gold-hi); text-shadow: 0 0 44px rgba(227, 190, 102, .35); transition: color .2s; }
+.cr-mult.is-crashed { color: var(--red); text-shadow: 0 0 44px rgba(238, 93, 111, .45); }
+.cr-mult.is-wait { color: #EEF2F8; text-shadow: none; font-size: clamp(56px, 8vw, 112px); }
+.cr-mult.is-max { color: #fff; text-shadow: 0 0 50px rgba(247, 228, 168, .8); }
+.cr-sub { margin-top: 8px; font-size: 15px; color: #AEBBD0; min-height: 22px; }
+.cr-countbar { width: min(300px, 60vw); height: 5px; margin-top: 14px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.cr-countbar span { display: block; height: 100%; width: var(--pct, 100%); background: linear-gradient(90deg, var(--gold-lo), var(--gold-hi)); }
+.cr-float { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.cr-pop { position: absolute; right: 18px; padding: 6px 12px; border-radius: 10px; font-weight: 700; font-size: 14px; color: var(--gold-ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); box-shadow: 0 8px 20px -8px rgba(227, 190, 102, .8); animation: floatUp 2.6s var(--ease) forwards; white-space: nowrap; }
+.cr-pop.is-other { color: #E6ECF5; background: rgba(20, 30, 50, .85); border: 1px solid rgba(160, 180, 210, .25); box-shadow: none; font-weight: 600; font-size: 13px; }
+@keyframes floatUp { 0% { opacity: 0; transform: translateY(20px); } 12% { opacity: 1; transform: translateY(0); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-60px); } }
+
+.cr-side { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.cr-side-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+.cr-totals { font-size: 12.5px; text-align: right; }
+.cr-side-body { flex: 1; overflow-y: auto; padding: 6px; max-height: calc(100vh - 230px); }
+.cr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 10px; font-size: 13.5px; }
+.cr-row + .cr-row { border-top: 1px solid var(--line); }
+.cr-row.is-mine { background: rgba(227, 190, 102, .07); }
+.cr-row-name { min-width: 0; }
+.cr-row-name strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-row-name span { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cr-row-res { text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; }
+.cr-row-res.is-win { color: var(--gold-hi); }
+.cr-row-res.is-loss { color: var(--red); opacity: .85; }
+.cr-row-res small { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-3); }
+.cr-hist-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 8px 10px; font-size: 13.5px; border-radius: 10px; }
+.cr-hist-row + .cr-hist-row { border-top: 1px solid var(--line); }
+
+.cr-bets { grid-column: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.bet { display: grid; gap: 12px; padding: 16px; border-radius: var(--r-lg); background: var(--bg-2); border: 1px solid var(--line); transition: border-color .2s, box-shadow .2s; }
+.bet.is-live { border-color: rgba(127, 220, 166, .45); box-shadow: 0 0 0 1px rgba(127, 220, 166, .25) inset; }
+.bet.is-placed { border-color: rgba(227, 190, 102, .45); }
+.bet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bet-title { font-weight: 650; font-size: 15px; }
+.bet-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.bet-col { display: grid; gap: 8px; }
+.auto-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.auto-row label { font-size: 13.5px; color: var(--text-2); font-weight: 600; }
+.auto-input { display: grid; grid-template-columns: 1fr auto; align-items: center; height: 50px; padding: 0 14px 0 4px; border-radius: 13px; border: 1px solid var(--line-2); background: rgba(0, 0, 0, .3); }
+.auto-input input { width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font-family: var(--font-display); font-size: 22px; color: var(--text); font-variant-numeric: tabular-nums; }
+.auto-input input:focus { outline: none; }
+.auto-input input:disabled { opacity: .45; }
+.auto-input span { font-weight: 700; color: var(--gold); }
+.auto-input:focus-within { border-color: var(--gold); }
+.bet-action { --btn-h: 60px; width: 100%; font-size: 17px; border-radius: 14px; flex-direction: column; gap: 0; line-height: 1.15; }
+.bet-action small { font-size: 12.5px; font-weight: 600; opacity: .8; }
+.bet-action.is-cashout { color: #062014; background: linear-gradient(180deg, #C8F7DB, var(--mint) 55%, #48AE77); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 12px 26px -12px rgba(127, 220, 166, .8); }
+.bet-action.is-cashout b { font-family: var(--font-display); font-weight: 400; font-size: 22px; }
+.bet-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--text-3); }
+.bet-foot label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.bet-foot input { accent-color: var(--gold); width: 16px; height: 16px; }
+
+@media (max-width: 1100px) {
+  .cr-layout { grid-template-columns: 1fr; grid-template-rows: auto; }
+  .cr-stage { min-height: 300px; height: 44vh; max-height: 420px; }
+  .cr-side { grid-row: auto; grid-column: 1; max-height: 420px; }
+  .cr-bets { grid-column: 1; grid-row: 2; }
+  .cr-side-body { max-height: 360px; }
+}
+@media (max-width: 720px) {
+  .cr-layout { padding: 10px; gap: 10px; }
+  .cr-stage { min-height: 250px; height: 36vh; }
+  .cr-bets { grid-template-columns: 1fr; gap: 10px; }
+  .bet { padding: 14px; gap: 10px; }
+  .bet-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .amount, .auto-input { height: 46px; }
+  .amount input, .auto-input input { font-size: 19px; }
+  .bet-action { --btn-h: 56px; }
+}
+
+.cr-history .mini-label { white-space: nowrap; flex: none; }
+@media (max-width: 420px) { .cr-history .mini-label { display: none; } }

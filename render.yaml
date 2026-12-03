@@ -1,0 +1,38 @@
+# Render Blueprint — PlayMatrix API + web sunucusu
+# Oyun durumu (Crash turları, masalar, yönetici oturumları) bellekte tutulduğu için TEK örnek çalışmalıdır.
+services:
+  - type: web
+    name: playmatrix
+    runtime: node
+    region: frankfurt
+    plan: starter            # Ücretsiz planda 15 dk hareketsizlikte uyur; canlı oyunlar için starter önerilir
+    numInstances: 1
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: PUBLIC_SITE_URL
+        value: https://playmatrix.com.tr
+      - key: TRUST_PROXY
+        value: "1"
+      - key: LOG_LEVEL
+        value: info
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: ADMIN_UIDS
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: ADMIN_PIN_HASH
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
