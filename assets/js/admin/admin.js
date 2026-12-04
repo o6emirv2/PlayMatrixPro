@@ -1,18 +1,18 @@
 /* PlayMatrix Yönetim Paneli: 3 adımlı giriş, kenar menü, bölüm yönlendirme ve genel bakış. */
-import { h, icon, qs, fmtNum, replace } from '../core/dom.js';
-import { boot } from '../core/app.js';
-import * as auth from '../core/auth.js';
-import { api, setAdminSessionProvider, onAuthError } from '../core/api.js';
-import { connectSocket, onSocket, request, onStatus } from '../core/socket.js';
-import { toast, toastError, avatar, confirmDialog } from '../core/ui.js';
-import { openAuth } from '../home/authui.js';
-import { A, loadConfig, page, card, grid, stat, dbStat, table, chip, mc, pct, when, duration } from './kit.js';
-import { trendChart, chartCard, bucketize, clock } from './charts.js';
-import { describe as describeFeedItem } from '../home/feed.js';
-import { initPalette, openPalette, MOD } from './palette.js';
-import { renderUsers, renderUser } from './users.js';
-import { renderCrash, renderTableGame, renderBots } from './games.js';
-import { renderHome, renderRewards, renderPromos, renderLevels, renderChat, renderSupport, renderBroadcasts, renderMaintenance, renderAudit } from './settings.js';
+import { h, icon, qs, fmtNum, replace } from '../core/dom.js?v=4';
+import { boot } from '../core/app.js?v=4';
+import * as auth from '../core/auth.js?v=4';
+import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=4';
+import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=4';
+import { toast, toastError, avatar, confirmDialog } from '../core/ui.js?v=4';
+import { openAuth } from '../home/authui.js?v=4';
+import { A, loadConfig, page, card, grid, stat, dbStat, table, chip, mc, pct, when, duration } from './kit.js?v=4';
+import { trendChart, chartCard, bucketize, clock } from './charts.js?v=4';
+import { describe as describeFeedItem } from '../home/feed.js?v=4';
+import { initPalette, openPalette, MOD } from './palette.js?v=4';
+import { renderUsers, renderUser } from './users.js?v=4';
+import { renderCrash, renderTableGame, renderBots } from './games.js?v=4';
+import { renderHome, renderRewards, renderPromos, renderLevels, renderChat, renderSupport, renderBroadcasts, renderMaintenance, renderAudit } from './settings.js?v=4';
 
 const SESSION_KEY = 'pm_admin_session';
 const root = qs('#adminRoot');

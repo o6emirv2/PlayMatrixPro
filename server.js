@@ -91,6 +91,13 @@ app.use((err, req, res, _next) => {
     return res.status(err.status).json({ ok: false, error: err.code, message: err.message, ...(err.extra || {}) });
   }
   if (err?.status === 503) return res.status(503).json({ ok: false, error: 'SERVICE_UNAVAILABLE', message: messageFor('SERVICE_UNAVAILABLE') });
+  // Kodsuz istemci hataları (ör. bozuk yüzde kodlamalı URL, aralık hatası): istemci kaynaklıdır, sunucu hatası sayılmaz
+  const clientStatus = Number(err?.status || err?.statusCode) || 0;
+  if (clientStatus >= 400 && clientStatus < 500) {
+    if (clientStatus === 404 && req.method === 'GET' && req.accepts('html')) return res.status(404).sendFile(path.join(ROOT, '404.html'));
+    const code = clientStatus === 404 ? 'NOT_FOUND' : 'VALIDATION';
+    return res.status(clientStatus).json({ ok: false, error: code, message: messageFor(code) });
+  }
   log.error('Sunucu hatası', { path: req.originalUrl, method: req.method, error: err });
   audit.runtimeEvent('error', 'http', `${req.method} ${req.originalUrl}`, { message: err?.message });
   return res.status(500).json({ ok: false, error: 'INTERNAL', message: messageFor('INTERNAL') });

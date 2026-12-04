@@ -1,7 +1,7 @@
 /* Yönetim paneli grafikleri: tek serili çizgi ve sütun grafiği.
    Artı imleç + ipucu fareyle ve klavyeyle (ok tuşları) çalışır; değerler ipucunun dışında da okunur
    (başlıktaki güncel değer, en yüksek değer etiketi ve erişilebilir özet). CSP gereği stiller CSSOM ile verilir. */
-import { h } from '../core/dom.js';
+import { h } from '../core/dom.js?v=4';
 
 const VW = 600;
 const VH = 100;

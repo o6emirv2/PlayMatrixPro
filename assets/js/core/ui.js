@@ -1,6 +1,6 @@
 /* Arayüz bileşenleri: toast, pencere, çekmece, onay, menü, avatar, tema. */
-import { h, icon, qs } from './dom.js';
-import '../../../shared/catalog.js';
+import { h, icon, qs } from './dom.js?v=4';
+import '../../../shared/catalog.js?v=4';
 
 const Catalog = () => window.PMCatalog;
 
@@ -136,7 +136,7 @@ export function openModal({ title, content, actions = [], wide = false, onClose,
   const handle = dismissible ? h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }) : null;
   const head = h('div', { class: 'dialog-head' },
     h('h2', { class: 'dialog-title', id: titleId }, title || ''),
-    dismissible ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')) : null);
+    dismissible ? h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')) : null);
   dialog.append(handle || '', head, content instanceof Node ? content : h('div', {}, content || ''));
   if (actions.length) dialog.append(h('div', { class: 'dialog-actions' }, actions.map((a) => h('button', { class: `btn ${a.variant || 'btn-line'}`, type: 'button', on: { click: () => (a.onClick ? a.onClick(close) : close(a.value)) } }, a.label))));
   overlay.append(dialog);
@@ -164,14 +164,22 @@ export function confirmDialog({ title = 'Emin misin?', body = '', confirmText = 
 
 /* ---------------- Çekmece (masaüstünde yan panel, mobilde alt sayfa) ---------------- */
 let activeDrawer = null;
-export function openDrawer({ title, content, onClose, headExtra = null, className = '' } = {}) {
+/**
+ * onBack verilirse başlığın solunda limon halkalı geri düğmesi çıkar ve başlık ortalanır (video düzeni).
+ * setBack(fn) ile adım değişince geri düğmesi açılıp kapatılabilir; fn null ise gizlenir.
+ */
+export function openDrawer({ title, content, onClose, headExtra = null, className = '', onBack = null } = {}) {
   if (activeDrawer) activeDrawer.close();
   let closed = false;
+  let backFn = null;
   const overlay = h('div', { class: 'overlay drawer-overlay' });
   const titleId = `drw-${Math.random().toString(36).slice(2, 8)}`;
   const body = h('div', { class: 'drawer-body' });
   const titleEl = h('h2', { class: 'drawer-title', id: titleId }, title || '');
-  const head = h('div', { class: 'drawer-head' }, h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }), titleEl, headExtra, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')));
+  const backBtn = h('button', { class: 'circle-btn drawer-back', type: 'button', 'aria-label': 'Geri', hidden: true, on: { click: () => backFn?.() } }, icon('chevron-left'));
+  const head = h('div', { class: 'drawer-head' }, h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }), backBtn, titleEl, headExtra, h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')));
+  const setBack = (fn) => { backFn = typeof fn === 'function' ? fn : null; backBtn.hidden = !backFn; head.classList.toggle('has-back', !!backFn); };
+  setBack(onBack);
   const drawer = h('aside', { class: `drawer ${className}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, head, body);
   if (content) body.append(content);
   const close = () => {
@@ -188,7 +196,7 @@ export function openDrawer({ title, content, onClose, headExtra = null, classNam
   lockScroll(true);
   enableSheetDrag(drawer, [head], close);
   const release = trapFocus(drawer, close);
-  activeDrawer = { close, body, drawer, setTitle: (t) => { titleEl.textContent = t; } };
+  activeDrawer = { close, body, drawer, setBack, setTitle: (t) => { titleEl.textContent = t; } };
   return activeDrawer;
 }
 export function closeDrawer() { if (activeDrawer) activeDrawer.close(); }
@@ -223,7 +231,7 @@ export function openMenu(anchor, items) {
 /* ---------------- Avatar ---------------- */
 export function avatar({ avatar: id, frame = 0, size = 44, online = null, ring = false, title = '' } = {}) {
   const C = Catalog();
-  const a = C ? C.avatarById(id) : { emoji: '🙂', from: '#E3BE66', to: '#8C6A1F' };
+  const a = C ? C.avatarById(id) : { emoji: '🙂', from: '#BCED05', to: '#5E7A00' };
   const f = frame && C ? C.frameById(frame) : null;
   const el = h('span', { class: `av ${f ? 'has-frame' : ''} ${ring && !f ? 'has-ring' : ''}`.trim(), style: { '--size': `${size}px` }, title: title || undefined, role: title ? 'img' : undefined, 'aria-label': title || undefined });
   const face = h('span', { class: 'av-face', style: { '--a1': a.from, '--a2': a.to }, 'aria-hidden': 'true' }, a.emoji);
@@ -237,10 +245,10 @@ export const frameUrl = (id) => new URL(`../../img/frames/frame-${id}.webp`, imp
 
 /* ---------------- Tema ---------------- */
 export const THEMES = [
-  { id: 'cuha', name: 'Çuha yeşili', swatch: ['#0E281F', '#E3BE66'] },
-  { id: 'gece', name: 'Gece mavisi', swatch: ['#0D152D', '#E3BE66'] },
-  { id: 'bordo', name: 'Bordo kadife', swatch: ['#240E15', '#E3BE66'] },
-  { id: 'obsidyen', name: 'Obsidyen', swatch: ['#111113', '#E3BE66'] }
+  { id: 'cuha', name: 'Kömür', swatch: ['#1D2024', '#BCED05'] },
+  { id: 'gece', name: 'Gece mavisi', swatch: ['#151A24', '#BCED05'] },
+  { id: 'bordo', name: 'Bordo', swatch: ['#21151A', '#BCED05'] },
+  { id: 'obsidyen', name: 'Obsidyen', swatch: ['#111214', '#BCED05'] }
 ];
 export function applyTheme(serverDefault, userChoice) {
   if (document.body?.classList.contains('admin-page')) { document.documentElement.dataset.theme = 'obsidyen'; return 'obsidyen'; }

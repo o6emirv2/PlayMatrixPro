@@ -1,12 +1,12 @@
 /* Crash istemcisi: tur olaylarını dinler, çarpanı sunucu saatiyle hesaplar, iki bahis paneli yönetir. */
-import { h, icon, qs, qsa, fmtNum, fmtMult, prefersReducedMotion } from '../core/dom.js';
-import { state, on } from '../core/store.js';
-import { onSocket, request, onStatus } from '../core/socket.js';
-import { serverNow } from '../core/config.js';
-import { toast, avatar } from '../core/ui.js';
-import { sound } from '../core/sound.js';
-import { openAuth } from '../home/authui.js';
-import { initGame } from './shell.js';
+import { h, icon, qs, qsa, fmtNum, fmtMult, prefersReducedMotion } from '../core/dom.js?v=4';
+import { state, on } from '../core/store.js?v=4';
+import { onSocket, request, onStatus } from '../core/socket.js?v=4';
+import { serverNow } from '../core/config.js?v=4';
+import { toast, avatar } from '../core/ui.js?v=4';
+import { sound } from '../core/sound.js?v=4';
+import { openAuth } from '../home/authui.js?v=4';
+import { initGame } from './shell.js?v=4';
 
 const GROWTH = 0.00006;
 const RULES = [
@@ -54,7 +54,7 @@ function draw() {
   const px = (t) => padL + (t / xRange) * (W - padL - padR);
   const py = (m) => H - padB - ((m - 1) / (yMax - 1)) * (H - padB - padT);
   // ızgara + etiketler
-  ctx.font = `${11 * dpr}px Onest, system-ui, sans-serif`;
+  ctx.font = `${11 * dpr}px Figtree, system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
   for (const m of niceSteps(yMax)) {
     const y = py(m);
@@ -73,7 +73,7 @@ function draw() {
     ctx.fillText(`${Math.round(t / 1000)} sn`, x, H - padB + 8 * dpr);
   }
   if (!running && !crashed) return;
-  const color = crashed ? '255,93,115' : current >= G.maxMultiplier ? '255,255,255' : '245,196,81';
+  const color = crashed ? '255,93,115' : current >= G.maxMultiplier ? '255,255,255' : '188,237,5';
   const steps = 120;
   const path = () => { ctx.beginPath(); ctx.moveTo(px(0), py(1)); for (let i = 1; i <= steps; i += 1) { const t = (elapsed * i) / steps; ctx.lineTo(px(t), py(multAt(t))); } };
   path();
@@ -87,7 +87,7 @@ function draw() {
   const tipX = px(elapsed); const tipY = py(current);
   if (!crashed) {
     const glow = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, 22 * dpr);
-    glow.addColorStop(0, 'rgba(255,224,138,0.95)'); glow.addColorStop(1, 'rgba(255,224,138,0)');
+    glow.addColorStop(0, 'rgba(214, 255, 77,0.95)'); glow.addColorStop(1, 'rgba(214, 255, 77,0)');
     ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(tipX, tipY, 22 * dpr, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#FFF6D8'; ctx.beginPath(); ctx.arc(tipX, tipY, 5 * dpr, 0, Math.PI * 2); ctx.fill();
   }

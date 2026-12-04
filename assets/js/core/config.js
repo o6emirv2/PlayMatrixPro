@@ -16,6 +16,8 @@ const FALLBACK_FIREBASE = Object.freeze({
   measurementId: 'G-QT1DY6JWM1'
 });
 const CACHE_KEY = 'pm_api_base_v2';
+/** Yalnızca statik ön yüz sunan alan adları (GitHub Pages): /api orada yok, doğrudan API sunucusuna gidilir. */
+const STATIC_HOSTS = /(^|\.)playmatrix\.com\.tr$|\.github\.io$/i;
 
 let apiBase = '';
 let publicConfig = null;
@@ -36,6 +38,7 @@ export async function resolveApiBase() {
   if (meta) return (apiBase = meta.replace(/\/+$/, ''));
   const host = location.hostname;
   if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.onrender.com')) return (apiBase = location.origin);
+  if (STATIC_HOSTS.test(host)) return (apiBase = FALLBACK_API);
   try { const cached = sessionStorage.getItem(CACHE_KEY); if (cached) return (apiBase = cached); } catch (_) { /* yoksay */ }
   apiBase = (await probe(location.origin, 2500)) ? location.origin : FALLBACK_API;
   try { sessionStorage.setItem(CACHE_KEY, apiBase); } catch (_) { /* yoksay */ }

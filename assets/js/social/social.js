@@ -1,11 +1,11 @@
 /* Sosyal Merkez: genel sohbet, özel mesajlar, arkadaşlar, istekler, oyuncu arama, engellenenler, oyun daveti. */
-import { h, icon, fmtNum, timeAgo, clock, debounce, withLoading } from '../core/dom.js';
-import { api } from '../core/api.js';
-import { state, on, setUnread } from '../core/store.js';
-import { onSocket, request, send } from '../core/socket.js';
-import { toast, toastError, avatar, confirmDialog, openModal } from '../core/ui.js';
-import { sound } from '../core/sound.js';
-import { openPlayerCard } from '../home/panels.js';
+import { h, icon, fmtNum, timeAgo, clock, debounce, withLoading } from '../core/dom.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { state, on, setUnread } from '../core/store.js?v=4';
+import { onSocket, request, send } from '../core/socket.js?v=4';
+import { toast, toastError, avatar, confirmDialog, openModal } from '../core/ui.js?v=4';
+import { sound } from '../core/sound.js?v=4';
+import { openPlayerCard } from '../home/panels.js?v=4';
 
 let root = null;
 let ui = null;
@@ -13,7 +13,7 @@ const S = { tab: 'global', friends: null, threads: [], peer: null, global: [], d
 
 function ensureStyles() {
   if (document.querySelector('link[data-social-css]')) return;
-  document.head.append(h('link', { rel: 'stylesheet', href: new URL('../../css/social.css', import.meta.url).pathname, 'data-social-css': '' }));
+  document.head.append(h('link', { rel: 'stylesheet', href: `${new URL('../../css/social.css', import.meta.url).pathname}?v=4`, 'data-social-css': '' }));
 }
 
 const isBlocked = (uid) => (state.profile?.blocked || []).includes(uid);

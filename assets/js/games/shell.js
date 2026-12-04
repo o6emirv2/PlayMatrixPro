@@ -1,12 +1,12 @@
 /* Oyun sayfaları ortak kabuğu: üst çubuk, bakiye/seviye, ses, kurallar, giriş kapısı. */
-import { h, icon, qs, fmtNum } from '../core/dom.js';
-import { boot } from '../core/app.js';
-import { state, on } from '../core/store.js';
-import { onStatus } from '../core/socket.js';
-import { openModal, toast } from '../core/ui.js';
-import { sound } from '../core/sound.js';
-import { openAuth, openUsernameSetup } from '../home/authui.js';
-import { updateWallet } from '../core/appshell.js';
+import { h, icon, qs, fmtNum } from '../core/dom.js?v=4';
+import { boot } from '../core/app.js?v=4';
+import { state, on } from '../core/store.js?v=4';
+import { onStatus } from '../core/socket.js?v=4';
+import { openModal, toast } from '../core/ui.js?v=4';
+import { sound } from '../core/sound.js?v=4';
+import { openAuth, openUsernameSetup } from '../home/authui.js?v=4';
+import { updateWallet } from '../core/appshell.js?v=4';
 
 const TITLES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 const ICONS = { crash: 'rocket', chess: 'chess-knight', pisti: 'suit-spade' };

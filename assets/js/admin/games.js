@@ -1,9 +1,9 @@
 /* Yönetim: Crash kontrol merkezi, Satranç / Pişti ayarları ve masaları, bot zorlukları. */
-import { h, icon, fmtNum, replace } from '../core/dom.js';
-import { api } from '../core/api.js';
-import { onSocket, send } from '../core/socket.js';
-import { toast, confirmDialog, avatar } from '../core/ui.js';
-import { A, getPath, setPath, page, card, grid, stat, table, chip, mc, pct, when, ago, run, field, num, toggle, select, saveBar } from './kit.js';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { onSocket, send } from '../core/socket.js?v=4';
+import { toast, confirmDialog, avatar } from '../core/ui.js?v=4';
+import { A, getPath, setPath, page, card, grid, stat, table, chip, mc, pct, when, ago, run, field, num, toggle, select, saveBar } from './kit.js?v=4';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER_LABEL = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };

@@ -2,7 +2,7 @@
  * Kimlik doğrulama: Firebase Auth (e-posta/şifre). Kullanıcı adıyla giriş sunucu üzerinden "custom token" ile yapılır.
  * Geliştirme modunda (sunucu devAuth=true) sahte oturum kullanılır.
  */
-import { api } from './api.js';
+import { api } from './api.js?v=4';
 
 let mod = null;
 let auth = null;
@@ -62,7 +62,13 @@ export async function initAuth(cfg) {
   const app = await import('../../vendor/firebase/firebase-app.js');
   mod = await import('../../vendor/firebase/firebase-auth.js');
   const fbApp = app.getApps().length ? app.getApp() : app.initializeApp(cfg.firebase);
-  auth = mod.getAuth(fbApp);
+  // getAuth(), kullanılmayan açılır pencere/yönlendirme girişi için apis.google.com betiğini de yükler;
+  // yalnızca e-posta/şifre ve özel token kullanıldığından çözümleyicisiz başlatılır.
+  try {
+    auth = mod.initializeAuth(fbApp, { persistence: [mod.indexedDBLocalPersistence, mod.browserLocalPersistence, mod.browserSessionPersistence] });
+  } catch (_) {
+    auth = mod.getAuth(fbApp); // zaten başlatılmışsa mevcut örneği kullan
+  }
   auth.languageCode = 'tr';
   await new Promise((resolve) => {
     let first = true;
