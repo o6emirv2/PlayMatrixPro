@@ -1,7 +1,7 @@
 /* Yönetim paneli araç takımı: yapılandırma taslağı, form alanları, tablolar, kartlar, kaydet çubuğu. */
-import { h, icon, fmtNum } from '../core/dom.js';
-import { api } from '../core/api.js';
-import { toast, toastError, confirmDialog } from '../core/ui.js';
+import { h, icon, fmtNum } from '../core/dom.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { toast, toastError, confirmDialog } from '../core/ui.js?v=4';
 
 export const A = {
   config: null,      // sunucudaki son yapılandırma

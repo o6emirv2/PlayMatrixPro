@@ -1,8 +1,8 @@
 /* Bildirimler, destek talepleri, oyuncu kartı ve haftalık yarış ayrıntısı. */
-import { h, icon, fmtNum, timeAgo, dateTime, withLoading, countdown } from '../core/dom.js';
-import { api } from '../core/api.js';
-import { state, setUnread, on } from '../core/store.js';
-import { openDrawer, openModal, toast, toastError, avatar } from '../core/ui.js';
+import { h, icon, fmtNum, timeAgo, dateTime, withLoading, countdown } from '../core/dom.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { state, setUnread, on } from '../core/store.js?v=4';
+import { openDrawer, openModal, toast, toastError, avatar } from '../core/ui.js?v=4';
 
 const TYPE_ICON = { reward: 'gift', social: 'users', invite: 'swords', support: 'headset', system: 'megaphone', level: 'crown', game: 'gamepad-2' };
 

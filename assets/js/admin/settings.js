@@ -1,8 +1,8 @@
 /* Yönetim: ana sayfa, ödüller ve çark, promosyon kodları, seviye, sohbet ve şikâyetler, destek, duyurular, bakım, denetim. */
-import { h, icon, fmtNum, replace } from '../core/dom.js';
-import { api } from '../core/api.js';
-import { toast, confirmDialog, avatar } from '../core/ui.js';
-import { A, getPath, setPath, page, card, grid, stat, dbStat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration, downloadCsv, csvButton, stamp } from './kit.js';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { toast, confirmDialog, avatar } from '../core/ui.js?v=4';
+import { A, getPath, setPath, page, card, grid, stat, dbStat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration, downloadCsv, csvButton, stamp } from './kit.js?v=4';
 
 const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 function markDirty(section) { A.dirty.add(section); document.querySelectorAll(`[data-savebar="${section}"]`).forEach((el) => el.classList.add('is-dirty')); }
@@ -36,7 +36,7 @@ export async function renderHome() {
       saveBar('home', paint, { note: 'Ana sayfa içeriğinde kaydedilmemiş değişiklik var' }),
       card('Renk paneli', h('div', { class: 'ad-stack' },
         grid(2,
-          field('Varsayılan tema', select('theme', 'default', [['cuha', 'Çuha (yeşil)'], ['gece', 'Gece (lacivert)'], ['bordo', 'Bordo'], ['obsidyen', 'Obsidyen (siyah)']])),
+          field('Varsayılan tema', select('theme', 'default', [['cuha', 'Kömür (varsayılan)'], ['gece', 'Gece (lacivert)'], ['bordo', 'Bordo'], ['obsidyen', 'Obsidyen (siyah)']])),
           field('Oyuncu seçimi', toggle('theme', 'allowUserChoice', 'Oyuncular kendi temasını seçebilir'))),
         h('div', { class: 'ad-themes' }, ['cuha', 'gece', 'bordo', 'obsidyen'].map((t) => h('span', { class: `ad-theme-swatch t-${t}` }, h('i'), h('i'), h('i')))),
         saveBar('theme', paint, { note: 'Tema ayarında kaydedilmemiş değişiklik var' }))));

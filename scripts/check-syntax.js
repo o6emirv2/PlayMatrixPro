@@ -58,5 +58,33 @@ for (const f of htmlFiles) {
   if (inlineScript || inlineStyle || inlineHandler) { failed += 1; console.error(`✗ ${f}: CSP ihlali (satır içi ${inlineScript ? 'betik' : inlineStyle ? 'stil' : 'olay işleyici'})`); }
 }
 
+// Önbellek sürümü: HTML'deki CSS/JS bağlantıları, sw.js ön önbelleği ve modüller arası yerel içe aktarımlar
+// aynı ?v= etiketini taşımalı. Eksik etiket, yayın sonrası eski/yeni dosyaların karışmasına ya da aynı modülün
+// iki kez yüklenmesine (iki ayrı durum deposu) yol açar. Satıcı (vendor) dosyaları etiketsiz kalır: kendi
+// içlerinde birbirlerini etiketsiz içe aktarırlar.
+{
+  const tag = (fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/\/assets\/js\/[\w/-]+\.js\?v=(\w+)/) || [])[1];
+  const want = `?v=${tag}`;
+  const problems = [];
+  if (!tag) problems.push('index.html: giriş betiğinde ?v= etiketi yok');
+  const assetRef = /(?:href|src)="(\/assets\/(?:css|js)\/[^"]+)"/g;
+  for (const f of [...htmlFiles, 'offline.html']) {
+    const full = path.join(ROOT, f);
+    if (!fs.existsSync(full)) continue;
+    for (const m of fs.readFileSync(full, 'utf8').matchAll(assetRef)) if (!m[1].endsWith(want)) problems.push(`${f}: ${m[1]}`);
+  }
+  for (const m of fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').matchAll(/'(\/assets\/(?:css|js)\/[^']+)'/g)) if (!m[1].endsWith(want)) problems.push(`sw.js: ${m[1]}`);
+  const spec = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\1/g;
+  for (const file of walk(path.join(ROOT, 'assets/js'))) {
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(spec)) {
+      const target = path.resolve(path.dirname(file), m[2].split('?')[0]);
+      const vendor = target.startsWith(path.join(ROOT, 'assets/vendor') + path.sep);
+      if (vendor ? m[2].includes('?') : !m[2].endsWith(want)) problems.push(`${path.relative(ROOT, file)}: ${m[2]}`);
+    }
+  }
+  total += 1;
+  if (problems.length) { failed += 1; console.error(`✗ önbellek sürümü (${want}) tutarsız:\n  ${problems.slice(0, 12).join('\n  ')}`); }
+}
+
 if (failed) { console.error(`\n${failed}/${total} dosyada hata var.`); process.exit(1); }
 console.log(`✓ ${total} dosya denetlendi, hata yok.`);

@@ -1,8 +1,8 @@
 /* Yönetim: kullanıcı listesi ve kullanıcı ayrıntısı (bakiye, seviye, yaptırımlar, profil, hareketler). */
-import { h, icon, fmtNum, replace, debounce } from '../core/dom.js';
-import { api } from '../core/api.js';
-import { toast, avatar, confirmDialog, openModal } from '../core/ui.js';
-import { page, card, grid, stat, table, chip, mc, when, ago, run, downloadCsv, csvButton, stamp } from './kit.js';
+import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { toast, avatar, confirmDialog, openModal } from '../core/ui.js?v=4';
+import { page, card, grid, stat, table, chip, mc, when, ago, run, downloadCsv, csvButton, stamp } from './kit.js?v=4';
 
 const SORTS = [['recent', 'Yeni kayıt'], ['active', 'Son görülen'], ['balance', 'Bakiye'], ['level', 'Seviye']];
 const FILTERS = [['', 'Tümü'], ['online', 'Çevrimiçi'], ['banned', 'Yasaklı']];

@@ -1,13 +1,13 @@
 /* Satranç ve Pişti ortak masa istemcisi: lobi, masa kurma, bekleme odası, oyuncu koltukları, sonuç, rövanş, hazır mesajlar. */
-import { h, icon, qs, fmtNum, countdown, params, setParam, withLoading, replace } from '../core/dom.js';
-import { state, on } from '../core/store.js';
-import { onSocket, request, onStatus } from '../core/socket.js';
-import { serverNow } from '../core/config.js';
-import { toast, confirmDialog, avatar } from '../core/ui.js';
-import { api } from '../core/api.js';
-import { sound } from '../core/sound.js';
-import { openAuth, openUsernameSetup } from '../home/authui.js';
-import { initGame } from './shell.js';
+import { h, icon, qs, fmtNum, countdown, params, setParam, withLoading, replace } from '../core/dom.js?v=4';
+import { state, on } from '../core/store.js?v=4';
+import { onSocket, request, onStatus } from '../core/socket.js?v=4';
+import { serverNow } from '../core/config.js?v=4';
+import { toast, confirmDialog, avatar } from '../core/ui.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { sound } from '../core/sound.js?v=4';
+import { openAuth, openUsernameSetup } from '../home/authui.js?v=4';
+import { initGame } from './shell.js?v=4';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER_LABEL = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };

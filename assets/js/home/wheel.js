@@ -1,12 +1,12 @@
 /* Günlük çark: küçük önizleme + çevirme penceresi (sonuç sunucuda belirlenir, animasyon sonuca gider). */
-import { h, fmtNum, withLoading, countdown, prefersReducedMotion } from '../core/dom.js';
-import { api } from '../core/api.js';
-import { state, setBalance, emit } from '../core/store.js';
-import { openModal, toast, toastError } from '../core/ui.js';
-import { sound } from '../core/sound.js';
+import { h, fmtNum, withLoading, countdown, prefersReducedMotion } from '../core/dom.js?v=4';
+import { api } from '../core/api.js?v=4';
+import { state, setBalance, emit } from '../core/store.js?v=4';
+import { openModal, toast, toastError } from '../core/ui.js?v=4';
+import { sound } from '../core/sound.js?v=4';
 
-const COLORS = [['#22305A', '#141C36'], ['#FFE08A', '#E59A2F'], ['#1C4536', '#10281F'], ['#5D3596', '#391F63']];
-const INK = ['#EEF2FF', '#1A1203', '#E3FFF2', '#F1E9FF'];
+const COLORS = [['#22305A', '#141C36'], ['#D6FF4D', '#9CC600'], ['#1C4536', '#10281F'], ['#5D3596', '#391F63']];
+const INK = ['#EEF2FF', '#15180A', '#E3FFF2', '#F1E9FF'];
 
 export function drawWheel(canvas, segments, rotation = 0) {
   const ctx = canvas.getContext('2d');
@@ -30,7 +30,7 @@ export function drawWheel(canvas, segments, rotation = 0) {
     ctx.rotate(start + arc / 2);
     ctx.fillStyle = INK[i % INK.length];
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.font = `800 ${Math.round(size * 0.058)}px Onest, system-ui, sans-serif`;
+    ctx.font = `800 ${Math.round(size * 0.058)}px Figtree, system-ui, sans-serif`;
     ctx.fillText(fmtNum(segments[i]?.amount || 0), r * 0.86, 0);
     ctx.restore();
   }
@@ -40,7 +40,7 @@ export function drawWheel(canvas, segments, rotation = 0) {
   for (let i = 0; i < n * 2; i += 1) {
     const a = (i / (n * 2)) * Math.PI * 2;
     ctx.beginPath(); ctx.arc(Math.cos(a) * (r - size * 0.025), Math.sin(a) * (r - size * 0.025), size * 0.009, 0, Math.PI * 2);
-    ctx.fillStyle = '#FFE08A'; ctx.fill();
+    ctx.fillStyle = '#D6FF4D'; ctx.fill();
   }
   ctx.restore();
 }

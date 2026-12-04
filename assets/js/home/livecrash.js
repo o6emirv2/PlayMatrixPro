@@ -1,7 +1,7 @@
 /* Ana sayfadaki canlı Crash paneli: sunucudan tur olaylarını dinler, çarpanı yerel saatle hesaplar. */
-import { h, fmtMult, prefersReducedMotion } from '../core/dom.js';
-import { onSocket, request, onStatus } from '../core/socket.js';
-import { serverNow } from '../core/config.js';
+import { h, fmtMult, prefersReducedMotion } from '../core/dom.js?v=4';
+import { onSocket, request, onStatus } from '../core/socket.js?v=4';
+import { serverNow } from '../core/config.js?v=4';
 
 const GROWTH = 0.00006;
 let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, playersCount: 0 };
@@ -40,7 +40,7 @@ function draw() {
   ctx.moveTo(px(0), py(1));
   for (let i = 1; i <= steps; i += 1) { const t = (elapsed * i) / steps; ctx.lineTo(px(t), py(multAt(t))); }
   const crashed = st.phase === 'crashed';
-  const color = crashed ? '255,93,115' : '245,196,81';
+  const color = crashed ? '255,93,115' : '188,237,5';
   const area = ctx.createLinearGradient(0, 0, 0, H);
   area.addColorStop(0, `rgba(${color},0.28)`);
   area.addColorStop(1, `rgba(${color},0)`);
@@ -58,7 +58,7 @@ function draw() {
   ctx.shadowBlur = 12 * dpr;
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.beginPath(); ctx.arc(px(elapsed), py(current), 5 * dpr, 0, Math.PI * 2); ctx.fillStyle = crashed ? '#FF8A98' : '#FFE08A'; ctx.fill();
+  ctx.beginPath(); ctx.arc(px(elapsed), py(current), 5 * dpr, 0, Math.PI * 2); ctx.fillStyle = crashed ? '#FF8A98' : '#D6FF4D'; ctx.fill();
 }
 
 function updateReadout() {

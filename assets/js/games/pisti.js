@@ -1,6 +1,6 @@
 /* Pişti istemcisi: çuha masa, kart animasyonları, pişti kutlaması, hamle süresi ve puan tablosu. */
-import { h, icon, fmtNum, prefersReducedMotion, replace } from '../core/dom.js';
-import { createTableClient } from './tables.js';
+import { h, icon, fmtNum, prefersReducedMotion, replace } from '../core/dom.js?v=4';
+import { createTableClient } from './tables.js?v=4';
 
 const SUIT = {
   S: { icon: 'suit-spade', name: 'Maça', red: false },

@@ -52,7 +52,7 @@
 .ch-promo { position: absolute; left: var(--x); top: var(--y); width: var(--s); display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; background: var(--bg-3); border: 1px solid var(--line-3); box-shadow: var(--shadow-lg); animation: popIn .16s var(--ease); }
 .ch-promo.is-up { flex-direction: column-reverse; }
 .ch-promo-opt { display: grid; place-items: center; width: var(--s); height: var(--s); }
-.ch-promo-opt:hover, .ch-promo-opt:focus-visible { background: rgba(245, 196, 81, .2); outline: none; }
+.ch-promo-opt:hover, .ch-promo-opt:focus-visible { background: rgba(188, 237, 5, .2); outline: none; }
 .ch-promo-opt .ch-pc { width: 84%; height: 84%; cursor: pointer; filter: drop-shadow(0 2px 1.5px rgba(0, 0, 0, .38)); }
 
 .ch-caps { display: flex; align-items: center; min-height: 20px; }
@@ -68,7 +68,7 @@
 .ch-mv.is-cur { color: var(--gold-hi); font-weight: 700; }
 .ch-moves-empty { padding: 4px 2px; }
 .ch-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--line-3); font-size: 14px; }
-.ch-offer.is-in { border-style: solid; border-color: var(--gold); background: rgba(245, 196, 81, .08); }
+.ch-offer.is-in { border-style: solid; border-color: var(--gold); background: rgba(188, 237, 5, .08); }
 .ch-offer-actions { display: flex; gap: 6px; }
 
 @media (max-width: 1020px) {
