@@ -9,6 +9,7 @@ import { openAuth, openUsernameSetup } from '../home/authui.js';
 import { updateWallet } from '../core/appshell.js';
 
 const TITLES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
+const ICONS = { crash: 'rocket', chess: 'chess-knight', pisti: 'suit-spade' };
 
 function levelRing(p) {
   const r = 16; const c = 2 * Math.PI * r;
@@ -22,22 +23,21 @@ function levelRing(p) {
 export function renderBar(page, rules) {
   const bar = qs('#gbar');
   const p = state.profile;
-  const soundBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Sesi aç/kapat', title: 'Ses' }, icon(sound.enabled ? 'volume-2' : 'volume-x'));
+  const soundBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Sesi aç/kapat', 'data-tip': 'Ses' }, icon(sound.enabled ? 'volume-2' : 'volume-x'));
   soundBtn.addEventListener('click', () => { sound.set(!sound.enabled); soundBtn.replaceChildren(icon(sound.enabled ? 'volume-2' : 'volume-x')); });
   const conn = h('span', { class: 'conn', id: 'connState' }, 'Bağlanıyor');
   const right = h('div', { class: 'gbar-right' });
   if (p) {
     right.append(
-      h('span', { class: 'gbar-user' }, conn),
-      h('span', { class: 'gbar-wallet', id: 'gWallet', title: 'Bakiye' }, icon('chip'), h('b', { id: 'gBalance', data: { value: String(p.balance) } }, fmtNum(p.balance)), h('small', {}, 'MC')),
+      h('span', { class: 'gbar-wallet', id: 'gWallet', 'data-tip': 'Bakiye' }, icon('chip'), h('b', { id: 'gBalance', data: { value: String(p.balance) } }, fmtNum(p.balance)), h('small', {}, 'MC')),
       levelRing(p));
   } else {
-    right.append(h('span', { class: 'gbar-user' }, conn), h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => openAuth('login') } }, 'Giriş yap'));
+    right.append(h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => openAuth('login') } }, 'Giriş yap'));
   }
-  right.append(soundBtn, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Oyun kuralları', title: 'Kurallar', on: { click: () => showRules(page, rules) } }, icon('circle-help')));
+  right.append(soundBtn, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Oyun kuralları', 'data-tip': 'Kurallar', on: { click: () => showRules(page, rules) } }, icon('circle-help')));
   bar.replaceChildren(
-    h('a', { class: 'gbar-back', href: '/' }, icon('chevron-left'), h('span', {}, 'Lobi')),
-    h('div', { class: 'gbar-title' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' }), h('strong', {}, TITLES[page] || 'PlayMatrix')),
+    h('a', { class: 'gbar-back', href: '/#oyunlar', 'aria-label': 'Oyunlara dön', 'data-tip': 'Oyunlar' }, icon('chevron-left'), h('span', {}, 'Oyunlar')),
+    h('div', { class: 'gbar-title' }, h('span', { class: `gbar-ico gbar-ico-${page}`, 'aria-hidden': 'true' }, icon(ICONS[page] || 'gamepad-2')), h('div', { class: 'gbar-heading' }, h('strong', {}, TITLES[page] || 'PlayMatrix'), conn)),
     right);
   onStatus((s) => { const el = qs('#connState'); if (!el) return; el.dataset.state = s; el.textContent = s === 'online' ? 'Bağlı' : s === 'connecting' ? 'Bağlanıyor' : s === 'banned' ? 'Erişim yok' : 'Bağlantı yok'; });
 }

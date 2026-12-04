@@ -1,12 +1,17 @@
-/* Giriş, kayıt, şifre sıfırlama ve kullanıcı adı belirleme çekmecesi. */
+/* Giriş, kayıt, şifre sıfırlama, kullanıcı adı bulma ve kullanıcı adı belirleme sayfası. */
 import { h, icon, debounce, withLoading } from '../core/dom.js';
 import { api } from '../core/api.js';
 import * as auth from '../core/auth.js';
-import { state } from '../core/store.js';
+import { state, on } from '../core/store.js';
 import { openDrawer, closeDrawer, toast } from '../core/ui.js';
 import { setPendingProfile, refreshProfile } from '../core/app.js';
 
 const USERNAME_RE = /^[a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]{3,16}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** Dokunmatik cihazlarda klavye kendiliğinden açılmasın diye otomatik odak yalnızca fare/klavye ile. */
+const canAutoFocus = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
+const focusLater = (input) => { if (canAutoFocus()) setTimeout(() => input.focus(), 60); };
+const linkBtn = (label, onClick) => h('a', { href: '#', class: 'link', on: { click: (e) => { e.preventDefault(); onClick(); } } }, label);
 
 function passwordScore(pw) {
   let s = 0;
@@ -43,9 +48,11 @@ function loginForm(switchTo) {
   const pw = field({ id: 'loginPw', label: 'Şifre', type: 'password', autocomplete: 'current-password', placeholder: '••••••••' });
   const submit = h('button', { class: 'btn btn-gold btn-lg btn-block', type: 'submit' }, 'Giriş yap');
   const form = h('form', { class: 'form', novalidate: true }, err, id.el, pw.el,
-    h('div', { style: { display: 'flex', 'justify-content': 'flex-end', 'margin-top': '-6px' } }, h('button', { class: 'btn btn-ghost btn-xs', type: 'button', on: { click: () => switchTo('forgot') } }, 'Şifremi unuttum')),
+    h('div', { class: 'form-links' },
+      h('button', { class: 'btn btn-ghost btn-xs', type: 'button', on: { click: () => switchTo('forgotName') } }, 'Kullanıcı adımı unuttum'),
+      h('button', { class: 'btn btn-ghost btn-xs', type: 'button', on: { click: () => switchTo('forgot') } }, 'Şifremi unuttum')),
     submit,
-    h('p', { class: 'form-note' }, 'Hesabın yok mu? ', h('a', { href: '#', class: 'link', on: { click: (e) => { e.preventDefault(); switchTo('register'); } } }, 'Ücretsiz kayıt ol')));
+    h('p', { class: 'form-note' }, 'Hesabın yok mu? ', linkBtn('Ücretsiz kayıt ol', () => switchTo('register'))));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     showError(err, '');
@@ -60,7 +67,7 @@ function loginForm(switchTo) {
       } catch (error) { showError(err, auth.authMessage(error)); }
     });
   });
-  setTimeout(() => id.input.focus(), 50);
+  focusLater(id.input);
   return form;
 }
 
@@ -95,7 +102,7 @@ function registerForm(switchTo) {
     err, un.el, em.el, pw.el, fn.el,
     h('label', { class: 'check', for: 'regTerms' }, terms, h('span', {}, h('a', { href: '/legal/kullanim-kosullari.html', target: '_blank', class: 'link' }, 'Kullanım koşullarını'), ' ve ', h('a', { href: '/legal/gizlilik.html', target: '_blank', class: 'link' }, 'gizlilik politikasını'), ' okudum, kabul ediyorum. 18 yaşından büyüğüm veya veli iznim var.')),
     submit,
-    h('p', { class: 'form-note' }, 'Zaten hesabın var mı? ', h('a', { href: '#', class: 'link', on: { click: (e) => { e.preventDefault(); switchTo('login'); } } }, 'Giriş yap')));
+    h('p', { class: 'form-note' }, 'Zaten hesabın var mı? ', linkBtn('Giriş yap', () => switchTo('login'))));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     showError(err, '');
@@ -103,7 +110,7 @@ function registerForm(switchTo) {
     const email = em.input.value.trim();
     const password = pw.input.value;
     if (!USERNAME_RE.test(username)) return showError(err, 'Kullanıcı adı 3–16 karakter olmalı; harf, rakam ve alt çizgi kullanabilirsin.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showError(err, 'Geçerli bir e-posta adresi gir.');
+    if (!EMAIL_RE.test(email)) return showError(err, 'Geçerli bir e-posta adresi gir.');
     if (password.length < 8) return showError(err, 'Şifre en az 8 karakter olmalı.');
     if (!terms.checked) return showError(err, 'Devam etmek için koşulları kabul etmelisin.');
     await withLoading(submit, async () => {
@@ -121,7 +128,7 @@ function registerForm(switchTo) {
       }
     });
   });
-  setTimeout(() => un.input.focus(), 50);
+  focusLater(un.input);
   return form;
 }
 
@@ -133,18 +140,71 @@ function forgotForm(switchTo) {
   const form = h('form', { class: 'form', novalidate: true },
     h('p', { class: 'muted' }, 'Hesabına bağlı e-posta adresini yaz; şifreni yenilemen için bir bağlantı gönderelim.'),
     err, done, em.el, submit,
-    h('p', { class: 'form-note' }, h('a', { href: '#', class: 'link', on: { click: (e) => { e.preventDefault(); switchTo('login'); } } }, 'Girişe dön')));
+    h('p', { class: 'form-note' }, 'Kullanıcı adını mı unuttun? ', linkBtn('Kullanıcı adını bul', () => switchTo('forgotName'))),
+    h('p', { class: 'form-note' }, linkBtn('Girişe dön', () => switchTo('login'))));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     showError(err, '');
     const email = em.input.value.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showError(err, 'Geçerli bir e-posta adresi gir.');
+    if (!EMAIL_RE.test(email)) return showError(err, 'Geçerli bir e-posta adresi gir.');
     await withLoading(submit, async () => {
       try { await auth.resetPassword(email); done.hidden = false; submit.hidden = true; }
       catch (error) { showError(err, auth.authMessage(error)); }
     });
   });
-  setTimeout(() => em.input.focus(), 50);
+  focusLater(em.input);
+  return form;
+}
+
+/** Giriş sonrası profil (kullanıcı adı) yüklenene kadar bekler. */
+function waitForUsername(timeoutMs = 12000) {
+  return new Promise((resolve) => {
+    const settled = () => ['ready', 'needsProfile', 'banned', 'guest'].includes(state.auth.status) && (state.auth.status !== 'ready' || !!state.profile);
+    if (settled() && state.auth.status !== 'guest') { resolve(state.profile?.username || null); return; }
+    let off = () => {};
+    const timer = setTimeout(() => { off(); resolve(state.profile?.username || null); }, timeoutMs);
+    off = on('auth', () => { if (settled() && state.auth.status !== 'guest') { clearTimeout(timer); off(); resolve(state.profile?.username || null); } });
+  });
+}
+
+function forgotNameForm(switchTo) {
+  const err = errorBox();
+  const em = field({ id: 'fnEmail', label: 'Hesabının e-posta adresi', type: 'email', autocomplete: 'email', placeholder: 'ornek@eposta.com' });
+  const pw = field({ id: 'fnPw', label: 'Şifre', type: 'password', autocomplete: 'current-password', placeholder: '••••••••' });
+  const submit = h('button', { class: 'btn btn-gold btn-lg btn-block', type: 'submit' }, 'Kullanıcı adımı göster');
+  const reveal = h('div', { class: 'name-reveal', role: 'status', hidden: true });
+  const fields = h('div', { class: 'form' }, em.el, pw.el, submit);
+  const form = h('form', { class: 'form', novalidate: true },
+    h('div', { class: 'info-banner' }, icon('info'), h('span', {}, 'Kullanıcı adın olmadan da e-posta adresin ve şifrenle giriş yapabilirsin. Bilgilerini yazdığında giriş yapar ve kullanıcı adını gösteririz.')),
+    err, reveal, fields,
+    h('p', { class: 'form-note' }, 'Şifreni de mi unuttun? ', linkBtn('Şifreni sıfırla', () => switchTo('forgot'))),
+    h('p', { class: 'form-note' }, linkBtn('Girişe dön', () => switchTo('login'))));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showError(err, '');
+    const email = em.input.value.trim();
+    const password = pw.input.value;
+    if (!EMAIL_RE.test(email)) return showError(err, 'Hesabına bağlı e-posta adresini yaz. Kullanıcı adını bilmediğin için burada e-posta gerekli.');
+    if (!password) return showError(err, 'Şifreni yaz. Şifreni de hatırlamıyorsan önce şifreni sıfırla.');
+    await withLoading(submit, async () => {
+      try {
+        await auth.login(email, password);
+        const name = await waitForUsername();
+        if (state.auth.status === 'needsProfile') return; // kullanıcı adı hiç seçilmemiş: seçim sayfası açılır
+        fields.hidden = true;
+        reveal.hidden = false;
+        if (name) {
+          reveal.replaceChildren(icon('badge-check'), h('span', {}, 'Kullanıcı adın'), h('strong', {}, name),
+            h('p', {}, 'Giriş yaptın. Bundan sonra bu adla ya da e-postanla giriş yapabilirsin.'),
+            h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: () => closeDrawer() } }, 'Masalara geç'));
+        } else {
+          reveal.replaceChildren(icon('circle-check'), h('span', {}, 'Giriş yapıldı'), h('p', {}, 'Kullanıcı adın birazdan sağ üstteki profil menüsünde görünecek.'),
+            h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: () => closeDrawer() } }, 'Tamam'));
+        }
+      } catch (error) { showError(err, auth.authMessage(error)); }
+    });
+  });
+  focusLater(em.input);
   return form;
 }
 
@@ -156,7 +216,7 @@ export function openUsernameSetup() {
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'reward-banner' }, icon('gift'), h('span', {}, `Profilini oluşturunca ${(state.config?.rewards?.signup || 1000).toLocaleString('tr-TR')} MC kayıt ödülün hesabına geçer.`)),
     err, un.el, submit,
-    h('p', { class: 'form-note' }, h('a', { href: '#', class: 'link', on: { click: async (e) => { e.preventDefault(); await auth.logout(); closeDrawer(); } } }, 'Farklı hesapla giriş yap')));
+    h('p', { class: 'form-note' }, linkBtn('Farklı hesapla giriş yap', async () => { await auth.logout(); closeDrawer(); })));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     showError(err, '');
@@ -172,21 +232,31 @@ export function openUsernameSetup() {
     });
   });
   openDrawer({ title: 'Kullanıcı adını seç', content: form });
-  setTimeout(() => un.input.focus(), 60);
+  focusLater(un.input);
 }
 
 export function openAuth(mode = 'login') {
   const tabs = h('div', { class: 'tabs auth-tabs', role: 'tablist' });
   const holder = h('div');
-  const titles = { login: 'Tekrar hoş geldin', register: 'Hesap oluştur', forgot: 'Şifreni sıfırla' };
-  const drawer = openDrawer({ title: titles[mode], content: h('div', { class: 'form' }, tabs, holder) });
+  const heroText = h('span');
+  const titles = { login: 'Giriş yap', register: 'Hesap oluştur', forgot: 'Şifreni sıfırla', forgotName: 'Kullanıcı adını bul' };
+  const subs = {
+    login: 'Tekrar hoş geldin. Masalar seni bekliyor.',
+    register: 'Ücretsiz hesap aç, kayıt ödülünü hemen al.',
+    forgot: 'E-postana bir sıfırlama bağlantısı gönderelim.',
+    forgotName: 'E-posta ve şifrenle kullanıcı adını öğren.'
+  };
+  const hero = h('div', { class: 'auth-hero' }, h('img', { src: '/assets/img/crest-96.webp', alt: '', width: 46, height: 46 }), h('div', {}, h('strong', {}, 'PlayMatrix'), heroText));
+  const drawer = openDrawer({ title: titles[mode] || titles.login, content: h('div', { class: 'form' }, hero, tabs, holder), className: 'auth-sheet' });
   const switchTo = (m) => {
+    if (!titles[m]) m = 'login';
     drawer.setTitle(titles[m]);
-    tabs.hidden = m === 'forgot';
+    heroText.textContent = subs[m];
+    tabs.hidden = m === 'forgot' || m === 'forgotName';
     tabs.replaceChildren(
       h('button', { class: 'tab', role: 'tab', type: 'button', 'aria-selected': String(m === 'login'), on: { click: () => switchTo('login') } }, 'Giriş'),
       h('button', { class: 'tab', role: 'tab', type: 'button', 'aria-selected': String(m === 'register'), on: { click: () => switchTo('register') } }, 'Kayıt ol'));
-    holder.replaceChildren(m === 'register' ? registerForm(switchTo) : m === 'forgot' ? forgotForm(switchTo) : loginForm(switchTo));
+    holder.replaceChildren(m === 'register' ? registerForm(switchTo) : m === 'forgot' ? forgotForm(switchTo) : m === 'forgotName' ? forgotNameForm(switchTo) : loginForm(switchTo));
   };
   switchTo(mode);
 }

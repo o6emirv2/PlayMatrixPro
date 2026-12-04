@@ -118,6 +118,7 @@ function systemInfo() {
     instanceId: env.instanceId,
     production: env.isProduction,
     database: fb.get().mode || (env.isProduction ? 'firestore' : 'memory'),
+    storage: fb.storageInfo(),
     siteUrl: env.siteUrl,
     apiUrl: env.apiUrl,
     adminConfigured: adminAuth.configured(),

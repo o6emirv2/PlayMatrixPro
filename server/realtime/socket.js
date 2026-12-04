@@ -15,6 +15,7 @@ const social = require('../services/social');
 const adminAuth = require('../services/adminAuth');
 const { presence } = require('../services/presence');
 const { configService } = require('../services/configService');
+const fb = require('../config/firebase');
 
 let io = null;
 const hooks = [];
@@ -31,6 +32,7 @@ function handler(socket, fn, { auth = true } = {}) {
     if (typeof payload === 'function') { cb = payload; payload = {}; }
     if (!genericLimiter(socket.id)) return ack(cb, { ok: false, error: 'RATE_LIMITED', message: 'Çok hızlı işlem yapıyorsun.' });
     if (auth && !socket.data.uid) return ack(cb, { ok: false, error: 'AUTH_REQUIRED', message: 'Bu işlem için giriş yapmalısın.' });
+    if (auth && !fb.dbReady()) return ack(cb, { ok: false, error: 'SETUP_REQUIRED', message: 'PlayMatrix kısa bir bakımda. Birkaç dakika içinde yeniden açılacak.' });
     try { ack(cb, { ok: true, ...((await fn(payload || {}, socket)) || {}) }); }
     catch (error) { if (!error.status || error.status >= 500) log.error('Soket işleyici hatası', error); ack(cb, errPayload(error)); }
   };

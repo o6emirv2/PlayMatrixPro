@@ -6,20 +6,50 @@ const Catalog = () => window.PMCatalog;
 
 /* ---------------- Toast ---------------- */
 let toastRoot = null;
+const TOAST_ICONS = { ok: 'circle-check', error: 'circle-alert', gold: 'sparkles', info: 'info' };
 export function toast({ title, body = '', tone = 'info', timeout = 4500, actions = [] } = {}) {
-  if (!toastRoot) { toastRoot = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.append(toastRoot); }
-  const iconName = tone === 'ok' ? 'circle-check' : tone === 'error' ? 'circle-alert' : tone === 'gold' ? 'sparkles' : 'info';
-  const close = () => { el.classList.add('is-leaving'); setTimeout(() => el.remove(), 260); };
-  const el = h('div', { class: 'toast', data: { tone } },
-    h('span', { class: 'toast-icon' }, icon(iconName)),
+  if (!toastRoot || !toastRoot.isConnected) { toastRoot = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.append(toastRoot); }
+  let timer = 0; let left = timeout; let startedAt = 0; let closed = false;
+  const close = () => {
+    if (closed) return; closed = true;
+    clearTimeout(timer);
+    el.classList.add('is-leaving');
+    setTimeout(() => el.remove(), 260);
+  };
+  const run = () => { if (!timeout || closed) return; startedAt = Date.now(); timer = setTimeout(close, left); el.classList.remove('is-paused'); };
+  const pause = () => { if (!timeout || closed || !startedAt) return; clearTimeout(timer); left = Math.max(800, left - (Date.now() - startedAt)); startedAt = 0; el.classList.add('is-paused'); };
+  const el = h('div', { class: `toast ${timeout ? '' : 'is-sticky'}`.trim(), data: { tone }, style: { '--t': `${timeout || 0}ms` } },
+    h('span', { class: 'toast-icon' }, icon(TOAST_ICONS[tone] || 'info')),
     h('div', {},
       h('div', { class: 'toast-title' }, title),
       body ? h('div', { class: 'toast-body' }, body) : null,
-      actions.length ? h('div', { class: 'toast-actions' }, actions.map((a) => h('button', { class: `btn btn-xs ${a.primary ? 'btn-gold' : 'btn-line'}`, on: { click: () => { close(); a.onClick?.(); } } }, a.label))) : null
+      actions.length ? h('div', { class: 'toast-actions' }, actions.map((a) => h('button', { class: `btn btn-xs ${a.primary ? 'btn-gold' : 'btn-line'}`, type: 'button', on: { click: () => { close(); a.onClick?.(); } } }, a.label))) : null
     ),
-    h('button', { class: 'toast-close', 'aria-label': 'Kapat', on: { click: close } }, icon('x', 'i-sm')));
+    h('button', { class: 'toast-close', type: 'button', 'aria-label': 'Kapat', on: { click: close } }, icon('x', 'i-sm')));
+  el.addEventListener('mouseenter', pause);
+  el.addEventListener('mouseleave', run);
+  // Kaydırarak kapatma (dokunmatik)
+  let sx = 0; let sy = 0; let pid = null;
+  el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' || e.target.closest('button')) return; pid = e.pointerId; sx = e.clientX; sy = e.clientY; pause(); });
+  el.addEventListener('pointermove', (e) => {
+    if (pid !== e.pointerId) return;
+    const dx = e.clientX - sx; const dy = Math.min(0, e.clientY - sy);
+    el.style.setProperty('transform', `translate(${dx}px, ${dy}px)`);
+    el.style.setProperty('opacity', String(Math.max(0.2, 1 - Math.abs(dx) / 260 + dy / 120)));
+  });
+  const end = (e) => {
+    if (pid !== e.pointerId) return; pid = null;
+    const dx = e.clientX - sx; const dy = e.clientY - sy;
+    if (Math.abs(dx) > 70 || dy < -36) { close(); return; }
+    el.style.removeProperty('transform'); el.style.removeProperty('opacity');
+    run();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
   toastRoot.append(el);
-  if (timeout) setTimeout(close, timeout);
+  const all = toastRoot.querySelectorAll('.toast:not(.is-leaving)');
+  if (all.length > 4) all[0].querySelector('.toast-close')?.click();
+  run();
   return { close };
 }
 export const toastError = (error, title = 'İşlem tamamlanamadı') => toast({ title, body: error?.message || String(error || ''), tone: 'error', timeout: 6000 });
@@ -38,12 +68,57 @@ function trapFocus(container, onEscape) {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   document.addEventListener('keydown', onKey);
-  requestAnimationFrame(() => { const target = container.querySelector('[autofocus]') || focusables()[0]; target?.focus({ preventScroll: true }); });
+  const touch = matchMedia('(hover: none)').matches;
+  requestAnimationFrame(() => {
+    // Dokunmatik cihazda klavyeyi kendiliğinden açmamak için yalnızca açıkça işaretlenen alana odaklan
+    const target = container.querySelector('[autofocus]') || (touch ? container : focusables()[0]);
+    if (target === container) container.setAttribute('tabindex', '-1');
+    target?.focus({ preventScroll: true });
+  });
   return () => { document.removeEventListener('keydown', onKey); if (previous && previous.focus) previous.focus({ preventScroll: true }); };
 }
 
 let openLayers = 0;
-function lockScroll(on) { openLayers += on ? 1 : -1; document.documentElement.style.overflow = openLayers > 0 ? 'hidden' : ''; }
+function lockScroll(on) { openLayers = Math.max(0, openLayers + (on ? 1 : -1)); document.documentElement.classList.toggle('is-locked', openLayers > 0); document.documentElement.style.overflow = openLayers > 0 ? 'hidden' : ''; }
+
+/* ---------------- Alt sayfa sürükleme (mobil) ---------------- */
+const isSheet = () => matchMedia('(max-width: 760px)').matches;
+function enableSheetDrag(panel, zones, close) {
+  let pid = null; let startY = 0; let startT = 0; let dy = 0;
+  const reset = () => {
+    panel.classList.remove('is-dragging');
+    panel.style.setProperty('transition', 'transform .28s cubic-bezier(.2,.8,.2,1)');
+    panel.style.removeProperty('transform');
+    setTimeout(() => panel.style.removeProperty('transition'), 300);
+  };
+  const down = (e) => {
+    if (!isSheet() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target.closest('button, a, input, select, textarea, [role="tab"], [contenteditable]')) return;
+    pid = e.pointerId; startY = e.clientY; startT = performance.now(); dy = 0;
+    e.currentTarget.setPointerCapture?.(pid);
+    panel.classList.add('is-dragging');
+  };
+  const move = (e) => {
+    if (pid !== e.pointerId) return;
+    dy = Math.max(0, e.clientY - startY);
+    panel.style.setProperty('--drag', `${dy}px`);
+    panel.style.setProperty('transform', `translateY(${dy}px)`);
+  };
+  const up = (e) => {
+    if (pid !== e.pointerId) return;
+    pid = null;
+    const velocity = dy / Math.max(1, performance.now() - startT);
+    if (dy > 120 || (dy > 30 && velocity > 0.55)) { panel.classList.remove('is-dragging'); close(); }
+    else reset();
+  };
+  for (const z of zones) {
+    if (!z) continue;
+    z.addEventListener('pointerdown', down);
+    z.addEventListener('pointermove', move);
+    z.addEventListener('pointerup', up);
+    z.addEventListener('pointercancel', up);
+  }
+}
 
 /* ---------------- Pencere ---------------- */
 export function openModal({ title, content, actions = [], wide = false, onClose, dismissible = true, className = '' } = {}) {
@@ -55,19 +130,20 @@ export function openModal({ title, content, actions = [], wide = false, onClose,
     if (closed) return; closed = true;
     release(); lockScroll(false);
     overlay.classList.add('is-leaving');
-    setTimeout(() => overlay.remove(), 180);
+    setTimeout(() => overlay.remove(), 220);
     onClose?.(result);
   };
-  dialog.append(
-    h('div', { class: 'dialog-head' },
-      h('h2', { class: 'dialog-title', id: titleId }, title || ''),
-      dismissible ? h('button', { class: 'icon-btn', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')) : null),
-    content instanceof Node ? content : h('div', {}, content || ''));
+  const handle = dismissible ? h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }) : null;
+  const head = h('div', { class: 'dialog-head' },
+    h('h2', { class: 'dialog-title', id: titleId }, title || ''),
+    dismissible ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')) : null);
+  dialog.append(handle || '', head, content instanceof Node ? content : h('div', {}, content || ''));
   if (actions.length) dialog.append(h('div', { class: 'dialog-actions' }, actions.map((a) => h('button', { class: `btn ${a.variant || 'btn-line'}`, type: 'button', on: { click: () => (a.onClick ? a.onClick(close) : close(a.value)) } }, a.label))));
   overlay.append(dialog);
   overlay.addEventListener('mousedown', (e) => { if (dismissible && e.target === overlay) close(); });
   document.body.append(overlay);
   lockScroll(true);
+  if (dismissible) enableSheetDrag(dialog, [handle, head], () => close());
   const release = trapFocus(dialog, () => dismissible && close());
   return { close, dialog, overlay };
 }
@@ -86,7 +162,7 @@ export function confirmDialog({ title = 'Emin misin?', body = '', confirmText = 
   });
 }
 
-/* ---------------- Çekmece ---------------- */
+/* ---------------- Çekmece (masaüstünde yan panel, mobilde alt sayfa) ---------------- */
 let activeDrawer = null;
 export function openDrawer({ title, content, onClose, headExtra = null, className = '' } = {}) {
   if (activeDrawer) activeDrawer.close();
@@ -95,15 +171,14 @@ export function openDrawer({ title, content, onClose, headExtra = null, classNam
   const titleId = `drw-${Math.random().toString(36).slice(2, 8)}`;
   const body = h('div', { class: 'drawer-body' });
   const titleEl = h('h2', { class: 'drawer-title', id: titleId }, title || '');
-  const drawer = h('aside', { class: `drawer ${className}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
-    h('div', { class: 'drawer-head' }, titleEl, headExtra, h('button', { class: 'icon-btn', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x'))),
-    body);
+  const head = h('div', { class: 'drawer-head' }, h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }), titleEl, headExtra, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')));
+  const drawer = h('aside', { class: `drawer ${className}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, head, body);
   if (content) body.append(content);
   const close = () => {
     if (closed) return; closed = true;
     release(); lockScroll(false);
     drawer.classList.add('is-leaving'); overlay.classList.add('is-leaving');
-    setTimeout(() => overlay.remove(), 220);
+    setTimeout(() => overlay.remove(), 240);
     if (activeDrawer && activeDrawer.drawer === drawer) activeDrawer = null;
     onClose?.();
   };
@@ -111,6 +186,7 @@ export function openDrawer({ title, content, onClose, headExtra = null, classNam
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
   document.body.append(overlay);
   lockScroll(true);
+  enableSheetDrag(drawer, [head], close);
   const release = trapFocus(drawer, close);
   activeDrawer = { close, body, drawer, setTitle: (t) => { titleEl.textContent = t; } };
   return activeDrawer;
@@ -126,7 +202,7 @@ export function openMenu(anchor, items) {
     if (!item) continue;
     if (item === 'sep') { menu.append(h('div', { class: 'menu-sep' })); continue; }
     if (item.node) { menu.append(item.node); continue; }
-    menu.append(h('button', { class: `menu-item ${item.danger ? 'is-danger' : ''}`, role: 'menuitem', type: 'button', on: { click: () => { close(); item.onClick?.(); } } }, item.icon ? icon(item.icon) : null, h('span', {}, item.label), item.badge ? h('span', { class: 'chip chip-gold', style: { 'margin-left': 'auto', height: '22px' } }, item.badge) : null));
+    menu.append(h('button', { class: `menu-item ${item.danger ? 'is-danger' : ''}`, role: 'menuitem', type: 'button', on: { click: () => { close(); item.onClick?.(); } } }, item.icon ? icon(item.icon) : null, h('span', {}, item.label), item.badge ? h('span', { class: 'chip chip-gold menu-badge' }, item.badge) : null));
   }
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
@@ -183,7 +259,7 @@ export function rememberTheme(id) { try { localStorage.setItem('pm_theme', id); 
 let wakeEl = null;
 export function showWaking(on, text = 'Sunucu uyanıyor, birkaç saniye sürebilir…') {
   if (on && !wakeEl) {
-    wakeEl = h('div', { class: 'toasts' }, h('div', { class: 'toast' }, h('span', { class: 'spinner' }), h('div', {}, h('div', { class: 'toast-title' }, 'Bağlanılıyor'), h('div', { class: 'toast-body' }, text)), h('span')));
+    wakeEl = h('div', { class: 'toasts' }, h('div', { class: 'toast is-sticky' }, h('span', { class: 'spinner' }), h('div', {}, h('div', { class: 'toast-title' }, 'Bağlanılıyor'), h('div', { class: 'toast-body' }, text)), h('span')));
     document.body.append(wakeEl);
   } else if (!on && wakeEl) { wakeEl.remove(); wakeEl = null; }
 }

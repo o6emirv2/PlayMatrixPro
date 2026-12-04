@@ -23,7 +23,7 @@ function draw() {
   const W = canvas.width; const H = canvas.height;
   ctx.clearRect(0, 0, W, H);
   // ızgara
-  ctx.strokeStyle = 'rgba(160,180,210,0.07)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
   ctx.lineWidth = 1 * dpr;
   for (let i = 1; i < 4; i += 1) { const y = (H / 4) * i; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
   for (let i = 1; i < 6; i += 1) { const x = (W / 6) * i; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
@@ -40,7 +40,7 @@ function draw() {
   ctx.moveTo(px(0), py(1));
   for (let i = 1; i <= steps; i += 1) { const t = (elapsed * i) / steps; ctx.lineTo(px(t), py(multAt(t))); }
   const crashed = st.phase === 'crashed';
-  const color = crashed ? '238,93,111' : '227,190,102';
+  const color = crashed ? '255,93,115' : '245,196,81';
   const area = ctx.createLinearGradient(0, 0, 0, H);
   area.addColorStop(0, `rgba(${color},0.28)`);
   area.addColorStop(1, `rgba(${color},0)`);
@@ -58,7 +58,7 @@ function draw() {
   ctx.shadowBlur = 12 * dpr;
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.beginPath(); ctx.arc(px(elapsed), py(current), 5 * dpr, 0, Math.PI * 2); ctx.fillStyle = crashed ? '#FF8A98' : '#F7E4A8'; ctx.fill();
+  ctx.beginPath(); ctx.arc(px(elapsed), py(current), 5 * dpr, 0, Math.PI * 2); ctx.fillStyle = crashed ? '#FF8A98' : '#FFE08A'; ctx.fill();
 }
 
 function updateReadout() {

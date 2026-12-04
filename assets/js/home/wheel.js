@@ -5,8 +5,8 @@ import { state, setBalance, emit } from '../core/store.js';
 import { openModal, toast, toastError } from '../core/ui.js';
 import { sound } from '../core/sound.js';
 
-const COLORS = [['#183D30', '#0F2A21'], ['#E3BE66', '#B8913E'], ['#2A2016', '#17110B'], ['#7A1E2C', '#4E1019']];
-const INK = ['#F3EDDB', '#1E1505', '#F3EDDB', '#F7E4A8'];
+const COLORS = [['#22305A', '#141C36'], ['#FFE08A', '#E59A2F'], ['#1C4536', '#10281F'], ['#5D3596', '#391F63']];
+const INK = ['#EEF2FF', '#1A1203', '#E3FFF2', '#F1E9FF'];
 
 export function drawWheel(canvas, segments, rotation = 0) {
   const ctx = canvas.getContext('2d');
@@ -25,12 +25,12 @@ export function drawWheel(canvas, segments, rotation = 0) {
     g.addColorStop(0, c2); g.addColorStop(1, c1);
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r - 2, start, start + arc); ctx.closePath();
     ctx.fillStyle = g; ctx.fill();
-    ctx.strokeStyle = 'rgba(247,228,168,.55)'; ctx.lineWidth = Math.max(1, size / 220); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = Math.max(1, size / 220); ctx.stroke();
     ctx.save();
     ctx.rotate(start + arc / 2);
     ctx.fillStyle = INK[i % INK.length];
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(size * 0.062)}px Gloock, Georgia, serif`;
+    ctx.font = `800 ${Math.round(size * 0.058)}px Onest, system-ui, sans-serif`;
     ctx.fillText(fmtNum(segments[i]?.amount || 0), r * 0.86, 0);
     ctx.restore();
   }
@@ -40,7 +40,7 @@ export function drawWheel(canvas, segments, rotation = 0) {
   for (let i = 0; i < n * 2; i += 1) {
     const a = (i / (n * 2)) * Math.PI * 2;
     ctx.beginPath(); ctx.arc(Math.cos(a) * (r - size * 0.025), Math.sin(a) * (r - size * 0.025), size * 0.009, 0, Math.PI * 2);
-    ctx.fillStyle = '#F7E4A8'; ctx.fill();
+    ctx.fillStyle = '#FFE08A'; ctx.fill();
   }
   ctx.restore();
 }

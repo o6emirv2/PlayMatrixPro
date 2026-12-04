@@ -24,8 +24,8 @@ function write(level, scope, message, meta) {
   const line = { t: new Date().toISOString(), level, scope, msg: message };
   if (meta !== undefined) line.meta = mask(meta);
   const out = JSON.stringify(line);
+  // Yalnızca gerçek hatalar stderr'e gider; uyarılar ve bilgiler stdout'ta kalır (Render'da kırmızı hata satırı oluşmaz).
   if (level === 'error') console.error(out);
-  else if (level === 'warn') console.warn(out);
   else console.log(out);
 }
 

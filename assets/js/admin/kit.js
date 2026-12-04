@@ -150,6 +150,23 @@ export function stat(label, value, { sub = '', tone = '' } = {}) {
   return h('div', { class: `ad-stat ${tone ? `is-${tone}` : ''}` }, h('span', { class: 'ad-stat-label' }, label), h('b', { class: 'ad-stat-value' }, value), sub ? h('span', { class: 'ad-stat-sub' }, sub) : null);
 }
 
+/** Sunucunun veri deposu kutusu: Firestore, Realtime Database yedeği, bellek veya bağlı değil. */
+export function dbStat(server) {
+  const kind = server.storage?.mode || server.database;
+  const docs = server.storage?.docs;
+  if (kind === 'firestore') return stat('Veritabanı', 'Firestore', { tone: 'good' });
+  if (kind === 'rtdb') {
+    return stat('Veritabanı', 'Realtime DB', {
+      tone: 'warn',
+      sub: server.storage?.firestoreAvailable
+        ? 'Firestore hazır: yeniden başlatınca taşınır'
+        : `Yedek depo${Number.isFinite(docs) ? ` · ${fmtNum(docs)} kayıt` : ''} · Firestore oluşturulunca taşınır`
+    });
+  }
+  if (kind === 'memory') return stat('Veritabanı', 'Bellek (geliştirme)', { tone: 'warn' });
+  return stat('Veritabanı', 'Bağlı değil', { tone: 'bad', sub: server.storage?.status || '' });
+}
+
 export function table(columns, rows, { empty = 'Kayıt yok', onRow = null, cls = '' } = {}) {
   if (!rows.length) return h('div', { class: 'ad-empty' }, empty);
   return h('div', { class: `ad-table-wrap ${cls}` },

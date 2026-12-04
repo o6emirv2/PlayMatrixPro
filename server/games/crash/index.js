@@ -463,7 +463,7 @@ async function shutdown() {
     const tasks = [];
     for (const bet of r.bets.values()) if (bet.status === 'active') { bet.status = 'refunded'; tasks.push(settleWithRetry(bet, bet.amount, 'refund', 3)); }
     await Promise.all(tasks);
-    log.warn('Kapanış: açık Crash bahisleri iade edildi', { count: tasks.length });
+    log.info('Kapanış: açık Crash bahisleri iade edildi', { count: tasks.length });
   }
   st.phase = 'idle';
   await saveStats();

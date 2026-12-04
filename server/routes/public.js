@@ -17,7 +17,7 @@ const startedAt = Date.now();
 
 router.get('/health', (_req, res) => {
   const s = fb.get();
-  res.json({ ok: true, service: 'playmatrix', version: require('../../package.json').version, db: s.mode, ready: fb.dbReady(), dbStatus: s.dbStatus, uptimeSec: Math.round((Date.now() - startedAt) / 1000), time: Date.now() });
+  res.json({ ok: true, service: 'playmatrix', version: require('../../package.json').version, db: s.mode, ready: fb.dbReady(), dbStatus: s.dbStatus, storage: fb.storageInfo().kind, uptimeSec: Math.round((Date.now() - startedAt) / 1000), time: Date.now() });
 });
 
 function setupView() {
