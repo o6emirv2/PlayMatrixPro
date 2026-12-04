@@ -3,7 +3,12 @@ let ctx = null;
 let enabled = true;
 try { enabled = localStorage.getItem('pm_sound') !== 'off'; } catch (_) { /* yoksay */ }
 
+/** Kullanıcı sayfayla etkileşime geçti mi? Etkileşimden önce ses/titreşim denemek tarayıcı uyarısı üretir. */
+let activated = false;
+const userActive = () => (navigator.userActivation ? navigator.userActivation.hasBeenActive : activated);
+
 function ac() {
+  if (!userActive()) return null;
   if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); }
   if (ctx.state === 'suspended') ctx.resume().catch(() => null);
   return ctx;
@@ -50,7 +55,7 @@ export const haptic = {
   get enabled() { return haptics; },
   set(on) { haptics = !!on; try { localStorage.setItem('pm_haptics', haptics ? 'on' : 'off'); } catch (_) { /* yoksay */ } },
   play(name) {
-    if (!haptics || !this.supported || !VIBRATE[name]) return;
+    if (!haptics || !this.supported || !VIBRATE[name] || !userActive()) return;
     try { navigator.vibrate(VIBRATE[name]); } catch (_) { /* yoksay */ }
   }
 };
@@ -62,4 +67,11 @@ export const sound = {
 };
 
 // Tarayıcılar ses bağlamını ilk kullanıcı etkileşiminde açmaya izin verir.
-window.addEventListener('pointerdown', () => { if (enabled) ac(); }, { once: true, passive: true });
+const UNLOCK_EVENTS = ['pointerup', 'click', 'keydown'];
+const unlock = () => {
+  activated = true;
+  if (!userActive()) return;
+  if (enabled) ac();
+  for (const ev of UNLOCK_EVENTS) window.removeEventListener(ev, unlock, true);
+};
+for (const ev of UNLOCK_EVENTS) window.addEventListener(ev, unlock, true);

@@ -1,5 +1,7 @@
-# Render Blueprint — PlayMatrix API + web sunucusu
+# Render Blueprint — PlayMatrix API + web sunucusu (tek servis: sayfalar + API + Socket.io)
 # Oyun durumu (Crash turları, masalar, yönetici oturumları) bellekte tutulduğu için TEK örnek çalışmalıdır.
+# Gizli değerler (sync: false) Render panelinde elle girilir; bu dosyada asla gerçek değer tutulmaz.
+# PORT ve RENDER_EXTERNAL_URL değerlerini Render kendisi verir, tanımlamayın. DEV_AUTH canlıda ASLA tanımlanmaz.
 services:
   - type: web
     name: playmatrix
@@ -12,27 +14,51 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      # --- Zorunlu (gizli) ---
+      - key: FIREBASE_SERVICE_ACCOUNT    # Hizmet hesabı JSON'unun tamamı, tek satır (eski adı FIREBASE_KEY de okunur)
+        sync: false
+      - key: ADMIN_EMAILS                # Yönetici e-postaları, virgülle
+        sync: false
+      - key: ADMIN_PASSWORD_HASH         # npm run hash-secret -- --generate
+        sync: false
+      - key: ADMIN_PIN_HASH              # npm run hash-secret -- --generate
+        sync: false
+      # --- Zorunlu (açık) ---
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "22"
       - key: PUBLIC_SITE_URL
         value: https://playmatrix.com.tr
+      # --- Önerilen ---
+      - key: PUBLIC_API_URL              # Render adresi, ör. https://<servis-adı>.onrender.com
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://playmatrix.com.tr,https://www.playmatrix.com.tr
+      - key: FIREBASE_DATABASE_URL       # Firestore yokken kalıcı yedek depo (Realtime Database) adresi
+        value: https://playmatrixpro-b18b7-default-rtdb.europe-west1.firebasedatabase.app
+      - key: FIREBASE_PROJECT_ID
+        value: playmatrixpro-b18b7
       - key: TRUST_PROXY
         value: "1"
       - key: LOG_LEVEL
         value: info
-      - key: FIREBASE_SERVICE_ACCOUNT
-        sync: false
-      - key: ADMIN_EMAILS
-        sync: false
+      - key: ADMIN_SESSION_HOURS
+        value: "8"
+      - key: ADMIN_IDLE_MINUTES
+        value: "60"
+      # --- İsteğe bağlı (boşsa koddaki playmatrixpro-b18b7 web ayarları kullanılır) ---
       - key: ADMIN_UIDS
         sync: false
-      - key: ADMIN_PASSWORD_HASH
-        sync: false
-      - key: ADMIN_PIN_HASH
-        sync: false
-      - key: PUBLIC_API_URL
-        sync: false
-      - key: ALLOWED_ORIGINS
-        sync: false
+      - key: FIREBASE_WEB_API_KEY
+        value: AIzaSyANhKrb7zuSzXouFq03Q_oWQJCQUglCNhE
+      - key: FIREBASE_AUTH_DOMAIN
+        value: playmatrixpro-b18b7.firebaseapp.com
+      - key: FIREBASE_STORAGE_BUCKET
+        value: playmatrixpro-b18b7.firebasestorage.app
+      - key: FIREBASE_MESSAGING_SENDER_ID
+        value: "401147567674"
+      - key: FIREBASE_APP_ID
+        value: 1:401147567674:web:2238fbd8f536956f2c5f03
+      - key: FIREBASE_MEASUREMENT_ID
+        value: G-QT1DY6JWM1

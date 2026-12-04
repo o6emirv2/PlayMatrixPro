@@ -61,7 +61,7 @@ router.post('/auth/login', loginLimiter, async (req, res) => {
   const nameSnap = await s.db.collection('usernames').doc(nameKey).get();
   if (!nameSnap.exists) { failedByName.set(nameKey, (failedByName.get(nameKey) || 0) + 1); throw fail(401, 'LOGIN_FAILED'); }
   const uid = nameSnap.data().uid;
-  if (s.mode === 'memory') return res.json({ ok: true, customToken: await s.auth.createCustomToken(uid) });
+  if (s.auth.dev === true) return res.json({ ok: true, customToken: await s.auth.createCustomToken(uid) });
   const record = await s.auth.getUser(uid).catch(() => null);
   if (!record?.email) throw fail(401, 'LOGIN_FAILED');
   try {

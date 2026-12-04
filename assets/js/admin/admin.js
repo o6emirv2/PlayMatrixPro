@@ -6,7 +6,7 @@ import { api, setAdminSessionProvider, onAuthError } from '../core/api.js';
 import { connectSocket, onSocket, request, onStatus } from '../core/socket.js';
 import { toast, toastError, avatar, confirmDialog } from '../core/ui.js';
 import { openAuth } from '../home/authui.js';
-import { A, loadConfig, page, card, grid, stat, table, chip, mc, pct, when, duration } from './kit.js';
+import { A, loadConfig, page, card, grid, stat, dbStat, table, chip, mc, pct, when, duration } from './kit.js';
 import { trendChart, chartCard, bucketize, clock } from './charts.js';
 import { describe as describeFeedItem } from '../home/feed.js';
 import { initPalette, openPalette, MOD } from './palette.js';
@@ -34,6 +34,9 @@ const NAV = [
   ['İçerik', [['home', 'house', 'Ana sayfa'], ['broadcasts', 'megaphone', 'Duyurular']]],
   ['Sistem', [['maintenance', 'wrench', 'Bakım modu'], ['audit', 'shield-check', 'Denetim ve sistem']]]
 ];
+/** Mobil alt sekme çubuğundaki hızlı bölümler (kalanlar "Menü" çekmecesinde). */
+const TABS = [['dashboard', 'layout-dashboard', 'Genel'], ['users', 'users', 'Oyuncular'], ['crash', 'trending-up', 'Crash'], ['support', 'life-buoy', 'Destek']];
+const NAV_LABEL = Object.fromEntries(NAV.flatMap(([, items]) => items.map(([id, , label]) => [id, label])));
 
 /* ------------------------------ Oturum ------------------------------ */
 function saveSession(token, expiresAt) {
@@ -162,7 +165,10 @@ async function enterShell() {
   const menuBtn = h('button', { class: 'icon-btn ad-menu-btn', type: 'button', 'aria-label': 'Menüyü aç', on: { click: () => document.body.classList.toggle('nav-open') } }, icon('menu'));
   const main = h('main', { class: 'ad-main', id: 'adMain', tabindex: '-1' });
   const findBtn = h('button', { class: 'icon-btn ad-find-btn', type: 'button', 'aria-label': 'Ara veya git', on: { click: () => openPalette() } }, icon('search'));
-  replace(root, h('div', { class: 'ad-shell' }, side, h('div', { class: 'ad-content' }, h('div', { class: 'ad-topbar' }, menuBtn, h('span', { class: 'ad-topbar-title' }, 'Yönetim'), findBtn), main)));
+  const tabbar = h('nav', { class: 'ad-tabbar', 'aria-label': 'Hızlı menü' },
+    TABS.map(([id, ic, label]) => h('a', { class: 'ad-tab', href: `#/${id}`, data: { route: id } }, icon(ic), h('span', {}, label), h('i', { class: 'ad-badge', data: { badge: id }, hidden: true }))),
+    h('button', { class: 'ad-tab', type: 'button', 'aria-label': 'Tüm menüyü aç', on: { click: (e) => { e.stopPropagation(); document.body.classList.toggle('nav-open'); } } }, icon('menu'), h('span', {}, 'Menü')));
+  replace(root, h('div', { class: 'ad-shell' }, side, h('div', { class: 'ad-content' }, h('div', { class: 'ad-topbar' }, menuBtn, h('span', { class: 'ad-topbar-title' }, 'Yönetim'), findBtn), main), tabbar));
   initPalette({ nav: NAV, actions: [
     { icon: 'refresh-cw', label: 'Bu bölümü yenile', keywords: 'yenile güncelle', run: () => route() },
     { icon: 'external-link', label: 'Siteyi yeni sekmede aç', keywords: 'site ana sayfa', run: () => window.open('/', '_blank', 'noopener') },
@@ -209,9 +215,7 @@ async function refreshBadges() {
   } catch (_) { return null; }
 }
 function setBadge(id, n) {
-  const el = document.querySelector(`[data-badge="${id}"]`);
-  if (!el) return;
-  el.hidden = !n; el.textContent = n > 99 ? '99+' : String(n || '');
+  for (const el of document.querySelectorAll(`[data-badge="${id}"]`)) { el.hidden = !n; el.textContent = n > 99 ? '99+' : String(n || ''); }
 }
 
 async function logout() {
@@ -255,7 +259,9 @@ async function route() {
   }
   currentRoute = hash;
   clearInterval(refreshTimer);
-  for (const el of document.querySelectorAll('.ad-nav-link')) el.classList.toggle('is-active', el.dataset.route === name);
+  for (const el of document.querySelectorAll('.ad-nav-link, .ad-tab[data-route]')) el.classList.toggle('is-active', el.dataset.route === name);
+  const topTitle = qs('.ad-topbar-title');
+  if (topTitle) topTitle.textContent = NAV_LABEL[name] || 'Yönetim';
   const main = qs('#adMain');
   replace(main, h('div', { class: 'ad-loading' }, h('span', { class: 'spinner' })));
   try {
@@ -375,7 +381,7 @@ async function renderDashboard(main, _arg, { setRefresh }) {
         grid(5,
           stat('Çalışma süresi', duration(x.server.uptimeSec)),
           stat('Node', x.server.node),
-          stat('Veritabanı', x.server.database === 'firestore' ? 'Firestore' : x.server.database === 'memory' ? 'Bellek (geliştirme)' : x.server.database, { tone: x.server.database === 'firestore' ? 'good' : 'warn' }),
+          dbStat(x.server),
           stat('Ortam', x.server.production ? 'Canlı' : 'Geliştirme'),
           stat('Yönetici şifreleri', x.server.adminConfigured ? 'Tanımlı' : 'Eksik', { tone: x.server.adminConfigured ? 'good' : 'bad' }))),
         { actions: h('a', { class: 'btn btn-line btn-sm', href: '#/audit' }, 'Denetim ve sistem') }));

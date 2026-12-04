@@ -2,7 +2,13 @@
 
 Crash, Satranç ve Pişti oynanan, sanal **MC** (gerçek para değeri yoktur) ile çalışan oyun platformu.
 Tek bir Node.js sunucusu hem web sayfalarını hem de API + gerçek zamanlı (Socket.io) bağlantıları sunar;
-veriler Firebase (Firestore + Authentication) üzerinde tutulur.
+veriler Firebase (Firestore + Authentication) üzerinde tutulur. Firestore veritabanı yoksa sunucu onu kendisi
+oluşturmayı dener; oluşturamazsa verileri Firebase Realtime Database'de kalıcı olarak tutar (bkz. *Veri deposu*).
+
+Arayüz (v3, "Gece Arenası") bir mobil uygulama gibi çalışır: üstte uygulama çubuğu, mobilde alt sekme çubuğu,
+masaüstünde yan menü, aşağı kaydırarak kapatılan alt sayfalar (giriş, kayıt, şifremi unuttum, kullanıcı adımı unuttum,
+profil, bildirimler), kaydırarak kapatılan bildirim baloncukları ve ipuçları. Ses ve titreşim yalnızca oyuncu
+sayfayla etkileşime geçtikten sonra çalışır (tarayıcı uyarısı oluşmaz).
 
 - **Ana sayfa:** giriş yapan oyuncuya kişisel karşılama ve "bugün" şeridi (seviye, çark, haftalık sıra), canlı Crash önizlemesi, masalar, günlük çark, haftalık yarış, promosyon kodu, sıralama, **canlı akış** (büyük Crash çıkışları, masa galibiyetleri, seviye atlamaları; oyuncu profilinden kapatılabilir), profil, Sosyal Merkez, bildirimler, destek. Ana ekrana yüklenebilir (PWA) ve çevrimdışı sayfası vardır.
 - **Oyunlar:** Crash (en fazla 100x), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişilik, tek deste, bot + PvP).
@@ -15,7 +21,7 @@ Gereken: Node.js 22.
 ```bash
 npm ci
 npm run dev        # http://localhost:3000 — bellek içi veritabanı + geliştirme girişi
-npm test           # 77 uçtan uca test (ekonomi, oyunlar, admin)
+npm test           # 91 test: 11 veri deposu + 80 uçtan uca (ekonomi, oyunlar, admin)
 npm run check      # sözdizimi + CSP (satır içi betik/stil yok) denetimi
 ```
 
@@ -38,21 +44,25 @@ canlıda şifre ve PIN özetleri tanımlı değilse panel hiç açılmaz.
 | Değişken | Zorunlu | Açıklama |
 |---|---|---|
 | `NODE_ENV` | evet | `production` |
-| `FIREBASE_SERVICE_ACCOUNT` | evet | Firebase → Proje ayarları → Hizmet hesapları → *Yeni özel anahtar oluştur*. JSON dosyasının tamamı, tek satır. |
+| `FIREBASE_SERVICE_ACCOUNT` | evet | Firebase → Proje ayarları → Hizmet hesapları → *Yeni özel anahtar oluştur*. JSON dosyasının tamamı, tek satır. Eski adı `FIREBASE_KEY` de okunur. |
 | `ADMIN_EMAILS` | evet* | Yönetici e-postaları (virgülle). E-posta doğrulanmış olmalı. |
 | `ADMIN_UIDS` | hayır* | E-posta yerine/yanında Firebase UID listesi. *İkisinden en az biri gerekli. |
 | `ADMIN_PASSWORD_HASH` | evet | Panel şifresinin scrypt özeti. |
 | `ADMIN_PIN_HASH` | evet | 6 haneli PIN'in scrypt özeti. |
+| `NODE_VERSION` | önerilir | `22` |
 | `PUBLIC_SITE_URL` | evet | `https://playmatrix.com.tr` |
 | `PUBLIC_API_URL` | önerilir | API'nin herkese açık adresi, ör. `https://zentrastoreproyonlendirme.onrender.com` |
 | `ALLOWED_ORIGINS` | hayır | Ek CORS kökenleri (virgülle). Site, www ve API adresi zaten izinlidir. |
+| `FIREBASE_DATABASE_URL` | önerilir | Realtime Database adresi (yedek veri deposu). Boşsa `playmatrixpro-b18b7` adresi kullanılır. |
 | `TRUST_PROXY` | hayır | Render için `1` (varsayılan). |
 | `LOG_LEVEL` | hayır | `info` (varsayılan), `warn`, `error`, `debug`. |
 | `ADMIN_SESSION_HOURS` / `ADMIN_IDLE_MINUTES` | hayır | Yönetici oturumu süresi (8 sa) ve boşta kalma sınırı (60 dk). |
 | `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, … | hayır | Boşsa koddaki `playmatrixpro-b18b7` proje ayarları kullanılır. |
 | `FIRESTORE_DATABASE_ID` | hayır | Varsayılan `(default)`. Firestore'da adlandırılmış bir veritabanı kullanıyorsanız adını yazın. |
 
-**Canlıda asla `DEV_AUTH` tanımlamayın.**
+`PORT` ve `RENDER_EXTERNAL_URL` değerlerini Render kendisi verir; tanımlamayın. **Canlıda asla `DEV_AUTH` tanımlamayın.**
+Hazır liste `.env.example` dosyasındadır (Render → Environment → *Add from .env*); boş gizli satırları yapıştırmayın,
+aksi hâlde Render'daki mevcut değerin üzerine boş değer yazılır.
 
 ### Yönetici şifresi ve PIN'i değiştirmek
 
@@ -78,11 +88,9 @@ vermiyorsa `PUBLIC_API_URL`'yi, o da yoksa Render adresini kullanır):
 
 ## Firebase ayarları
 
-0. **Firestore veritabanını oluşturun (bir kez):** Firebase Console → *Build → Firestore Database → Create database*,
+0. **Firestore veritabanı (önerilir, bir kez):** Firebase Console → *Build → Firestore Database → Create database*,
    **Standard / Native** mod, konum `eur3` ya da `europe-west1`, "production mode" kuralları.
-   Veritabanı yoksa sunucu çökmez: loglarda `VERİTABANI HAZIR DEĞİL (missing)` yazar, `/api/health` `ready:false` döner,
-   oyunculara "kısa bakım" ekranı, `/admin/` sayfasına kurulum adımları gösterilir. Sunucu 20 saniyede bir yeniden dener
-   ve veritabanı oluşunca kendiliğinden açılır (yeniden dağıtım gerekmez).
+   Zorunlu değildir; aşağıdaki *Veri deposu* bölümüne bakın.
 1. **Authentication → Sign-in method:** E-posta/Şifre açık.
 2. **Authentication → Settings → Authorized domains:** `playmatrix.com.tr`, `www.playmatrix.com.tr` ve Render adresi
    (`zentrastoreproyonlendirme.onrender.com`) ekli olmalı.
@@ -96,6 +104,22 @@ vermiyorsa `PUBLIC_API_URL`'yi, o da yoksa Render adresini kullanır):
    ```
 
 4. Google Cloud'da Web API anahtarına HTTP yönlendiren kısıtı koyduysanız site alan adlarını ve Render adresini ekleyin.
+
+## Veri deposu
+
+Sunucu açılışta veri deposunu şu sırayla hazırlar; hiçbir adımda site "bakım" ekranında kalmaz:
+
+1. **Firestore** erişilebilirse doğrudan onu kullanır.
+2. Projede Firestore veritabanı yoksa (`5 NOT_FOUND`), hizmet hesabı yetkiliyse veritabanını **otomatik oluşturur**
+   (Standard/Native, `eur3` → `europe-west1` → `europe-west3`) ve hazır olmasını bekler.
+3. Oluşturulamazsa (ör. hizmet hesabının yetkisi yoksa) verileri **Firebase Realtime Database**'de kalıcı olarak tutar
+   (`FIREBASE_DATABASE_URL`, kök `pmstore/`). Yazımlar toplu ve sıralı gönderilir; kapanışta bekleyenler boşaltılır,
+   yeniden açılışta tüm veriler geri yüklenir.
+4. Daha sonra Firestore oluşturulursa bir sonraki açılışta (deploy/yeniden başlatma) yedek depodaki tüm veriler
+   **otomatik olarak Firestore'a taşınır**, bileşik dizinler kurulur ve yedek depo emekliye ayrılır.
+
+Durum `/api/health` (`storage`) ve yönetim panelinde görünür. Bu akışın hiçbir adımı `error` logu üretmez;
+yalnızca gerçekten müdahale gereken durumlarda (ör. hizmet hesabı geçersiz) hata yazılır.
 
 ## Oyun ve ekonomi kuralları (varsayılanlar)
 
@@ -116,7 +140,7 @@ Tüm değerler (ödüller, çark dilimleri, Crash oranları, bot parametreleri, 
 
 - Katı CSP (satır içi betik/stil yok), Helmet, CORS izin listesi, istek boyutu ve hız sınırları.
 - Kimlik: Firebase ID token (çerez yok). Yasaklı hesap ve "tüm oturumları kapat" sunucuda anında uygulanır.
-- Bakiye ve bahisler yalnızca Firestore işlemleriyle (transaction) değişir; her ödül/düzeltme deftere (ledger) yazılır, tekrar ödeme yapılamaz.
+- Bakiye ve bahisler yalnızca veritabanı işlemleriyle (transaction) değişir; her ödül/düzeltme deftere (ledger) yazılır, tekrar ödeme yapılamaz.
 - Oyun sonuçları tamamen sunucuda hesaplanır; Pişti'de rakibin eli ve destenin sırası istemciye hiç gönderilmez, botlar da göremez.
 - Crash noktası tur bitene kadar hiçbir istemciye gönderilmez. Rastgelelik `crypto` tabanlıdır.
 - Sohbet: Türkçe küfür ve bağlantı filtresi, yavaş mod, susturma, engelleme, şikâyet.
@@ -126,7 +150,8 @@ Tüm değerler (ödüller, çark dilimleri, Crash oranları, bot parametreleri, 
 
 ```
 server.js                 Express + Socket.io giriş noktası, statik dosyalar, kapanış/iade
-server/config             ortam değişkenleri, Firebase başlatma
+server/config             ortam değişkenleri, Firebase başlatma, veri deposu seçimi (Firestore / RTDB yedeği)
+server/lib                günlük, bellek içi Firestore, RTDB REST istemcisi, kalıcılık, Firestore Admin REST
 server/middleware         kimlik, güvenlik başlıkları, hız sınırları
 server/routes             public, auth, me, rewards, social, admin API'leri
 server/services           ekonomi, kullanıcılar, seviyeler, ödüller, çark, promosyon, sosyal, destek, bildirim, yönetim

@@ -58,22 +58,22 @@ function draw() {
   ctx.textBaseline = 'middle';
   for (const m of niceSteps(yMax)) {
     const y = py(m);
-    ctx.strokeStyle = 'rgba(160,180,210,0.08)'; ctx.lineWidth = dpr;
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = dpr;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-    ctx.fillStyle = 'rgba(170,186,210,0.55)'; ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(200,205,220,0.5)'; ctx.textAlign = 'right';
     ctx.fillText(`${String(m).replace('.', ',')}x`, padL - 8 * dpr, y);
   }
   const secStep = xRange > 60000 ? 20000 : xRange > 30000 ? 10000 : 5000;
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (let t = secStep; t < xRange; t += secStep) {
     const x = px(t);
-    ctx.strokeStyle = 'rgba(160,180,210,0.06)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
     ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
-    ctx.fillStyle = 'rgba(170,186,210,0.45)';
+    ctx.fillStyle = 'rgba(200,205,220,0.42)';
     ctx.fillText(`${Math.round(t / 1000)} sn`, x, H - padB + 8 * dpr);
   }
   if (!running && !crashed) return;
-  const color = crashed ? '238,93,111' : current >= G.maxMultiplier ? '255,255,255' : '227,190,102';
+  const color = crashed ? '255,93,115' : current >= G.maxMultiplier ? '255,255,255' : '245,196,81';
   const steps = 120;
   const path = () => { ctx.beginPath(); ctx.moveTo(px(0), py(1)); for (let i = 1; i <= steps; i += 1) { const t = (elapsed * i) / steps; ctx.lineTo(px(t), py(multAt(t))); } };
   path();
@@ -87,7 +87,7 @@ function draw() {
   const tipX = px(elapsed); const tipY = py(current);
   if (!crashed) {
     const glow = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, 22 * dpr);
-    glow.addColorStop(0, 'rgba(247,228,168,0.95)'); glow.addColorStop(1, 'rgba(247,228,168,0)');
+    glow.addColorStop(0, 'rgba(255,224,138,0.95)'); glow.addColorStop(1, 'rgba(255,224,138,0)');
     ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(tipX, tipY, 22 * dpr, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#FFF6D8'; ctx.beginPath(); ctx.arc(tipX, tipY, 5 * dpr, 0, Math.PI * 2); ctx.fill();
   }
@@ -106,7 +106,7 @@ function draw() {
 function burst() {
   if (prefersReducedMotion()) return;
   const t0 = performance.now();
-  particles = Array.from({ length: 26 }, () => { const a = Math.random() * Math.PI * 2; const s = 0.4 + Math.random(); return { vx: Math.cos(a) * s, vy: Math.sin(a) * s, t0, c: Math.random() > 0.4 ? '238,93,111' : '247,228,168' }; });
+  particles = Array.from({ length: 26 }, () => { const a = Math.random() * Math.PI * 2; const s = 0.4 + Math.random(); return { vx: Math.cos(a) * s, vy: Math.sin(a) * s, t0, c: Math.random() > 0.4 ? '255,93,115' : '255,224,138' }; });
 }
 
 /* ------------------------------ Okuma alanı ------------------------------ */

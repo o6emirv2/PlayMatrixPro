@@ -681,7 +681,7 @@ class TableManager {
       }
     }
     await Promise.allSettled(tasks);
-    if (tasks.length) this.log.warn(`Kapanış: ${tasks.length} ${this.title} masası iade ile kapatıldı`);
+    if (tasks.length) this.log.info(`Kapanış: ${tasks.length} ${this.title} masası iade ile kapatıldı`);
   }
 
   /* ----------------------------- Kurulum ----------------------------- */

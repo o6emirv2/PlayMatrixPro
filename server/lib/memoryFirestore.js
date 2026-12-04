@@ -1,7 +1,9 @@
 'use strict';
 /**
- * Yerel geliştirme ve testler için Firestore Admin API'sinin küçük, bellek içi bir eşleniği.
- * Yalnızca FIREBASE_SERVICE_ACCOUNT yokken ve NODE_ENV !== 'production' iken kullanılır.
+ * Firestore Admin API'sinin küçük, bellek içi bir eşleniği.
+ * - Yerel geliştirme ve testlerde (FIREBASE_SERVICE_ACCOUNT yokken) tek başına kullanılır.
+ * - Üretimde Firestore veritabanı yoksa kalıcı yedek depo olarak kullanılır: her yazım `onWrite` kancasıyla
+ *   bildirilir ve server/lib/storePersistence.js değişiklikleri Firebase Realtime Database'e toplu yazar.
  * Desteklenen alt küme: collection/doc/where/orderBy/limit/startAfter/count, get/set/update/delete/create,
  * runTransaction (seri kilit), batch, FieldValue (increment, delete, serverTimestamp, arrayUnion, arrayRemove).
  */
@@ -95,10 +97,33 @@ class QuerySnapshot {
   forEach(fn) { this.docs.forEach(fn); }
 }
 
+/** Belge yolu → (koleksiyon yolu, belge kimliği). */
+function splitPath(path) {
+  const i = path.lastIndexOf('/');
+  return [path.slice(0, i), path.slice(i + 1)];
+}
+
 class Store {
-  constructor() { this.docs = new Map(); this.lock = Promise.resolve(); }
+  constructor() {
+    this.docs = new Map();
+    this.byCollection = new Map(); // koleksiyon yolu → Set(belge kimliği): sorgular yalnızca ilgili koleksiyonu tarar
+    this.lock = Promise.resolve();
+    this.listeners = new Set();
+  }
   read(path) { return this.docs.get(path); }
-  write(path, data) { if (data === undefined) this.docs.delete(path); else this.docs.set(path, data); }
+  _index(path, present) {
+    const [col, id] = splitPath(path);
+    let set = this.byCollection.get(col);
+    if (present) { if (!set) this.byCollection.set(col, (set = new Set())); set.add(id); }
+    else if (set) { set.delete(id); if (!set.size) this.byCollection.delete(col); }
+  }
+  /** Kalıcı depodan yükleme: dinleyicileri tetiklemeden yazar. */
+  load(path, data) { this.docs.set(path, data); this._index(path, true); }
+  write(path, data) {
+    if (data === undefined) { this.docs.delete(path); this._index(path, false); }
+    else { this.docs.set(path, data); this._index(path, true); }
+    for (const fn of this.listeners) { try { fn(path); } catch (_) { /* dinleyici hatası yazımı bozmaz */ } }
+  }
 }
 
 class DocumentReference {
@@ -150,14 +175,10 @@ class Query {
     return { get: async () => { const snap = await self.get(); return { data: () => ({ count: snap.size }) }; } };
   }
   _run() {
-    const prefix = `${this._collectionPath}/`;
+    const store = this._db._store;
+    const ids = store.byCollection.get(this._collectionPath);
     let rows = [];
-    for (const [path, data] of this._db._store.docs) {
-      if (!path.startsWith(prefix)) continue;
-      const rest = path.slice(prefix.length);
-      if (rest.includes('/')) continue; // alt koleksiyon belgeleri hariç
-      rows.push({ id: rest, data });
-    }
+    if (ids) for (const id of ids) rows.push({ id, data: store.read(`${this._collectionPath}/${id}`) });
     for (const f of this._spec.filters) {
       rows = rows.filter((r) => OPS[f.op](f.field === '__name__' ? r.id : getPath(r.data, f.field), f.value));
     }
@@ -219,6 +240,15 @@ class WriteBatch extends Transaction {
 
 class MemoryFirestore {
   constructor() { this._store = new Store(); }
+  /** Her başarılı yazımdan sonra belge yolu ile çağrılır (kalıcılık katmanı için). */
+  onWrite(fn) { this._store.listeners.add(fn); return () => this._store.listeners.delete(fn); }
+  /** Kalıcı depodan belge yükler (dinleyicileri tetiklemez). */
+  loadDocument(path, data) { this._store.load(String(path), data); }
+  /** Belgenin güncel verisi (kopyalanmadan, yalnızca okuma amaçlı). */
+  rawDocument(path) { return this._store.read(String(path)); }
+  get size() { return this._store.docs.size; }
+  /** Tüm belgeler: [yol, veri] çiftleri. */
+  entries() { return this._store.docs.entries(); }
   collection(name) { return new CollectionReference(this, name); }
   doc(path) { const parts = String(path).split('/'); const id = parts.pop(); return new DocumentReference(this, parts.join('/'), id); }
   batch() { return new WriteBatch(this); }

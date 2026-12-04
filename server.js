@@ -104,7 +104,7 @@ let flushTimer = null;
 let dataBooted = false;
 let recoveryTimer = null;
 
-/** Veritabanına bağlı açılış işleri (yalnızca bir kez, veritabanı erişilebilir olunca). */
+/** Veritabanına bağlı açılış işleri (yalnızca bir kez, veri deposu kullanılabilir olunca). */
 async function bootData() {
   if (dataBooted) return;
   dataBooted = true;
@@ -120,44 +120,61 @@ async function bootData() {
 
 function reportSetup() {
   const s = fb.get();
-  log.error(`VERİTABANI HAZIR DEĞİL (${s.dbStatus}) — proje: ${s.projectId || '-'}, veritabanı: ${s.databaseId || '-'}. ${fb.SETUP_HELP[s.dbStatus] || ''}`, { detail: s.dbError });
+  log.warn(`Veri deposu henüz hazır değil (${s.dbStatus}). ${fb.SETUP_HELP[s.dbStatus] || ''}`, { projectId: s.projectId || '-', databaseId: s.databaseId || '-', detail: s.dbError });
 }
 
+/** Veri deposu hazır değilse arada bir yeniden dener; hazır olunca servis kendiliğinden tam kapasiteye geçer. */
 function scheduleRecovery() {
   if (recoveryTimer || !fb.get().ready) return;
-  recoveryTimer = setInterval(async () => {
-    if (!(await fb.probe())) return;
-    clearInterval(recoveryTimer);
+  const tick = async () => {
     recoveryTimer = null;
-    log.info('Veritabanı erişilebilir oldu; servis tam kapasiteyle açılıyor.');
-    await bootData().catch((error) => log.error('Veri açılışı başarısız', error));
-  }, 20000);
+    let ok = false;
+    try { ok = await fb.connect(); } catch (_) { ok = false; }
+    if (ok) {
+      log.info('Veri deposu erişilebilir oldu; servis tam kapasiteyle açılıyor.');
+      await bootData().catch((error) => log.error('Veri açılışı başarısız', error));
+      return;
+    }
+    recoveryTimer = setTimeout(tick, fb.get().dbStatus === 'error' ? 20000 : 60000);
+    recoveryTimer.unref();
+  };
+  recoveryTimer = setTimeout(tick, 20000);
   recoveryTimer.unref();
+}
+
+async function connectStorage() {
+  let ok = false;
+  try { ok = await fb.connect(); } catch (error) { log.warn('Veri deposuna bağlanılamadı, tekrar denenecek', error); }
+  if (ok) { await bootData().catch((error) => log.error('Veri açılışı başarısız', error)); return true; }
+  reportSetup();
+  scheduleRecovery();
+  return false;
 }
 
 async function start() {
   fb.init();
-  const dbOk = await fb.probe();
-  if (!dbOk) reportSetup();
   const io = realtime.init(server);
-  for (const g of games.load()) { try { await g.init?.(io, { dbReady: dbOk }); } catch (error) { log.error(`Oyun başlatılamadı: ${g.name}`, error); } }
+  for (const g of games.load()) { try { await g.init?.(io, { dbReady: fb.dbReady() }); } catch (error) { log.error(`Oyun başlatılamadı: ${g.name}`, error); } }
   require('./server/services/metrics').start({ crashProfitFn: () => games.get('crash')?.admin?.state()?.stats?.houseProfit });
+  // Önce portu aç (Render dağıtımı beklemesin), veri deposu arkada hazırlanır; o sırada API kısa bakım yanıtı verir.
   await new Promise((resolve) => server.listen(env.port, resolve));
-  log.info(`PlayMatrix dinleniyor :${env.port}`, { env: env.nodeEnv, db: fb.get().mode, dbStatus: fb.get().dbStatus, origins: env.allowedOrigins });
-  if (dbOk) await bootData();
-  else scheduleRecovery();
+  log.info(`PlayMatrix dinleniyor :${env.port}`, { env: env.nodeEnv, origins: env.allowedOrigins });
+  await connectStorage();
+  const st = fb.storageInfo();
+  log.info('Servis hazır', { storage: st.kind, status: st.status });
 }
 
 let shuttingDown = false;
 async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
-  log.warn(`Kapanış sinyali alındı (${signal}). Açık bahisler iade ediliyor…`);
-  const timeout = setTimeout(() => process.exit(0), 15000);
+  log.info(`Kapanış sinyali alındı (${signal}). Açık oyunlar iade ediliyor ve veriler kaydediliyor…`);
+  const timeout = setTimeout(() => process.exit(0), 20000);
   timeout.unref();
   try {
     for (const g of games.load()) { try { await g.shutdown?.(); } catch (error) { log.error(`Oyun kapanışı hatası: ${g.name}`, error); } }
     if (fb.dbReady()) await economy.weekly.flush().catch(() => null);
+    await fb.flush({ timeoutMs: 10000 }).catch(() => null);
   } finally {
     server.close(() => process.exit(0));
     realtime.io?.close();

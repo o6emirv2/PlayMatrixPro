@@ -1,5 +1,5 @@
 /* PlayMatrix servis çalışanı: çevrimdışı kabuk + görsel/yazı tipi önbelleği. API ve soket asla önbelleğe alınmaz. */
-const VERSION = 'pm-v2.2.0';
+const VERSION = 'pm-v3.0.0';
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const PRECACHE = ['/', '/index.html', '/404.html', '/offline.html', '/assets/js/offline.js', '/assets/css/legal.css', '/assets/css/core.css', '/assets/css/panels.css', '/assets/css/home.css', '/assets/img/crest-96.webp', '/assets/img/crest-192.webp', '/assets/icons/sprite.svg'];

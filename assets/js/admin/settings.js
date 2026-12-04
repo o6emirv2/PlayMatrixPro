@@ -2,7 +2,7 @@
 import { h, icon, fmtNum, replace } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { toast, confirmDialog, avatar } from '../core/ui.js';
-import { A, getPath, setPath, page, card, grid, stat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration, downloadCsv, csvButton, stamp } from './kit.js';
+import { A, getPath, setPath, page, card, grid, stat, dbStat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration, downloadCsv, csvButton, stamp } from './kit.js';
 
 const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 function markDirty(section) { A.dirty.add(section); document.querySelectorAll(`[data-savebar="${section}"]`).forEach((el) => el.classList.add('is-dirty')); }
@@ -351,7 +351,7 @@ export async function renderAudit() {
       stat('Çalışma süresi', duration(srv.uptimeSec)),
       stat('Bellek', `${srv.rssMb} MB`),
       stat('Node', srv.node),
-      stat('Veritabanı', srv.database === 'firestore' ? 'Firestore' : srv.database === 'memory' ? 'Bellek (geliştirme)' : srv.database),
+      dbStat(srv),
       stat('Ortam', srv.production ? 'Canlı' : 'Geliştirme'),
       stat('Sunucu kimliği', srv.instanceId.slice(0, 8))),
     card('Aktif yönetici oturumları', table([

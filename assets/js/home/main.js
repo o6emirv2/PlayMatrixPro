@@ -38,6 +38,7 @@ function renderTop() {
     box.replaceChildren(
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: () => (s === 'needsProfile' ? openUsernameSetup() : openAuth('login')) } }, s === 'needsProfile' ? 'Profili tamamla' : 'Giriş yap'),
       s === 'needsProfile' ? null : h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => openAuth('register') } }, 'Kayıt ol'));
+    renderDots();
     return;
   }
   const p = state.profile;
@@ -64,12 +65,21 @@ function renderTop() {
     { icon: 'log-out', label: 'Çıkış yap', danger: true, onClick: async () => { const a = await import('../core/auth.js'); await a.logout(); toast({ title: 'Çıkış yapıldı', tone: 'ok' }); } }
   ]));
   box.replaceChildren(
-    h('button', { class: 'wallet', type: 'button', title: 'Bakiye', on: { click: () => openProfile('history') } }, icon('chip'), amt, h('span', { class: 'wallet-cur' }, 'MC')),
-    h('button', { class: 'icon-btn hide-sm', type: 'button', 'aria-label': 'Sosyal Merkez', on: { click: () => openSocial() } }, icon('users'), unreadS ? h('span', { class: 'dot' }, unreadS > 9 ? '9+' : String(unreadS)) : null),
-    h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Bildirimler${unreadN ? ` (${unreadN} okunmamış)` : ''}`, on: { click: () => openNotifications() } }, icon('bell'), unreadN ? h('span', { class: 'dot' }, unreadN > 9 ? '9+' : String(unreadN)) : null),
+    h('button', { class: 'wallet', type: 'button', 'data-tip': 'Bakiye geçmişi', on: { click: () => openProfile('history') } }, icon('chip'), amt, h('span', { class: 'wallet-cur' }, 'MC')),
+    h('button', { class: 'icon-btn', type: 'button', 'data-tip': 'Bildirimler', 'aria-label': `Bildirimler${unreadN ? ` (${unreadN} okunmamış)` : ''}`, on: { click: () => openNotifications() } }, icon('bell'), unreadN ? h('span', { class: 'dot' }, unreadN > 9 ? '9+' : String(unreadN)) : null),
     meBtn);
-  const navDot = qs('#navSocialDot');
-  if (navDot) navDot.hidden = !unreadS;
+  renderDots();
+}
+
+/** Alt sekme ve yan menüdeki küçük bildirim noktaları. */
+function renderDots() {
+  const ready = state.auth.status === 'ready' && !!state.profile;
+  const show = {
+    social: ready && (state.unread.dm || 0) > 0,
+    notifications: ready && (state.unread.notifications || 0) > 0,
+    rewards: ready && !!state.config?.wheel?.enabled && !!state.wheel?.available
+  };
+  for (const dot of qsa('[data-dot]')) dot.hidden = !show[dot.dataset.dot];
 }
 
 function bumpWallet() {
@@ -116,7 +126,7 @@ function renderHero() {
       ? 'Günlük çark hakkın hazır. Çevir, sonra masaya otur.'
       : myWeekly ? `Haftalık yarışta ${myWeekly.rank}. sıradasın. İlk üçe ödül var, masalar açık.` : 'Masalar açık. Her bahis seviyeni ve haftalık sıranı yükseltir.';
     ctas.replaceChildren(
-      h('a', { class: 'btn btn-gold btn-lg', href: '#oyunlar' }, 'Masaya otur'),
+      h('a', { class: 'btn btn-gold btn-lg', href: '#oyunlar' }, icon('gamepad-2'), 'Masaya otur'),
       h('button', { class: 'btn btn-line btn-lg', type: 'button', on: { click: () => openSocial() } }, icon('users'), 'Sosyal Merkez'));
     meta.replaceChildren(h('div', { class: 'today' },
       h('button', { class: 'today-cell today-level', type: 'button', on: { click: () => openProfile('overview') } },
@@ -172,6 +182,7 @@ function renderTables() {
 function renderLiveFacts(live) {
   if (live && Number.isFinite(live.online)) setOnline(live.online);
   if (!live?.games) return;
+  renderQuick();
   const cr = live.games.crash;
   const crashCell = qs('.table[data-game="crash"] [data-live]');
   if (crashCell && cr) {
@@ -337,6 +348,61 @@ function handleRoute() {
   else if (panel === 'wheel') doWheel();
 }
 
+/* ---------------- Ekranlar (alt sekmeler) ---------------- */
+const VIEW_BY_HASH = { '': 'home', anasayfa: 'home', canli: 'home', oyunlar: 'games', oduller: 'rewards', siralama: 'board' };
+const VIEW_META = {
+  home: { title: 'PlayMatrix', sub: 'Crash · Satranç · Pişti' },
+  games: { title: 'Oyunlar', sub: 'Masanı seç' },
+  rewards: { title: 'Ödüller', sub: 'Çark, haftalık yarış, kodlar' },
+  board: { title: 'Sıralama', sub: 'En iyi oyuncular' }
+};
+let currentView = 'home';
+function viewFromHash() {
+  const key = decodeURIComponent(location.hash.replace(/^#\/?/, '')).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(VIEW_BY_HASH, key) ? VIEW_BY_HASH[key] : null;
+}
+function setView(name, { focus = false } = {}) {
+  if (!name || !VIEW_META[name]) return;
+  const changed = name !== currentView;
+  currentView = name;
+  document.body.dataset.view = name;
+  for (const v of qsa('.view')) {
+    const on = v.dataset.view === name;
+    v.classList.toggle('is-active', on);
+    v.setAttribute('aria-hidden', on ? 'false' : 'true');
+  }
+  for (const link of qsa('[data-nav]')) {
+    const on = link.dataset.nav === name;
+    link.classList.toggle('is-active', on);
+    if (on) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  }
+  const meta = VIEW_META[name];
+  qs('#appbarTitle').textContent = meta.title;
+  qs('#appbarSub').textContent = meta.sub;
+  if (changed) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (focus) qs('#icerik')?.focus({ preventScroll: true });
+    if (name === 'board') loadBoard();
+    if (name === 'rewards') { renderRewards(); loadWeekly(); }
+  }
+}
+
+function renderQuick() {
+  const cfg = state.config;
+  if (!cfg) return;
+  for (const tile of qsa('[data-quick]')) {
+    const g = tile.dataset.quick;
+    const gc = cfg.games?.[g];
+    const down = gc && (!gc.enabled || cfg.maintenance?.games?.[g]);
+    tile.classList.toggle('is-down', !!down);
+    const meta = qs('[data-quick-meta]', tile);
+    if (down) { meta.textContent = 'Bakımda'; continue; }
+    const live = state.live?.games?.[g];
+    if (g === 'crash') meta.textContent = live?.lastPoint ? `Son tur ${fmtMult(live.lastPoint)}` : 'Canlı tur';
+    else if (live) meta.textContent = `${fmtNum(live.openRooms || 0)} açık masa`;
+  }
+}
+
 function wireActions() {
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-action]');
@@ -348,6 +414,7 @@ function wireActions() {
     else if (a === 'support') { if (requireLogin()) openSupport(); }
     else if (a === 'social') openSocial();
     else if (a === 'profile') { if (requireLogin()) openProfile(); }
+    else if (a === 'notifications') { if (requireLogin()) openNotifications(); }
     else return;
     e.preventDefault();
   });
@@ -357,21 +424,21 @@ function wireActions() {
       if (state.auth.status !== 'ready') { e.preventDefault(); requireLogin('login'); }
     });
   }
+  for (const tile of qsa('[data-quick]')) {
+    tile.addEventListener('click', (e) => {
+      if (tile.classList.contains('is-down')) { e.preventDefault(); toast({ title: 'Bu oyun şu an bakımda', body: 'Bakım bitince tekrar açılacak.' }); }
+    });
+  }
   qs('#rewardWeekly').addEventListener('click', (e) => { if (!e.target.closest('button')) openWeekly(); });
   qs('#rewardWeekly').classList.add('is-clickable');
   qsa('#boardTabs .tab').forEach((b) => b.addEventListener('click', () => loadBoard(b.dataset.tab)));
-  // mobil menü vurgusu
-  const navLinks = qsa('#mobileNav a');
-  const sections = ['icerik', 'oyunlar', 'oduller'].map((id) => document.getElementById(id));
-  const io = new IntersectionObserver((entries) => {
-    for (const en of entries) if (en.isIntersecting) navLinks.forEach((l) => l.classList.toggle('is-active', l.getAttribute('href') === `#${en.target.id}`));
-  }, { rootMargin: '-45% 0px -50% 0px' });
-  sections.forEach((s) => s && io.observe(s));
+  window.addEventListener('hashchange', () => setView(viewFromHash(), { focus: true }));
   window.addEventListener('pm:route', handleRoute);
   window.addEventListener('popstate', handleRoute);
 }
 
 async function main() {
+  setView(viewFromHash() || 'home');
   wireActions();
   wirePromo();
   initLiveCrash();
@@ -379,13 +446,13 @@ async function main() {
   on('auth', () => { if (state.auth.status !== 'ready') myWeekly = null; renderTop(); renderHero(); renderTables(); renderRewards(); if (state.auth.status === 'ready') { loadBoard(); loadWeekly(); handleRoute(); } if (state.auth.status === 'needsProfile') openUsernameSetup(); });
   on('profile', () => { renderTop(); renderHero(); renderRewards(); });
   on('balance', bumpWallet);
-  on('unread', renderTop);
-  on('wheel', () => { renderRewards(); renderTop(); renderHero(); });
-  on('config', () => { renderHero(); renderTables(); renderRewards(); });
+  on('unread', () => { renderTop(); renderDots(); });
+  on('wheel', () => { renderRewards(); renderTop(); renderHero(); renderDots(); });
+  on('config', () => { renderHero(); renderTables(); renderRewards(); renderQuick(); renderDots(); });
   on('registered', (p) => toast({ title: `Hoş geldin, ${p.username}!`, body: `${fmtNum(p.balance)} MC kayıt ödülün hesabında. E-postana gelen bağlantıyla hesabını doğrula, ${fmtNum(state.config?.rewards?.emailVerify || 2500)} MC daha kazan.`, tone: 'gold', timeout: 9000 }));
   on('dm:new', (d) => { if (d.item.to === state.profile?.uid && !document.querySelector('.social')) setUnread({ dm: (state.unread.dm || 0) + 1 }); });
   await boot({ page: 'home' });
-  renderTop(); renderHero(); renderTables(); renderRewards();
+  renderTop(); renderHero(); renderTables(); renderRewards(); renderQuick();
   renderLiveFacts(state.live);
   loadBoard();
   loadWeekly();

@@ -199,7 +199,7 @@ async function refundOrphanStakes() {
   } catch (error) {
     log.error('Açık emanet taraması başarısız', error);
   }
-  if (refunded) log.warn('Yarım kalan bahisler iade edildi', { refunded, total });
+  if (refunded) log.info('Yarım kalan bahisler iade edildi', { refunded, total });
   return { refunded, total };
 }
 
@@ -266,7 +266,7 @@ async function ledgerFor(uid, limit = 50) {
     } catch (error) {
       if (!/index|FAILED_PRECONDITION/i.test(String(error.message || error.code))) throw error;
       ledgerIndexMissing = true;
-      log.warn('ledger (uid, at) bileşik dizini yok; firestore.indexes.json dosyasını dağıtın', {});
+      log.info('ledger (uid, at) bileşik dizini henüz yok; sırasız sorgu + bellekte sıralama kullanılıyor.');
     }
   }
   const snap = await db().collection('ledger').where('uid', '==', uid).limit(500).get();
