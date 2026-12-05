@@ -1,8 +1,8 @@
 /* PlayMatrix servis çalışanı: çevrimdışı kabuk + görsel/yazı tipi önbelleği. API ve soket asla önbelleğe alınmaz. */
-const VERSION = 'pm-v4.0.0';
+const VERSION = 'pm-v4.1.0';
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
-const PRECACHE = ['/', '/index.html', '/404.html', '/offline.html', '/assets/js/offline.js?v=4', '/assets/css/legal.css?v=4', '/assets/css/core.css?v=4', '/assets/css/panels.css?v=4', '/assets/css/home.css?v=4', '/assets/img/crest-96.webp', '/assets/img/crest-192.webp', '/assets/icons/sprite.svg?v=4'];
+const PRECACHE = ['/', '/index.html', '/404.html', '/offline.html', '/assets/js/offline.js?v=5', '/assets/css/legal.css?v=5', '/assets/css/core.css?v=5', '/assets/css/panels.css?v=5', '/assets/css/home.css?v=5', '/assets/img/crest-96.webp', '/assets/img/crest-192.webp', '/assets/icons/sprite.svg?v=5'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(PAGES).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

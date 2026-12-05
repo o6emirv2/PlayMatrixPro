@@ -1,9 +1,9 @@
 /* Günlük çark: küçük önizleme + çevirme penceresi (sonuç sunucuda belirlenir, animasyon sonuca gider). */
-import { h, fmtNum, withLoading, countdown, prefersReducedMotion } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import { state, setBalance, emit } from '../core/store.js?v=4';
-import { openModal, toast, toastError } from '../core/ui.js?v=4';
-import { sound } from '../core/sound.js?v=4';
+import { h, fmtNum, withLoading, countdown, prefersReducedMotion } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import { state, setBalance, emit } from '../core/store.js?v=5';
+import { openModal, toast, toastError } from '../core/ui.js?v=5';
+import { sound } from '../core/sound.js?v=5';
 
 const COLORS = [['#22305A', '#141C36'], ['#D6FF4D', '#9CC600'], ['#1C4536', '#10281F'], ['#5D3596', '#391F63']];
 const INK = ['#EEF2FF', '#15180A', '#E3FFF2', '#F1E9FF'];

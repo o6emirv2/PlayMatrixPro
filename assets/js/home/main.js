@@ -1,22 +1,22 @@
 /* Ana sayfa (video düzeni): üst çubuk, bölüm hapları, kaydırmalı afiş, arama, kategori ve oyun kartları,
    Göz At sayfası, alt sekme çubuğu, ekranlar (Oyunlar, Ödüller, Sıralama, Canlı Akış) ve yönlendirme. */
-import { h, icon, qs, qsa, fmtNum, fmtMult, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import { boot, refreshProfile, checkVerification } from '../core/app.js?v=4';
-import { state, on, setBalance, setUnread } from '../core/store.js?v=4';
-import { toast, toastError, avatar, openMenu, openDrawer, closeDrawer, openModal } from '../core/ui.js?v=4';
-import { initLiveCrash, liveCrashState } from './livecrash.js?v=4';
-import { openAuth, openUsernameSetup } from './authui.js?v=4';
-import { openProfile } from './profile.js?v=4';
-import { openWheel, renderMiniWheel } from './wheel.js?v=4';
-import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=4';
-import { install, updateWallet } from '../core/appshell.js?v=4';
-import { initFeed, setOnline } from './feed.js?v=4';
+import { h, icon, qs, qsa, fmtNum, fmtMult, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import { boot, refreshProfile, checkVerification } from '../core/app.js?v=5';
+import { state, on, setBalance, setUnread } from '../core/store.js?v=5';
+import { toast, toastError, avatar, openMenu, openDrawer, closeDrawer, openModal } from '../core/ui.js?v=5';
+import { initLiveCrash, liveCrashState } from './livecrash.js?v=5';
+import { openAuth, openUsernameSetup } from './authui.js?v=5';
+import { openProfile } from './profile.js?v=5';
+import { openWheel, renderMiniWheel } from './wheel.js?v=5';
+import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=5';
+import { install, updateWallet } from '../core/appshell.js?v=5';
+import { initFeed, setOnline } from './feed.js?v=5';
 
 let socialModule = null;
 async function openSocial(tab, extra) {
   if (!requireLogin('register')) return;
-  socialModule = socialModule || await import('../social/social.js?v=4');
+  socialModule = socialModule || await import('../social/social.js?v=5');
   socialModule.openSocial(tab, extra);
 }
 
@@ -87,7 +87,7 @@ function renderTop() {
 }
 
 async function doLogout() {
-  const a = await import('../core/auth.js?v=4');
+  const a = await import('../core/auth.js?v=5');
   await a.logout();
   toast({ title: 'Çıkış yapıldı', tone: 'ok' });
 }
@@ -318,7 +318,11 @@ function renderGameCards() {
 }
 
 function renderLiveFacts(live) {
-  if (live && Number.isFinite(live.online)) setOnline(live.online);
+  if (live && Number.isFinite(live.online)) {
+    setOnline(live.online);
+    const chip = qs('#homeOnline'); // "Oyunlar" başlığındaki çevrimiçi rozeti (kimse yoksa gizli)
+    if (chip) { chip.hidden = live.online <= 0; qs('b', chip).textContent = fmtNum(live.online); }
+  }
   if (!live?.games) return;
   renderQuick();
   for (const g of ['crash', 'chess', 'pisti']) {

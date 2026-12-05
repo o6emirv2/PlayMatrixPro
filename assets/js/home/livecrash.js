@@ -1,7 +1,7 @@
 /* Ana sayfadaki canlı Crash paneli: sunucudan tur olaylarını dinler, çarpanı yerel saatle hesaplar. */
-import { h, fmtMult, prefersReducedMotion } from '../core/dom.js?v=4';
-import { onSocket, request, onStatus } from '../core/socket.js?v=4';
-import { serverNow } from '../core/config.js?v=4';
+import { h, fmtMult, prefersReducedMotion } from '../core/dom.js?v=5';
+import { onSocket, request, onStatus } from '../core/socket.js?v=5';
+import { serverNow } from '../core/config.js?v=5';
 
 const GROWTH = 0.00006;
 let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, playersCount: 0 };

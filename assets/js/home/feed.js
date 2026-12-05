@@ -1,9 +1,9 @@
 /* Canlı akış: büyük Crash çıkışları, masa galibiyetleri, seviye atlamaları ve haftalık ödüller.
    Sunucu olayları soketle anında gönderir; bağlantı yoksa REST ile son durumu çeker. */
-import { h, qs, fmtNum, fmtMult, timeAgo } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import { onSocket, request, onStatus } from '../core/socket.js?v=4';
-import { avatar } from '../core/ui.js?v=4';
+import { h, qs, fmtNum, fmtMult, timeAgo } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import { onSocket, request, onStatus } from '../core/socket.js?v=5';
+import { avatar } from '../core/ui.js?v=5';
 
 const MAX = 12;
 const GAME_AT = { crash: "Crash'te", chess: 'Satrançta', pisti: 'Piştide' };

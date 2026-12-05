@@ -2,14 +2,14 @@
  * Ortak önyükleme (ana sayfa + oyun sayfaları):
  * yapılandırma → tema → bakım/duyuru → kimlik → profil → soket → anlık olaylar → çerez onayı.
  */
-import { h, icon, qs } from './dom.js?v=4';
-import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js?v=4';
-import { api, setTokenProvider, onAuthError } from './api.js?v=4';
-import * as auth from './auth.js?v=4';
-import { state, emit, on, setProfile, setBalance, setUnread, setState } from './store.js?v=4';
-import { connectSocket, reauthSocket, onSocket } from './socket.js?v=4';
-import { toast, toastError, applyTheme, showWaking } from './ui.js?v=4';
-import { initAppShell } from './appshell.js?v=4';
+import { h, icon, qs } from './dom.js?v=5';
+import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js?v=5';
+import { api, setTokenProvider, onAuthError } from './api.js?v=5';
+import * as auth from './auth.js?v=5';
+import { state, emit, on, setProfile, setBalance, setUnread, setState } from './store.js?v=5';
+import { connectSocket, reauthSocket, onSocket } from './socket.js?v=5';
+import { toast, toastError, applyTheme, showWaking } from './ui.js?v=5';
+import { initAppShell } from './appshell.js?v=5';
 
 let pendingProfile = null;
 let booted = false;
