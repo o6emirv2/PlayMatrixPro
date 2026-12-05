@@ -1,12 +1,12 @@
 /* Profil çekmecesi: seviye, istatistik, görünüm (avatar/çerçeve), geçmiş, ayarlar, güvenlik. */
-import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import * as auth from '../core/auth.js?v=4';
-import { state, setProfile, on } from '../core/store.js?v=4';
-import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=4';
-import { sound, haptic } from '../core/sound.js?v=4';
-import { install } from '../core/appshell.js?v=4';
-import { checkVerification } from '../core/app.js?v=4';
+import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import * as auth from '../core/auth.js?v=5';
+import { state, setProfile, on } from '../core/store.js?v=5';
+import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=5';
+import { sound, haptic } from '../core/sound.js?v=5';
+import { install } from '../core/appshell.js?v=5';
+import { checkVerification } from '../core/app.js?v=5';
 
 const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti', game: 'Oyun' };
 const GAME_ICONS = { crash: 'trending-up', chess: 'chess-knight', pisti: 'layers', game: 'gamepad-2' };

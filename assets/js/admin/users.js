@@ -1,8 +1,8 @@
 /* Yönetim: kullanıcı listesi ve kullanıcı ayrıntısı (bakiye, seviye, yaptırımlar, profil, hareketler). */
-import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import { toast, avatar, confirmDialog, openModal } from '../core/ui.js?v=4';
-import { page, card, grid, stat, table, chip, mc, when, ago, run, downloadCsv, csvButton, stamp } from './kit.js?v=4';
+import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import { toast, avatar, confirmDialog, openModal } from '../core/ui.js?v=5';
+import { page, card, grid, stat, table, chip, mc, when, ago, run, downloadCsv, csvButton, stamp } from './kit.js?v=5';
 
 const SORTS = [['recent', 'Yeni kayıt'], ['active', 'Son görülen'], ['balance', 'Bakiye'], ['level', 'Seviye']];
 const FILTERS = [['', 'Tümü'], ['online', 'Çevrimiçi'], ['banned', 'Yasaklı']];
@@ -13,6 +13,7 @@ function statusChips(u) {
   if (u.banned) out.push(chip('Yasaklı', 'bad'));
   if (u.muted) out.push(chip('Susturuldu', 'warn'));
   if (!u.emailVerified) out.push(chip('E-posta doğrulanmadı'));
+  if (!out.length) out.push(chip('Aktif'));
   return h('span', { class: 'ad-chips' }, out);
 }
 

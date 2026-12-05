@@ -1,7 +1,7 @@
 /* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman textContent ile basılır (XSS koruması). */
 
 /* ?v=: simge seti değişince önbellekteki eski sprite yerine yenisi alınsın (servis çalışanı simgeleri önbellekten verir) */
-const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=4`;
+const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=5`;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** h('div', { class, on: { click }, data: {...}, attrs }, ...children) */

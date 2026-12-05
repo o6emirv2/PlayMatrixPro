@@ -1,6 +1,6 @@
 /* Arayüz bileşenleri: toast, pencere, çekmece, onay, menü, avatar, tema. */
-import { h, icon, qs } from './dom.js?v=4';
-import '../../../shared/catalog.js?v=4';
+import { h, icon, qs } from './dom.js?v=5';
+import '../../../shared/catalog.js?v=5';
 
 const Catalog = () => window.PMCatalog;
 
@@ -251,7 +251,7 @@ export const THEMES = [
   { id: 'obsidyen', name: 'Obsidyen', swatch: ['#111214', '#BCED05'] }
 ];
 export function applyTheme(serverDefault, userChoice) {
-  if (document.body?.classList.contains('admin-page')) { document.documentElement.dataset.theme = 'obsidyen'; return 'obsidyen'; }
+  if (document.body?.classList.contains('admin-page')) { document.documentElement.dataset.theme = 'konsol'; return 'konsol'; }
   let local = '';
   try { local = localStorage.getItem('pm_theme') || ''; } catch (_) { /* yoksay */ }
   const pick = [userChoice, local, serverDefault, 'cuha'].find((t) => THEMES.some((x) => x.id === t));

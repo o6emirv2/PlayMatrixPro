@@ -1,13 +1,13 @@
 /* Satranç ve Pişti ortak masa istemcisi: lobi, masa kurma, bekleme odası, oyuncu koltukları, sonuç, rövanş, hazır mesajlar. */
-import { h, icon, qs, fmtNum, countdown, params, setParam, withLoading, replace } from '../core/dom.js?v=4';
-import { state, on } from '../core/store.js?v=4';
-import { onSocket, request, onStatus } from '../core/socket.js?v=4';
-import { serverNow } from '../core/config.js?v=4';
-import { toast, confirmDialog, avatar } from '../core/ui.js?v=4';
-import { api } from '../core/api.js?v=4';
-import { sound } from '../core/sound.js?v=4';
-import { openAuth, openUsernameSetup } from '../home/authui.js?v=4';
-import { initGame } from './shell.js?v=4';
+import { h, icon, qs, fmtNum, countdown, params, setParam, withLoading, replace } from '../core/dom.js?v=5';
+import { state, on } from '../core/store.js?v=5';
+import { onSocket, request, onStatus } from '../core/socket.js?v=5';
+import { serverNow } from '../core/config.js?v=5';
+import { toast, confirmDialog, avatar } from '../core/ui.js?v=5';
+import { api } from '../core/api.js?v=5';
+import { sound } from '../core/sound.js?v=5';
+import { openAuth, openUsernameSetup } from '../home/authui.js?v=5';
+import { initGame } from './shell.js?v=5';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER_LABEL = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };

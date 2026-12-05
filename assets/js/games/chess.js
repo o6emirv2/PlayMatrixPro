@@ -1,9 +1,9 @@
 /* Satranç istemcisi: tahta, sürükle-bırak ve tıkla-oyna, terfi seçimi, saatler, hamle listesi, beraberlik ve PGN. */
-import '../../../shared/chess-engine.js?v=4';
-import { h, icon, prefersReducedMotion } from '../core/dom.js?v=4';
-import { toast } from '../core/ui.js?v=4';
-import { createTableClient } from './tables.js?v=4';
-import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=4';
+import '../../../shared/chess-engine.js?v=5';
+import { h, icon, prefersReducedMotion } from '../core/dom.js?v=5';
+import { toast } from '../core/ui.js?v=5';
+import { createTableClient } from './tables.js?v=5';
+import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=5';
 
 const Engine = () => window.PMChess;
 const FILES = 'abcdefgh';

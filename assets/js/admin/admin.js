@@ -1,18 +1,18 @@
 /* PlayMatrix Yönetim Paneli: 3 adımlı giriş, kenar menü, bölüm yönlendirme ve genel bakış. */
-import { h, icon, qs, fmtNum, replace } from '../core/dom.js?v=4';
-import { boot } from '../core/app.js?v=4';
-import * as auth from '../core/auth.js?v=4';
-import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=4';
-import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=4';
-import { toast, toastError, avatar, confirmDialog } from '../core/ui.js?v=4';
-import { openAuth } from '../home/authui.js?v=4';
-import { A, loadConfig, page, card, grid, stat, dbStat, table, chip, mc, pct, when, duration } from './kit.js?v=4';
-import { trendChart, chartCard, bucketize, clock } from './charts.js?v=4';
-import { describe as describeFeedItem } from '../home/feed.js?v=4';
-import { initPalette, openPalette, MOD } from './palette.js?v=4';
-import { renderUsers, renderUser } from './users.js?v=4';
-import { renderCrash, renderTableGame, renderBots } from './games.js?v=4';
-import { renderHome, renderRewards, renderPromos, renderLevels, renderChat, renderSupport, renderBroadcasts, renderMaintenance, renderAudit } from './settings.js?v=4';
+import { h, icon, qs, fmtNum, replace } from '../core/dom.js?v=5';
+import { boot } from '../core/app.js?v=5';
+import * as auth from '../core/auth.js?v=5';
+import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=5';
+import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=5';
+import { toast, toastError, avatar, confirmDialog } from '../core/ui.js?v=5';
+import { openAuth } from '../home/authui.js?v=5';
+import { A, loadConfig, page, card, grid, stat, dbStat, table, chip, mc, pct, when, duration } from './kit.js?v=5';
+import { trendChart, chartCard, bucketize, clock } from './charts.js?v=5';
+import { describe as describeFeedItem } from '../home/feed.js?v=5';
+import { initPalette, openPalette, MOD } from './palette.js?v=5';
+import { renderUsers, renderUser } from './users.js?v=5';
+import { renderCrash, renderTableGame, renderBots } from './games.js?v=5';
+import { renderHome, renderRewards, renderPromos, renderLevels, renderChat, renderSupport, renderBroadcasts, renderMaintenance, renderAudit } from './settings.js?v=5';
 
 const SESSION_KEY = 'pm_admin_session';
 const root = qs('#adminRoot');
@@ -55,7 +55,7 @@ function gateFrame(...children) {
     h('div', { class: 'ad-gate-card' },
       h('div', { class: 'ad-gate-brand' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' }), h('div', {}, h('b', {}, 'PlayMatrix'), h('span', {}, 'Yönetim paneli'))),
       ...children,
-      h('p', { class: 'ad-gate-foot' }, 'Tüm girişler ve işlemler denetim kaydına yazılır.')));
+      h('p', { class: 'ad-gate-foot' }, icon('shield-check'), 'Tüm girişler ve işlemler denetim kaydına yazılır.')));
 }
 
 async function renderGate(message = '') {
@@ -151,6 +151,7 @@ async function enterShell() {
     h('span', { class: 'ad-nav-label' }, group),
     items.map(([id, ic, label]) => h('a', { class: 'ad-nav-link', href: `#/${id}`, data: { route: id } }, icon(ic), h('span', {}, label), h('i', { class: 'ad-badge', data: { badge: id }, hidden: true }))))));
   const a = auth.currentAuth();
+  const who = a.email || 'Yönetici';
   const timer = h('span', { class: 'ad-session num', title: 'Oturum süresi' });
   const side = h('aside', { class: 'ad-side' },
     h('a', { class: 'ad-brand', href: '#/dashboard' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' }), h('div', {}, h('b', {}, 'PlayMatrix'), h('span', {}, 'Yönetim'))),
@@ -158,17 +159,23 @@ async function enterShell() {
       icon('search'), h('span', {}, 'Ara veya git'), h('span', { class: 'ad-pal-keys', 'aria-hidden': 'true' }, h('kbd', { class: 'ad-kbd' }, MOD), h('kbd', { class: 'ad-kbd' }, 'K'))),
     nav,
     h('div', { class: 'ad-side-foot' },
-      h('div', { class: 'ad-me' }, icon('shield-check'), h('div', {}, h('b', {}, a.email || 'Yönetici'), timer)),
+      h('div', { class: 'ad-me' }, h('span', { class: 'ad-me-ava', 'aria-hidden': 'true' }, who.charAt(0).toLocaleUpperCase('tr-TR')), h('div', {}, h('b', { title: who }, who), timer)),
       h('div', { class: 'ad-side-actions' },
-        h('a', { class: 'btn btn-ghost btn-sm', href: '/', target: '_blank', rel: 'noopener' }, icon('external-link'), 'Site'),
-        h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: logout } }, icon('log-out'), 'Çıkış'))));
+        h('a', { class: 'icon-btn', href: '/', target: '_blank', rel: 'noopener', title: 'Siteyi aç', 'aria-label': 'Siteyi yeni sekmede aç' }, icon('external-link')),
+        h('button', { class: 'icon-btn', type: 'button', title: 'Çıkış', 'aria-label': 'Panelden çık', on: { click: logout } }, icon('log-out')))));
   const menuBtn = h('button', { class: 'icon-btn ad-menu-btn', type: 'button', 'aria-label': 'Menüyü aç', on: { click: () => document.body.classList.toggle('nav-open') } }, icon('menu'));
   const main = h('main', { class: 'ad-main', id: 'adMain', tabindex: '-1' });
   const findBtn = h('button', { class: 'icon-btn ad-find-btn', type: 'button', 'aria-label': 'Ara veya git', on: { click: () => openPalette() } }, icon('search'));
   const tabbar = h('nav', { class: 'ad-tabbar', 'aria-label': 'Hızlı menü' },
     TABS.map(([id, ic, label]) => h('a', { class: 'ad-tab', href: `#/${id}`, data: { route: id } }, icon(ic), h('span', {}, label), h('i', { class: 'ad-badge', data: { badge: id }, hidden: true }))),
     h('button', { class: 'ad-tab', type: 'button', 'aria-label': 'Tüm menüyü aç', on: { click: (e) => { e.stopPropagation(); document.body.classList.toggle('nav-open'); } } }, icon('menu'), h('span', {}, 'Menü')));
-  replace(root, h('div', { class: 'ad-shell' }, side, h('div', { class: 'ad-content' }, h('div', { class: 'ad-topbar' }, menuBtn, h('span', { class: 'ad-topbar-title' }, 'Yönetim'), findBtn), main), tabbar));
+  const live = h('span', { class: 'ad-live', role: 'status' }, h('span', {}, 'Bağlanıyor'));
+  const refreshBtn = h('button', { class: 'icon-btn ad-refresh-btn', type: 'button', title: 'Yenile', 'aria-label': 'Bu bölümü yenile', on: { click: () => route() } }, icon('refresh-cw'));
+  const topbar = h('div', { class: 'ad-topbar' }, menuBtn,
+    h('div', { class: 'ad-crumbs' }, h('span', { class: 'ad-crumbs-root' }, 'Yönetim'), icon('chevron-right'), h('span', { class: 'ad-topbar-title' }, 'Genel bakış')),
+    live, refreshBtn, findBtn);
+  replace(root, h('div', { class: 'ad-shell' }, side, h('div', { class: 'ad-content' }, topbar, main), tabbar));
+  paintLive();
   initPalette({ nav: NAV, actions: [
     { icon: 'refresh-cw', label: 'Bu bölümü yenile', keywords: 'yenile güncelle', run: () => route() },
     { icon: 'external-link', label: 'Siteyi yeni sekmede aç', keywords: 'site ana sayfa', run: () => window.open('/', '_blank', 'noopener') },
@@ -199,7 +206,18 @@ async function joinAdminRoom() {
   const r = await request('admin:join', { session });
   if (!r.ok) return;
 }
-onStatus((s) => { if (s === 'online' && session) joinAdminRoom(); });
+/* Üst çubuktaki canlı bağlantı göstergesi */
+let socketStatus = 'idle';
+const LIVE_TEXT = { online: 'Canlı', connecting: 'Bağlanıyor', offline: 'Bağlantı yok', idle: 'Bağlanıyor' };
+function paintLive() {
+  const el = qs('.ad-live');
+  if (!el) return;
+  el.classList.toggle('is-on', socketStatus === 'online');
+  el.classList.toggle('is-off', socketStatus === 'offline');
+  el.firstChild.textContent = LIVE_TEXT[socketStatus] || LIVE_TEXT.idle;
+  el.title = socketStatus === 'online' ? 'Canlı veri bağlantısı açık' : 'Canlı veri bağlantısı kapalı; bölümler yenilenince güncellenir';
+}
+onStatus((s) => { socketStatus = s; paintLive(); if (s === 'online' && session) joinAdminRoom(); });
 onSocket('admin:event', (e) => {
   if (e.type === 'report') toast({ title: 'Yeni şikâyet', body: 'Sohbet ve şikâyetler bölümünde inceleyebilirsin.', tone: 'info' });
   if (e.type === 'ticket') toast({ title: 'Yeni destek talebi', body: e.subject || '', tone: 'info' });
@@ -323,7 +341,7 @@ function feedList(items) {
 }
 
 function windowSwitch(onChange) {
-  return h('div', { class: 'ad-seg', role: 'radiogroup', 'aria-label': 'Zaman aralığı' }, WINDOWS.map((w) => h('button', {
+  return h('div', { class: 'ad-seg', role: 'radiogroup', 'aria-label': 'Zaman aralığı', title: 'Grafikler dakikada bir örneklenir ve sunucu yeniden başlayınca sıfırlanır.' }, WINDOWS.map((w) => h('button', {
     type: 'button', role: 'radio', 'aria-checked': String(w.id === dashWindow), class: w.id === dashWindow ? 'is-on' : '',
     on: { click: () => { if (w.id === dashWindow) return; dashWindow = w.id; try { localStorage.setItem('pm_admin_window', w.id); } catch (_) { /* yoksay */ } onChange(); } }
   }, w.label)));
@@ -338,15 +356,14 @@ async function renderDashboard(main, _arg, { setRefresh }) {
     const botRows = [];
     for (const g of ['chess', 'pisti']) for (const [tier, r] of Object.entries(x.bots.games[g] || {})) if (r.games || r.practice) botRows.push({ game: g === 'chess' ? 'Satranç' : 'Pişti', tier, ...r });
     const charts = metricCharts(x.metrics);
-    return page('Genel bakış', `Son güncelleme ${new Date(x.server.serverTime).toLocaleTimeString('tr-TR')}. Veriler 15 saniyede bir yenilenir.`,
+    return page('Genel bakış', { text: `Son güncelleme ${new Date(x.server.serverTime).toLocaleTimeString('tr-TR')} · 15 saniyede bir kendiliğinden yenilenir`, actions: windowSwitch(() => replace(main, build(data))) },
       x.maintenance?.site ? h('div', { class: 'ad-alert is-warn' }, icon('wrench'), 'Site bakım modunda. Oyuncular siteye erişemiyor.', h('a', { href: '#/maintenance' }, 'Bakım ayarları')) : null,
-      h('div', { class: 'ad-toolbar' }, windowSwitch(() => replace(main, build(data))), h('span', { class: 'ad-hint' }, 'Grafikler dakikada bir örneklenir ve sunucu yeniden başlayınca sıfırlanır.')),
       grid(5,
-        stat('Çevrimiçi', fmtNum(x.online), { sub: `${fmtNum(x.sockets)} bağlantı`, tone: 'live' }),
-        stat('Toplam kullanıcı', u.total == null ? '—' : fmtNum(u.total), { sub: u.newDay == null ? '' : `Son 24 saatte +${fmtNum(u.newDay)}` }),
-        stat('Bu hafta yeni', u.newWeek == null ? '—' : fmtNum(u.newWeek), { sub: u.banned ? `${fmtNum(u.banned)} yasaklı hesap` : 'Yasaklı hesap yok' }),
-        stat('Açık destek', fmtNum(x.pending.tickets), { sub: `${fmtNum(x.pending.ticketsActive)} aktif talep`, tone: x.pending.tickets ? 'warn' : '' }),
-        stat('Bekleyen şikâyet', fmtNum(x.pending.reports), { tone: x.pending.reports ? 'warn' : '' })),
+        stat('Çevrimiçi', fmtNum(x.online), { sub: `${fmtNum(x.sockets)} bağlantı`, tone: 'live', icon: 'activity' }),
+        stat('Toplam kullanıcı', u.total == null ? '—' : fmtNum(u.total), { sub: u.newDay == null ? '' : `Son 24 saatte +${fmtNum(u.newDay)}`, icon: 'users' }),
+        stat('Bu hafta yeni', u.newWeek == null ? '—' : fmtNum(u.newWeek), { sub: u.banned ? `${fmtNum(u.banned)} yasaklı hesap` : 'Yasaklı hesap yok', icon: 'user-plus' }),
+        stat('Açık destek', fmtNum(x.pending.tickets), { sub: `${fmtNum(x.pending.ticketsActive)} aktif talep`, tone: x.pending.tickets ? 'warn' : '', icon: 'life-buoy' }),
+        stat('Bekleyen şikâyet', fmtNum(x.pending.reports), { sub: x.pending.reports ? 'İnceleme bekliyor' : 'Bekleyen şikâyet yok', tone: x.pending.reports ? 'warn' : '', icon: 'flag' })),
       charts.trends,
       grid(2,
         card('Crash', h('div', { class: 'ad-stack' },

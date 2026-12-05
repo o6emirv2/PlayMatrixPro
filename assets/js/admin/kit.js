@@ -1,7 +1,7 @@
 /* Yönetim paneli araç takımı: yapılandırma taslağı, form alanları, tablolar, kartlar, kaydet çubuğu. */
-import { h, icon, fmtNum } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import { toast, toastError, confirmDialog } from '../core/ui.js?v=4';
+import { h, icon, fmtNum } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import { toast, toastError, confirmDialog } from '../core/ui.js?v=5';
 
 export const A = {
   config: null,      // sunucudaki son yapılandırma
@@ -132,9 +132,13 @@ export function saveBar(section, rerender, { resetSection: resetKey = section, n
 }
 
 /* ------------------------------ Düzen ------------------------------ */
+/** Sayfa iskeleti. `sub` metin ya da { text, actions } olabilir; actions başlığın sağında durur. */
 export function page(title, sub, ...children) {
+  const meta = sub && typeof sub === 'object' && !(sub instanceof Node) ? sub : { text: sub };
   return h('section', { class: 'ad-page' },
-    h('header', { class: 'ad-page-head' }, h('div', {}, h('h1', { class: 'ad-title' }, title), sub ? h('p', { class: 'ad-sub' }, sub) : null)),
+    h('header', { class: 'ad-page-head' },
+      h('div', {}, h('h1', { class: 'ad-title' }, title), meta.text ? h('p', { class: 'ad-sub' }, meta.text) : null),
+      meta.actions ? h('div', { class: 'ad-page-actions' }, meta.actions) : null),
     ...children);
 }
 
@@ -146,8 +150,10 @@ export function card(title, body, { actions = null, sub = '', cls = '' } = {}) {
 
 export function grid(cols, ...children) { return h('div', { class: `ad-grid ad-grid-${cols}` }, ...children); }
 
-export function stat(label, value, { sub = '', tone = '' } = {}) {
-  return h('div', { class: `ad-stat ${tone ? `is-${tone}` : ''}` }, h('span', { class: 'ad-stat-label' }, label), h('b', { class: 'ad-stat-value' }, value), sub ? h('span', { class: 'ad-stat-sub' }, sub) : null);
+export function stat(label, value, { sub = '', tone = '', icon: ic = '' } = {}) {
+  return h('div', { class: ['ad-stat', tone && `is-${tone}`, ic && 'has-ic'].filter(Boolean).join(' ') },
+    ic ? h('span', { class: 'ad-stat-ic', 'aria-hidden': 'true' }, icon(ic)) : null,
+    h('span', { class: 'ad-stat-label' }, label), h('b', { class: 'ad-stat-value' }, value), sub ? h('span', { class: 'ad-stat-sub' }, sub) : null);
 }
 
 /** Sunucunun veri deposu kutusu: Firestore, Realtime Database yedeği, bellek veya bağlı değil. */

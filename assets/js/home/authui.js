@@ -3,12 +3,12 @@
  * Giriş: "Mail / Kullanıcı Adı" sekmeleri, "Devam Et" ile şifre adımı. Kayıt: geri düğmeli "Hesap Oluştur".
  * Alanlar solda limon ikonlu, hatalar alanın altında kırmızı ("Boş bırakılamaz").
  */
-import { h, icon, debounce, withLoading, fmtNum } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import * as auth from '../core/auth.js?v=4';
-import { state, on, setBalance } from '../core/store.js?v=4';
-import { openDrawer, closeDrawer, toast } from '../core/ui.js?v=4';
-import { setPendingProfile, refreshProfile } from '../core/app.js?v=4';
+import { h, icon, debounce, withLoading, fmtNum } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import * as auth from '../core/auth.js?v=5';
+import { state, on, setBalance } from '../core/store.js?v=5';
+import { openDrawer, closeDrawer, toast } from '../core/ui.js?v=5';
+import { setPendingProfile, refreshProfile } from '../core/app.js?v=5';
 
 const USERNAME_RE = /^[a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]{3,16}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -163,7 +163,7 @@ function loginView(go) {
       try {
         await auth.login(id, password);
         closeDrawer();
-        toast({ title: 'Giriş yapıldı', body: 'Masalar seni bekliyor.', tone: 'ok' });
+        toast({ title: 'Giriş yapıldı', body: document.body.classList.contains('admin-page') ? 'Şimdi yönetici doğrulamasını tamamla.' : 'Masalar seni bekliyor.', tone: 'ok' });
       } catch (error) {
         const msg = auth.authMessage(error);
         if (CREDENTIAL_ERRORS.has(error.code)) { pwf.setError(msg); pwf.input.select(); }

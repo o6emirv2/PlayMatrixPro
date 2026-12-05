@@ -1,9 +1,9 @@
 /* Uygulama kabuğu: üst ilerleme çubuğu, bağlantı durumu, ana ekrana yükleme, tam ekran (PWA) ayarları ve sayı animasyonları. */
-import { h, icon, qs, fmtNum, prefersReducedMotion } from './dom.js?v=4';
-import { openModal, toast } from './ui.js?v=4';
-import { onStatus } from './socket.js?v=4';
-import { setActivityHook } from './api.js?v=4';
-import { emit } from './store.js?v=4';
+import { h, icon, qs, fmtNum, prefersReducedMotion } from './dom.js?v=5';
+import { openModal, toast } from './ui.js?v=5';
+import { onStatus } from './socket.js?v=5';
+import { setActivityHook } from './api.js?v=5';
+import { emit } from './store.js?v=5';
 
 /* ------------------------------ Kurulum (PWA) ------------------------------ */
 let deferredPrompt = null;

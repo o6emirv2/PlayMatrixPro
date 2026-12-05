@@ -1,8 +1,8 @@
 /* Yönetim: ana sayfa, ödüller ve çark, promosyon kodları, seviye, sohbet ve şikâyetler, destek, duyurular, bakım, denetim. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=4';
-import { api } from '../core/api.js?v=4';
-import { toast, confirmDialog, avatar } from '../core/ui.js?v=4';
-import { A, getPath, setPath, page, card, grid, stat, dbStat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration, downloadCsv, csvButton, stamp } from './kit.js?v=4';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=5';
+import { api } from '../core/api.js?v=5';
+import { toast, confirmDialog, avatar } from '../core/ui.js?v=5';
+import { A, getPath, setPath, page, card, grid, stat, dbStat, table, chip, mc, pct, when, ago, run, field, num, text, toggle, select, saveBar, duration, downloadCsv, csvButton, stamp } from './kit.js?v=5';
 
 const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 function markDirty(section) { A.dirty.add(section); document.querySelectorAll(`[data-savebar="${section}"]`).forEach((el) => el.classList.add('is-dirty')); }
@@ -42,8 +42,8 @@ export async function renderHome() {
         saveBar('theme', paint, { note: 'Tema ayarında kaydedilmemiş değişiklik var' }))));
   }
   paint();
-  return page('Ana sayfa', 'Duyuru, karşılama metni, oyun sırası, iletişim bilgileri ve renk teması. Değişiklikler kaydedince tüm oyunculara anında yansır.', wrap,
-    h('a', { class: 'btn btn-line', href: '/', target: '_blank', rel: 'noopener' }, icon('external-link'), 'Ana sayfayı yeni sekmede aç'));
+  return page('Ana sayfa', { text: 'Duyuru, karşılama metni, oyun sırası, iletişim bilgileri ve renk teması. Değişiklikler kaydedince tüm oyunculara anında yansır.',
+    actions: h('a', { class: 'btn btn-line btn-sm', href: '/', target: '_blank', rel: 'noopener' }, icon('external-link'), 'Ana sayfayı aç') }, wrap);
 }
 
 /* ============================== ÖDÜLLER VE ÇARK ============================== */

@@ -1,7 +1,7 @@
 /* Socket.io istemcisi: oturum değişince yeniden kimlik doğrular, sunucu saati farkını hesaplar. */
 import { io } from '../../vendor/socket.io.esm.min.js';
-import { resolveApiBase, setServerOffset } from './config.js?v=4';
-import { getToken } from './auth.js?v=4';
+import { resolveApiBase, setServerOffset } from './config.js?v=5';
+import { getToken } from './auth.js?v=5';
 
 let socket = null;
 let page = 'home';
