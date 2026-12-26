@@ -1,0 +1,39 @@
+/* Oyun kartları: ölçüler kart genişliğine (--card-w) bağlıdır; genişliği kartın durduğu kutu belirler. */
+:root { --card-w: 80px; }
+.pc {
+  --ink: #14161F;
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.42);
+  padding: 0;
+  border-radius: calc(var(--card-w) * .085);
+  color: var(--ink);
+  background: linear-gradient(160deg, #FFFFFF 0%, #FCFAF5 55%, #EEE9DC 100%);
+  box-shadow: inset 0 0 0 1px rgba(56, 44, 22, .2), 0 calc(var(--card-w) * .06) calc(var(--card-w) * .14) calc(var(--card-w) * -.04) rgba(0, 0, 0, .6);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pc.is-red { --ink: #D4142E; }
+.pc .i { display: block; stroke: none; }
+.pc-idx { position: absolute; left: 4%; top: 3.4%; display: grid; justify-items: center; width: 21%; line-height: 1; }
+.pc-idx b { font-size: calc(var(--card-w) * .26); font-weight: 800; letter-spacing: -.045em; line-height: .92; }
+.pc.is-ten .pc-idx b { font-size: calc(var(--card-w) * .235); letter-spacing: -.1em; margin-left: -.08em; }
+.pc-idx .i { width: calc(var(--card-w) * .165); height: calc(var(--card-w) * .165); margin-top: calc(var(--card-w) * .02); }
+.pc-idx-b { left: auto; top: auto; right: 4%; bottom: 3.4%; transform: rotate(180deg); }
+.pc-pips { position: absolute; inset: 15% 35.5% 15%; }
+.pc-pips .i { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); width: calc(var(--card-w) * .185); height: calc(var(--card-w) * .185); margin: calc(var(--card-w) * -.0925) 0 0 calc(var(--card-w) * -.0925); }
+.pc-pips .i.is-down { transform: rotate(180deg); }
+.pc-ace { position: absolute; inset: 0; display: grid; place-items: center; }
+.pc-ace .i { width: calc(var(--card-w) * .56); height: calc(var(--card-w) * .56); }
+.pc-court { position: absolute; left: 24%; right: 24%; top: 50%; aspect-ratio: 224 / 364; transform: translateY(-50%); border-radius: calc(var(--card-w) * .03); background: url('/assets/img/cards/courts.webp') calc(var(--c) * 100% / 11) 0 / 1200% 100% no-repeat; box-shadow: 0 0 0 max(1px, calc(var(--card-w) * .009)) rgba(20, 24, 44, .8); }
+.pc-pt { position: absolute; left: 10.5%; top: 36%; width: max(6px, calc(var(--card-w) * .085)); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #FFF3B8, #F5B01D 60%, #C67C00); box-shadow: 0 0 0 max(1px, calc(var(--card-w) * .02)) rgba(245, 176, 29, .3); }
+.pc-back { background: #F6F1E4 url('/assets/img/cards/back.webp') center / 100% 100% no-repeat; }
+
+/* Küçük kart: hamle listesi ve açılan kapalı kartlar */
+.pc.is-mini { --card-w: 30px; border-radius: 5px; }
+.pc.is-mini .pc-idx-b, .pc.is-mini .pc-pt, .pc.is-mini .pc-pips, .pc.is-mini .pc-ace, .pc.is-mini .pc-court { display: none; }
+.pc.is-mini .pc-idx { inset: 0; width: auto; align-content: center; gap: 1px; }
+.pc.is-mini .pc-idx b { font-size: 17px; margin: 0; }
+.pc.is-mini .pc-idx .i { width: 13px; height: 13px; }

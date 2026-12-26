@@ -1,9 +1,9 @@
 /* Yönetim: oyuncu listesi ve oyuncu ayrıntısı (bakiye, seviye, yaptırımlar, profil, oyunlar, hareketler). */
-import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { toast, avatar, openModal } from '../core/ui.js?v=6';
-import { page, card, grid, stat, table, chip, empty, playerCell, mc, mult, when, ago, run, action, field, switchRow, csvButton, stamp } from './kit.js?v=6';
-import { signed, ledgerNote } from './economy.js?v=6';
+import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { toast, avatar, openModal } from '../core/ui.js?v=7';
+import { page, card, grid, stat, table, chip, empty, playerCell, mc, mult, when, ago, run, action, field, switchRow, csvButton, stamp } from './kit.js?v=7';
+import { signed, ledgerNote } from './economy.js?v=7';
 
 const SORTS = [['recent', 'Yeni kayıt'], ['active', 'Son görülen'], ['balance', 'Bakiye'], ['level', 'Seviye']];
 const FILTERS = [['', 'Tümü'], ['online', 'Çevrimiçi'], ['banned', 'Yasaklı'], ['muted', 'Susturulmuş'], ['unverified', 'Doğrulanmamış']];

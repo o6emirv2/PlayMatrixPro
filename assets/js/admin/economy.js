@@ -1,10 +1,10 @@
 /* Yönetim: ödüller ve çark, promosyon kodları, seviye sistemi, hesap hareketleri. */
-import { h, icon, fmtNum, replace, prefersReducedMotion } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { toast, openModal } from '../core/ui.js?v=6';
-import { drawWheel } from '../home/wheel.js?v=6';
-import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, when, run, action, field, num, toggle, switchRow, rowsEditor, live, saveBar, csvButton, stamp } from './kit.js?v=6';
-import { trendChart } from './charts.js?v=6';
+import { h, icon, fmtNum, replace, prefersReducedMotion } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { toast, openModal } from '../core/ui.js?v=7';
+import { drawWheel } from '../home/wheel.js?v=7';
+import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, when, run, action, field, num, toggle, switchRow, rowsEditor, live, saveBar, csvButton, stamp } from './kit.js?v=7';
+import { trendChart } from './charts.js?v=7';
 
 const TAU = Math.PI * 2;
 

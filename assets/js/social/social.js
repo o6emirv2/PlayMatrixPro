@@ -1,13 +1,13 @@
 /* Sosyal Merkez: genel sohbet, özel mesajlar, arkadaşlar, istekler ve davetler, oyuncu arama, engellenenler. */
-import { h, icon, fmtNum, timeAgo, clock, debounce, withLoading, replace, append, countdown, prefersReducedMotion } from '../core/dom.js?v=6';
-import { serverNow } from '../core/config.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { state, on, setUnread } from '../core/store.js?v=6';
-import { onSocket, onStatus, request, send } from '../core/socket.js?v=6';
-import { toast, toastError, avatar, pushLayer, lockScroll, errorState } from '../core/ui.js?v=6';
-import { sound } from '../core/sound.js?v=6';
-import { openPlayerCard } from '../home/panels.js?v=6';
-import { isBlocked, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from './actions.js?v=6';
+import { h, icon, fmtNum, timeAgo, clock, debounce, withLoading, replace, append, countdown, prefersReducedMotion } from '../core/dom.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { state, on, setUnread } from '../core/store.js?v=7';
+import { onSocket, onStatus, request, send } from '../core/socket.js?v=7';
+import { toast, toastError, avatar, pushLayer, lockScroll, errorState } from '../core/ui.js?v=7';
+import { sound } from '../core/sound.js?v=7';
+import { openPlayerCard } from '../home/panels.js?v=7';
+import { isBlocked, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from './actions.js?v=7';
 
 const TABS = [
   ['global', 'messages-square', 'Genel sohbet'],
@@ -26,7 +26,7 @@ let root = null;
  * seq: her gezinmede artar; geç gelen yanıt eski görünümün üzerine yazmasın.
  * dm: açık sohbet { uid, items, hasMore, peerUnread, note, loading, error }
  */
-const S = { tab: 'global', seq: 0, peer: null, dm: null, global: null, friends: null, friendsError: null, threads: null, threadsError: null, invites: [], cleanup: [], coolUntil: 0 };
+const S = { tab: 'global', seq: 0, peer: null, dm: null, global: null, late: null, friends: null, friendsError: null, threads: null, threadsError: null, invites: [], cleanup: [], coolUntil: 0 };
 
 const me = () => state.profile?.uid || '';
 const touchOnly = () => matchMedia('(hover: none)').matches;
@@ -36,7 +36,7 @@ function ensureStyles() {
   const found = document.querySelector('link[data-social-css]');
   if (found) return Promise.resolve();
   return new Promise((resolve) => {
-    const link = h('link', { rel: 'stylesheet', href: `${new URL('../../css/social.css', import.meta.url).pathname}?v=6`, 'data-social-css': '' });
+    const link = h('link', { rel: 'stylesheet', href: `${new URL('../../css/social.css', import.meta.url).pathname}?v=7`, 'data-social-css': '' });
     link.addEventListener('load', resolve, { once: true });
     link.addEventListener('error', resolve, { once: true });
     setTimeout(resolve, 2500);
@@ -141,8 +141,8 @@ const toList = () => { S.seq += 1; S.peer = null; S.dm = null; showMain(false); 
 const WELCOME = {
   dm: ['Mesajlar', 'message-circle', 'Bir sohbet seç', 'Soldaki listeden bir arkadaşını seç ya da yeni sohbet başlat.'],
   friends: ['Arkadaşlar', 'users', 'Arkadaş seç', 'Mesaj gönder, oyuna davet et ya da profiline bak.'],
-  requests: ['İstekler', 'user-plus', 'Masayı büyüt', 'Arkadaşlarınla özel mesajlaşabilir ve onları özel masalara davet edebilirsin.'],
-  search: ['Oyuncu bul', 'search', 'Rakibini bul', 'Kullanıcı adıyla ara, arkadaş olarak ekle, özel masaya çağır.'],
+  requests: ['İstekler', 'user-plus', 'Masayı büyüt', 'Arkadaşlarınla özel mesajlaşabilir ve onları özel odalara davet edebilirsin.'],
+  search: ['Oyuncu bul', 'search', 'Rakibini bul', 'Kullanıcı adıyla ara, arkadaş olarak ekle, özel odaya çağır.'],
   blocked: ['Engellenenler', 'ban', 'Rahatsız edilme', 'Engellediğin oyuncular sana mesaj ya da istek gönderemez.']
 };
 function welcome(tab) {
@@ -300,6 +300,7 @@ function paintGlobal() {
 }
 
 function addGlobal(m) {
+  S.late?.items.push(m);
   if (!S.global || S.global.some((x) => x.id === m.id)) return;
   S.global.push(m);
   if (S.global.length > 160) S.global = S.global.slice(-150);
@@ -318,6 +319,7 @@ function addGlobal(m) {
 }
 
 function dropGlobal(id) {
+  S.late?.gone.add(id);
   if (S.global) S.global = S.global.filter((m) => m.id !== id);
   const el = root?.main.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
   if (!el) return;
@@ -363,15 +365,16 @@ async function viewGlobal(seq) {
   await loadGlobal(seq);
 }
 async function loadGlobal(seq) {
+  const late = S.late = { items: [], gone: new Set() }; // istek sürerken canlı gelen ve silinen mesajlar geç dönen yanıtla kaybolmaz
   try {
     const { items } = await api.get('/api/social/global');
     if (!root || seq !== S.seq) return;
-    S.global = items;
+    S.global = [...items, ...late.items.filter((m) => !items.some((x) => x.id === m.id))].filter((m) => !late.gone.has(m.id));
     paintGlobal();
   } catch (error) {
     if (!root || seq !== S.seq) return;
     if (!S.global) replace(root.stream.el, errorState(error, () => { replace(root.stream.el, h('div', { class: 'soc-loading' }, h('span', { class: 'spinner' }))); loadGlobal(S.seq); }));
-  }
+  } finally { if (S.late === late) S.late = null; }
 }
 
 /* ------------------------------ Özel mesajlar ------------------------------ */
@@ -432,17 +435,19 @@ async function openDM(uid) {
 
 async function loadDM(seq) {
   const dm = S.dm; if (!dm) return;
+  const before = new Set(dm.items.map((m) => m.id));
   try {
     const r = await api.get(`/api/social/dm/${encodeURIComponent(dm.uid)}`);
     if (!root || seq !== S.seq || S.dm !== dm) return;
     const open = dm.items.filter((m) => m.state); // gönderilemeyen ya da yoldaki mesajlar korunur
-    dm.items = [...r.items, ...open];
+    const late = dm.items.filter((m) => !m.state && !before.has(m.id) && !r.items.some((x) => x.id === m.id)); // istek sürerken canlı gelenler de
+    dm.items = [...r.items, ...late, ...open];
     dm.hasMore = !!r.hasMore;
-    dm.peerUnread = Number(r.peerUnread) || 0;
+    dm.peerUnread = (Number(r.peerUnread) || 0) + late.filter((m) => m.from === me()).length;
     dm.loading = false;
-    paintDM();
     const foot = root.main.querySelector('.soc-foot');
     if (r.note !== dm.note || !foot.firstElementChild) { dm.note = r.note || ''; replace(foot, dmFoot(dm)); }
+    paintDM(); // yazma alanı yerleştikten sonra: liste son yüksekliğine göre en alta iner
     const t = S.threads?.find((x) => x.peer.uid === dm.uid);
     if (t?.unread) { t.unread = 0; paintRail(); paintThreads(); }
   } catch (error) {
@@ -794,7 +799,7 @@ function wire() {
   }));
   own(onSocket('chat:global:new', addGlobal));
   own(onSocket('chat:global:deleted', ({ id }) => dropGlobal(id)));
-  own(onSocket('chat:global:cleared', () => { S.global = []; paintGlobal(); }));
+  own(onSocket('chat:global:cleared', () => { S.global = []; paintGlobal(); if (S.late) loadGlobal(S.seq); }));
   own(on('dm:new', onDM));
   own(onSocket('dm:typing', onTyping));
   own(onSocket('dm:read', ({ uid }) => { if (S.dm?.uid === uid) { S.dm.peerUnread = 0; paintSeen(); if (root && nearBottom(root.stream.el)) toBottom(root.stream.el, true); } }));

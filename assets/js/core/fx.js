@@ -1,6 +1,6 @@
 /* Kutlama efektleri: konfeti ve ışık patlaması. Tek tuvalde çizilir, bitince kaldırılır.
    Azaltılmış hareket ayarında hiç çalışmaz; cihazı yormaması için parça sayısı sınırlıdır. */
-import { h, prefersReducedMotion } from './dom.js?v=6';
+import { h, prefersReducedMotion } from './dom.js?v=7';
 
 const COLORS = ['#D6FF4D', '#BCED05', '#9D7BFF', '#3BE3FF', '#FF6FA8', '#FFC94D', '#57F0B0', '#FFFFFF'];
 const MAX_PARTS = 260;

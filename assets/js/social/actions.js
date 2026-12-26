@@ -1,8 +1,8 @@
 /* Oyuncular arası ortak akışlar: arkadaşlık, engelleme, bildirme ve oyun daveti. Oyuncu kartı ile Sosyal Merkez birlikte kullanır. */
-import { h, icon, fmtNum } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { state, emit } from '../core/store.js?v=6';
-import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=6';
+import { h, icon, fmtNum } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { state, emit } from '../core/store.js?v=7';
+import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=7';
 
 export const isBlocked = (uid) => (state.profile?.blocked || []).includes(uid);
 function setBlocked(uid, on) {
@@ -71,11 +71,11 @@ export function reportFlow({ targetUid, username, scope = 'profile', messageId =
 }
 
 const GAMES = [['chess', 'chess-knight', 'Satranç'], ['pisti', 'suit-spade', 'Pişti']];
-/** Özel masa açıp arkadaşı davet eder. Bakımdaki oyunlar seçilemez. */
+/** Özel oda açıp arkadaşı davet eder. Bakımdaki oyunlar seçilemez. */
 export function inviteFlow(peer) {
   const cfg = state.config?.games || {};
   const open = GAMES.filter(([id]) => cfg[id]?.enabled !== false && !state.config?.maintenance?.games?.[id]);
-  if (!open.length) { toast({ title: 'Masalar şu an bakımda', body: 'Satranç ve Pişti yeniden açılınca davet gönderebilirsin.', tone: 'info' }); return; }
+  if (!open.length) { toast({ title: 'Oyunlar şu an bakımda', body: 'Satranç ve Pişti yeniden açılınca davet gönderebilirsin.', tone: 'info' }); return; }
   if (state.inGame) { toast({ title: 'Önce oyununu bitir', body: 'Süren oyunun bitince arkadaşını davet edebilirsin.', tone: 'info' }); return; }
   let game = open[0][0];
   const limits = () => cfg[game] || { minBet: 500, maxBet: 5000 };
@@ -105,8 +105,8 @@ export function inviteFlow(peer) {
   };
   const modal = openModal({
     title: `${peer.username} kullanıcısını davet et`,
-    content: h('div', { class: 'form' }, list, h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'invBet' }, 'Bahis (MC)'), bet, hint), h('p', { class: 'faint small' }, 'Özel masa açılır ve arkadaşına davet gider. Katılınca oyun başlar; katılmazsa bahsin iade edilir.')),
-    actions: [{ label: 'Vazgeç', variant: 'btn-ghost' }, { label: 'Masayı aç ve davet et', variant: 'btn-gold', onClick: submit }]
+    content: h('div', { class: 'form' }, list, h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'invBet' }, 'Bahis (MC)'), bet, hint), h('p', { class: 'faint small' }, 'Özel oda açılır ve arkadaşına davet gider. Katılınca oyun başlar; katılmazsa bahsin iade edilir.')),
+    actions: [{ label: 'Vazgeç', variant: 'btn-ghost' }, { label: 'Odayı aç ve davet et', variant: 'btn-gold', onClick: submit }]
   });
   bet.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(modal.close); } });
 }

@@ -141,12 +141,12 @@ class TableManager {
     const t = this.activeTableOf(uid);
     if (!t) return;
     if (t.status === 'finished' || t.status === 'cancelled') { this.detach(t, uid); return; }
-    throw fail(409, 'CONFLICT', t.status === 'waiting' ? 'Zaten açık bir masan var.' : 'Devam eden bir oyunun var.');
+    throw fail(409, 'CONFLICT', t.status === 'waiting' ? 'Zaten açık bir odan var.' : 'Devam eden bir oyunun var.');
   }
 
   async withUserLock(uid, fn) {
     if (this.busy.has(uid)) throw fail(409, 'CONFLICT', 'Önceki işlemin sürüyor, birazdan tekrar dene.');
-    if (!this.opLimiter(uid)) throw fail(429, 'RATE_LIMITED', 'Çok sık masa açıp kapatıyorsun. Bir dakika sonra tekrar dene.');
+    if (!this.opLimiter(uid)) throw fail(429, 'RATE_LIMITED', 'Çok sık oda açıp kapatıyorsun. Bir dakika sonra tekrar dene.');
     this.busy.add(uid);
     try { return await fn(); } finally { this.busy.delete(uid); }
   }
@@ -325,8 +325,8 @@ class TableManager {
       table = this.tables.get(String(id)) || null;
       if (table && table.visibility !== 'public') table = null;
     }
-    if (!table || table.visibility === 'bot') throw tableError(404, 'NOT_FOUND', 'Masa bulunamadı.');
-    if (table.status !== 'waiting') throw tableError(409, 'CONFLICT', 'Bu masa doldu ya da kapandı.');
+    if (!table || table.visibility === 'bot') throw tableError(404, 'NOT_FOUND', 'Oda bulunamadı.');
+    if (table.status !== 'waiting') throw tableError(409, 'CONFLICT', 'Bu oda doldu ya da kapandı.');
     return table;
   }
 
@@ -336,17 +336,17 @@ class TableManager {
       this.assertFree(uid);
       const table = this.findJoinable(input);
       const host = table.players[0];
-      if (host.uid === uid) throw fail(409, 'CONFLICT', 'Kendi masana katılamazsın.');
-      if (table.joining) throw tableError(409, 'CONFLICT', 'Bu masaya şu an başka bir oyuncu oturuyor.');
+      if (host.uid === uid) throw fail(409, 'CONFLICT', 'Kendi odana katılamazsın.');
+      if (table.joining) throw tableError(409, 'CONFLICT', 'Bu odaya şu an başka bir oyuncu giriyor.');
       const user = await this.profileFor(uid);
       const hostUser = await users.getUser(host.uid);
-      if (social.isBlockedBetween(user, hostUser)) throw tableError(403, 'FORBIDDEN', 'Bu masaya katılamazsın.');
+      if (social.isBlockedBetween(user, hostUser)) throw tableError(403, 'FORBIDDEN', 'Bu odaya katılamazsın.');
       table.joining = uid;
       const guest = this.seatFrom(user);
       try { await this.stake(table, guest); } finally { table.joining = null; }
       if (table.status !== 'waiting') {
         await this.settle(table, guest, table.bet, 'refund');
-        throw tableError(409, 'CONFLICT', 'Masa sen otururken kapandı. Bahsin iade edildi.');
+        throw tableError(409, 'CONFLICT', 'Oda sen girerken kapandı. Bahsin iade edildi.');
       }
       table.players.push(guest);
       this.byUser.set(uid, table.id);
@@ -455,7 +455,7 @@ class TableManager {
 
   async invite(uid, input = {}) {
     const t = this.activeTableOf(uid);
-    if (!t || t.status !== 'waiting' || t.players[0].uid !== uid) throw fail(409, 'CONFLICT', 'Davet göndermek için açık bir masan olmalı.');
+    if (!t || t.status !== 'waiting' || t.players[0].uid !== uid) throw fail(409, 'CONFLICT', 'Davet göndermek için açık bir odan olmalı.');
     await social.sendInvite(uid, { targetUid: V.uid(input.targetUid), game: this.game, roomCode: t.code, bet: t.bet });
     return { sent: true };
   }
@@ -463,7 +463,7 @@ class TableManager {
   peek(input = {}) {
     const c = String(input.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
     const t = this.tables.get(this.byCode.get(c));
-    if (!t || t.visibility === 'bot') throw fail(404, 'NOT_FOUND', 'Bu kodla bir masa bulunamadı.');
+    if (!t || t.visibility === 'bot') throw fail(404, 'NOT_FOUND', 'Bu kodla bir oda bulunamadı.');
     return { id: t.id, code: t.code, bet: t.bet, prize: this.prizeFor(t), status: t.status, visibility: t.visibility, host: lite(t.players[0]) };
   }
 
@@ -494,7 +494,7 @@ class TableManager {
       next.swapFrom = t.state ? this.swapInfo(t) : null;
       const order = [opp.uid, uid];
       for (const id of order) {
-        if (this.activeTableOf(id) && this.activeTableOf(id) !== t) throw fail(409, 'CONFLICT', 'Oyunculardan biri başka bir masada.');
+        if (this.activeTableOf(id) && this.activeTableOf(id) !== t) throw fail(409, 'CONFLICT', 'Oyunculardan biri başka bir oyunda.');
         next.players.push(this.seatFrom(await this.profileFor(id)));
       }
       const staked = [];
@@ -658,11 +658,11 @@ class TableManager {
 
   async adminClose(id, reason = 'admin') {
     const t = this.tables.get(String(id));
-    if (!t) throw fail(404, 'NOT_FOUND', 'Masa bulunamadı.');
+    if (!t) throw fail(404, 'NOT_FOUND', 'Oda bulunamadı.');
     if (t.status === 'waiting') await this.cancel(t, reason);
     else if (t.status === 'playing') await this.finish(t, { reason });
     else this.purge(t);
-    for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: 'Masa yönetici tarafından kapatıldı. Bahsin iade edildi.' });
+    for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: 'Oda yönetici tarafından kapatıldı. Bahsin iade edildi.' });
     return { closed: true };
   }
 

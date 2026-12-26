@@ -3,12 +3,13 @@
  * Giriş: "Mail / Kullanıcı Adı" sekmeleri, "Devam Et" ile şifre adımı. Kayıt: geri düğmeli "Hesap Oluştur".
  * Alanlar solda limon ikonlu, hatalar alanın altında kırmızı ("Boş bırakılamaz").
  */
-import { h, icon, debounce, withLoading, fmtNum } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import * as auth from '../core/auth.js?v=6';
-import { state, on, setBalance } from '../core/store.js?v=6';
-import { openDrawer, openModal, toast } from '../core/ui.js?v=6';
-import { setPendingProfile, createProfile } from '../core/app.js?v=6';
+import { h, icon, debounce, withLoading, fmtNum } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import * as auth from '../core/auth.js?v=7';
+import { state, on, setBalance } from '../core/store.js?v=7';
+import { openDrawer, openModal, toast } from '../core/ui.js?v=7';
+import { setPendingProfile, createProfile } from '../core/app.js?v=7';
+import { GAMES } from '../core/gate.js?v=7';
 
 const USERNAME_RE = /^[a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]{3,16}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -163,7 +164,7 @@ function loginView(go) {
       try {
         await auth.login(id, password);
         go.close(); // yalnızca bu sayfayı kapatır: profili eksik hesapta açılan "Kullanıcı Adını Seç" sayfası kalır
-        toast({ title: 'Giriş yapıldı', body: document.body.classList.contains('admin-page') ? 'Şimdi yönetici doğrulamasını tamamla.' : 'Masalar seni bekliyor.', tone: 'ok' });
+        toast({ title: 'Giriş yapıldı', body: document.body.classList.contains('admin-page') ? 'Şimdi yönetici doğrulamasını tamamla.' : go.target ? `${go.target.name} açılıyor…` : 'Masalar seni bekliyor.', tone: 'ok' });
       } catch (error) {
         const msg = auth.authMessage(error);
         if (CREDENTIAL_ERRORS.has(error.code)) { pwf.setError(msg); pwf.input.select(); }
@@ -412,10 +413,17 @@ export function openBanned() {
 const VIEWS = { login: loginView, register: registerView, forgot: forgotView, forgotName: forgotNameView };
 const TITLES = { login: 'Giriş Yap', register: 'Hesap Oluştur', forgot: 'Şifremi Unuttum', forgotName: 'Kullanıcı Adımı Unuttum' };
 
-/** onClose(signedIn): sayfa kapandığında oturumun açılıp açılmadığı bilgisiyle çağrılır. */
-export function openAuth(mode = 'login', { onClose = null } = {}) {
+/**
+ * onClose(signedIn): sayfa kapandığında oturumun açılıp açılmadığı bilgisiyle çağrılır.
+ * target: girişten sonra açılacak oyun; sayfanın üstünde görseliyle gösterilir ve görünümler arasında kalır.
+ */
+export function openAuth(mode = 'login', { onClose = null, target = null } = {}) {
   const holder = h('div', { class: 'auth' });
-  const drawer = openDrawer({ title: TITLES[mode] || TITLES.login, content: holder, className: 'auth-sheet', onClose: () => onClose?.(!!auth.currentAuth().signedIn) });
+  const banner = target ? h('div', { class: 'auth-game', data: { tone: target.game } },
+    h('img', { src: GAMES[target.game].art, alt: '', width: '64', height: '64', decoding: 'async' }),
+    h('span', {}, h('small', {}, 'Girişten sonra açılacak'), h('strong', {}, target.name)),
+    icon('play-f')) : null;
+  const drawer = openDrawer({ title: TITLES[mode] || TITLES.login, content: h('div', { class: 'auth-wrap' }, banner, holder), className: 'auth-sheet', onClose: () => onClose?.(!!auth.currentAuth().signedIn) });
   const trail = [];
   let current = null;
   const go = (m, { back = false } = {}) => {
@@ -429,5 +437,6 @@ export function openAuth(mode = 'login', { onClose = null } = {}) {
     drawer.body.scrollTop = 0;
   };
   go.close = () => drawer.close();
+  go.target = target;
   go(mode);
 }

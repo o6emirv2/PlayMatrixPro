@@ -12,6 +12,7 @@
 
 /* ---------- Üst uygulama çubuğu ---------- */
 .gbar {
+  overflow-x: clip; /* düğmelerin genişletilmiş dokunma alanı yatay kaydırma açmasın */
   position: sticky;
   top: 0;
   z-index: 100;
@@ -68,6 +69,17 @@
 .quick button:active { transform: scale(.94); }
 .mini-label { font-size: 12px; font-weight: 700; letter-spacing: .03em; color: var(--text-3); }
 
+/* ---------- Casino pulu ---------- */
+.cchip { --cc: #7C4DFF; position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; background: repeating-conic-gradient(from -11deg, #fff 0 22deg, var(--cc) 22deg 60deg); box-shadow: 0 5px 9px -3px rgba(0, 0, 0, .75), inset 0 0 0 1px rgba(0, 0, 0, .22); transition: transform .16s var(--spring), filter .16s; }
+.cchip::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--cc) 70%, #fff), var(--cc) 62%); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .5), 0 0 0 1px rgba(0, 0, 0, .16); }
+.cchip span { position: relative; font-size: 11.5px; font-weight: 900; letter-spacing: -.04em; line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.cchip.is-c1 { --cc: #7C4DFF; } .cchip.is-c2 { --cc: #0E9BE0; } .cchip.is-c3 { --cc: #E92C64; } .cchip.is-c4 { --cc: #12A56F; } .cchip.is-c5 { --cc: #E39A12; }
+.cchip.is-max { --cc: #E39A12; }
+.cchip.is-max span { font-size: 10px; }
+@media (hover: hover) { .cchip:hover:not(:disabled) { transform: translateY(-3px) rotate(14deg); } }
+.cchip:active:not(:disabled) { transform: scale(.88) rotate(24deg); }
+.cchip[aria-pressed='true'] { transform: translateY(-3px); box-shadow: 0 0 0 3px var(--bg-2), 0 0 0 5px var(--lime), 0 10px 18px -6px rgba(188, 237, 5, .7); }
+
 /* ---------- Kurallar ---------- */
 .rules { display: grid; gap: 10px; }
 .rules li { position: relative; padding: 12px 14px 12px 42px; border-radius: 16px; color: var(--text-2); line-height: 1.5; font-size: 14px; background: var(--glass); border: 1px solid var(--line); }
@@ -84,11 +96,6 @@
 .mode .i { width: 26px; height: 26px; padding: 5px; box-sizing: content-box; border-radius: 12px; color: var(--gold); background: rgba(188, 237, 5, .1); }
 .mode strong { font-weight: 750; font-size: 14.5px; }
 .mode span { font-size: 12.5px; color: var(--text-3); line-height: 1.35; }
-.level-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.level-opt { height: 42px; border-radius: 13px; border: 1px solid var(--line); background: var(--glass); font-weight: 700; font-size: 13.5px; color: var(--text-2); transition: border-color .18s, color .18s, background-color .18s; }
-.level-opt:hover:not(:disabled) { color: var(--text); border-color: var(--line-3); }
-.level-opt[aria-pressed='true'] { border-color: rgba(188, 237, 5, .7); color: var(--text); background: rgba(188, 237, 5, .13); }
-.level-opt:disabled { opacity: .4; cursor: not-allowed; }
 .room-list { display: grid; gap: 8px; }
 .room { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--glass); transition: border-color .18s, background-color .18s; }
 .room:hover { border-color: var(--line-2); background: var(--glass-2); }
@@ -118,7 +125,6 @@
   .gbar-wide { display: none; }
   .gbar-more { display: inline-grid; }
   .mode .i { grid-row: span 2; }
-  .level-grid { grid-template-columns: repeat(2, 1fr); }
   .room { grid-template-columns: auto minmax(0, 1fr) auto; }
   .room .room-bet { grid-column: 2; grid-row: 2; font-size: 14px; }
 }

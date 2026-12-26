@@ -453,7 +453,7 @@ async function sendInvite(uid, input) {
   const invite = { id, from: profileLite(me), to: targetUid, game, roomCode, bet: Math.max(0, Math.trunc(Number(input.bet) || 0)), at: Date.now(), expiresAt: Date.now() + 120000 };
   invites.set(id, invite);
   const gameName = game === 'chess' ? 'Satranç' : 'Pişti';
-  notifications.ephemeral(targetUid, { type: 'invite', title: `${gameName} daveti`, body: `${me.username} seni ${invite.bet ? `${invite.bet.toLocaleString('tr-TR')} MC bahisli ` : ''}bir ${gameName} masasına çağırıyor.`, link: `/games/${game}/?join=${roomCode}`, data: { inviteId: id, game, roomCode, bet: invite.bet, from: invite.from, expiresAt: invite.expiresAt } });
+  notifications.ephemeral(targetUid, { type: 'invite', title: `${gameName} daveti`, body: `${me.username} seni ${invite.bet ? `${invite.bet.toLocaleString('tr-TR')} MC bahisli ` : ''}bir ${gameName} odasına çağırıyor.`, link: `/games/${game}/?join=${roomCode}`, data: { inviteId: id, game, roomCode, bet: invite.bet, from: invite.from, expiresAt: invite.expiresAt } });
   return invite;
 }
 

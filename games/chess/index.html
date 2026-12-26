@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="tr" data-theme="cuha">
+<html lang="tr" data-theme="cuha" data-app>
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Satranç — PlayMatrix</title>
-  <meta name="description" content="PlayMatrix Satranç: bota karşı, açık masada ya da arkadaşınla sanal MC bahisli veya bahissiz satranç oyna. Saatli, tam kurallı, sunucu denetimli.">
+  <meta name="description" content="PlayMatrix Satranç: bota karşı, açık odada ya da arkadaşınla sanal MC bahisli veya bahissiz satranç oyna. Saatli, tam kurallı, sunucu denetimli.">
   <meta name="theme-color" content="#1D2024">
   <link rel="canonical" href="https://playmatrix.com.tr/games/chess/">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -14,14 +14,35 @@
   <meta property="og:description" content="Bota karşı ya da arkadaşınla saatli satranç.">
   <meta property="og:image" content="https://playmatrix.com.tr/assets/img/og.png">
   <link rel="preload" href="/assets/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/css/core.css?v=6">
-  <link rel="stylesheet" href="/assets/css/panels.css?v=6">
-  <link rel="stylesheet" href="/assets/css/game.css?v=6">
-  <link rel="stylesheet" href="/assets/css/tables.css?v=6">
-  <link rel="stylesheet" href="/assets/css/chess.css?v=6">
-  <script type="module" src="/assets/js/games/chess.js?v=6"></script>
+  <link rel="preload" href="/assets/img/games/pieces.webp" as="image" type="image/webp">
+  <link rel="stylesheet" href="/assets/css/core.css?v=7">
+  <link rel="stylesheet" href="/assets/css/panels.css?v=7">
+  <link rel="stylesheet" href="/assets/css/game.css?v=7">
+  <link rel="stylesheet" href="/assets/css/tables.css?v=7">
+  <link rel="stylesheet" href="/assets/css/chess.css?v=7">
+  <link rel="stylesheet" href="/assets/css/intro.css?v=7">
+  <script type="module" src="/assets/js/games/chess.js?v=7"></script>
 </head>
-<body class="game-page page-chess">
+<body class="game-page page-chess has-intro">
+  <div class="intro intro-chess" id="intro" role="progressbar" aria-label="Satranç yükleniyor" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <span class="intro-brand" aria-hidden="true"><img src="/assets/img/crest-96.webp" alt="" width="34" height="34">PlayMatrix</span>
+    <div class="intro-scene" aria-hidden="true">
+      <span class="ih-rays"></span>
+      <span class="ih-world">
+        <span class="ih-board"></span>
+        <i class="ih-pc is-br"></i><i class="ih-pc is-wq"></i><i class="ih-pc is-bn"></i><i class="ih-pc is-wb"></i><i class="ih-pc is-bk"></i><i class="ih-pc is-wn"></i><i class="ih-pc is-wk"></i>
+      </span>
+    </div>
+    <div class="intro-panel">
+      <strong class="intro-title">Satranç</strong>
+      <span class="intro-tag">Taşlar yerini alıyor</span>
+      <span class="intro-bar" aria-hidden="true"><i></i></span>
+      <span class="intro-row"><span id="introStep" role="status">Oyun dosyaları yükleniyor</span><b id="introPct" aria-hidden="true">%0</b></span>
+      <span class="intro-note" id="introNote" role="alert" hidden></span>
+      <span class="intro-actions" id="introActions" hidden></span>
+      <a class="intro-fallback" href="">Açılmadıysa sayfayı yenile</a>
+    </div>
+  </div>
   <div id="announce" class="announce" hidden></div>
   <header class="gbar" id="gbar"></header>
   <main class="tb-main" id="tbMain" aria-live="off"></main>

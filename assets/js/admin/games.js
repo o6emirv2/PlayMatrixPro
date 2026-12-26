@@ -1,12 +1,12 @@
 /* Yönetim: Crash kontrol merkezi, Satranç / Pişti ayarları ve masaları, bot zorlukları. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { serverNow } from '../core/config.js?v=6';
-import { onSocket } from '../core/socket.js?v=6';
-import { toast } from '../core/ui.js?v=6';
-import { multFor, timeFor } from '../games/crash-scene.js?v=6';
-import { mountLiveCrash } from '../home/livecrash.js?v=6';
-import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, mult, when, ago, run, action, field, num, toggle, select, checks, rowsEditor, showIf, saveBar, paintIf, minute } from './kit.js?v=6';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
+import { onSocket } from '../core/socket.js?v=7';
+import { toast } from '../core/ui.js?v=7';
+import { multFor, timeFor } from '../games/crash-scene.js?v=7';
+import { mountLiveCrash } from '../home/livecrash.js?v=7';
+import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, mult, when, ago, run, action, field, num, toggle, select, checks, rowsEditor, showIf, saveBar, paintIf, minute } from './kit.js?v=7';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
@@ -223,28 +223,28 @@ export async function renderTableGame(ctx, game) {
     const s = r.stats[game];
     paintIf(statsBox, s, () => grid(5,
       stat('Şu an oynanan', '', { n: s.live.playing, key: `${game}:playing`, tone: game, icon: chess ? 'chess-knight' : 'suit-spade', status: s.live.playing ? 'live' : '', sub: `${fmtNum(s.live.botGames)} bot oyunu` }),
-      stat('Açık masa', '', { n: s.live.openRooms, key: `${game}:open`, tone: 'social', icon: 'door-open', sub: 'Rakip bekliyor' }),
+      stat('Açık oda', '', { n: s.live.openRooms, key: `${game}:open`, tone: 'social', icon: 'door-open', sub: 'Rakip bekliyor' }),
       stat('Başlayan oyun', '', { n: s.started, key: `${game}:started`, tone: 'wheel', icon: 'play', sub: `${when(s.since)} tarihinden beri` }),
       stat('Biten / iptal', `${fmtNum(s.finished)} / ${fmtNum(s.aborted)}`, { tone: 'level', icon: 'flag' }),
       stat('Ödeme oranı', s.wagered ? pct((s.paid / s.wagered) * 100) : '—', { tone: 'weekly', icon: 'percent', sub: `${mc(s.wagered)} bahis` })));
     const rows = r[game].filter((t) => t.status !== 'finished').concat(r[game].filter((t) => t.status === 'finished').slice(0, 10));
     paintIf(tablesBox, [rows, minute()], () => table([
-      { label: 'Masa', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot masası'), h('small', {}, t.practice ? 'Antrenman' : VISIBILITY[t.visibility] || '')) },
+      { label: 'Oda', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot oyunu'), h('small', {}, t.practice ? 'Antrenman' : VISIBILITY[t.visibility] || '')) },
       { label: 'Oyuncular', wide: true, render: (t) => h('span', { class: 'ad-chips' }, t.players.map((p) => chip(`${p.username}${p.connected ? '' : ' (koptu)'}`, p.isBot ? '' : p.connected ? 'good' : 'warn'))) },
       { label: 'Bahis', num: true, render: (t) => (t.practice ? '—' : mc(t.bet)) },
       { label: 'Durum', render: (t) => chip(...(TABLE_STATUS[t.status] || [t.status])) },
       { label: 'Başlangıç', render: (t) => ago(t.startedAt || t.createdAt) },
-      { label: '', render: (t) => (t.status === 'waiting' || t.status === 'playing' ? action('Kapat', { icon: 'x', variant: 'btn-ghost', confirm: { title: 'Masayı kapat', body: 'Oyun iptal edilir ve bahisler iade edilir.', confirmText: 'Kapat ve iade et', danger: true }, call: () => api.post(`/api/admin/tables/${game}/${t.id}/close`), ok: 'Masa kapatıldı', after: load }) : null) }
-    ], rows, { empty: 'Şu an açık masa yok.', emptyIcon: 'layers' }));
+      { label: '', render: (t) => (t.status === 'waiting' || t.status === 'playing' ? action('Kapat', { icon: 'x', variant: 'btn-ghost', confirm: { title: 'Odayı kapat', body: 'Oyun iptal edilir ve bahisler iade edilir.', confirmText: 'Kapat ve iade et', danger: true }, call: () => api.post(`/api/admin/tables/${game}/${t.id}/close`), ok: 'Masa kapatıldı', after: load }) : null) }
+    ], rows, { empty: 'Şu an açık oda yok.', emptyIcon: 'layers' }));
   };
   await load();
   const reload = () => load().catch(() => null);
   ctx.every(reload, 8000);
   ctx.onRefresh(reload);
 
-  return page(title, 'Masa kuralları, bahis limitleri ve canlı masalar.',
+  return page(title, 'Oyun kuralları, bahis limitleri ve canlı odalar.',
     statsBox,
-    card('Canlı masalar', tablesBox, { tone: game, icon: 'layers', sub: '8 saniyede bir yenilenir' }),
+    card('Canlı odalar', tablesBox, { tone: game, icon: 'layers', sub: '8 saniyede bir yenilenir' }),
     card('Oyun ayarları', h('div', { class: 'ad-stack' },
       grid(3,
         field('Durum', toggle(S, 'enabled', `${title} açık`)),

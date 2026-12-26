@@ -1,19 +1,19 @@
 /* PlayMatrix Yönetim Paneli: 3 adımlı giriş, kabuk (menü, üst çubuk), bölüm yönlendirme ve canlı olaylar. */
-import { h, icon, qs, qsa, replace, withLoading } from '../core/dom.js?v=6';
-import { boot } from '../core/app.js?v=6';
-import * as auth from '../core/auth.js?v=6';
-import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=6';
-import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=6';
-import { toast, avatar, confirmDialog, errorState } from '../core/ui.js?v=6';
-import { openAuth } from '../home/authui.js?v=6';
-import { A, loadConfig, discardDrafts, page, card, duration, setAvatarRenderer } from './kit.js?v=6';
-import { initPalette, openPalette, MOD } from './palette.js?v=6';
-import { renderDashboard } from './dashboard.js?v=6';
-import { renderUsers, renderUser } from './users.js?v=6';
-import { renderCrash, renderTableGame, renderBots } from './games.js?v=6';
-import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=6';
-import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=6';
-import { renderHome, renderMaintenance, renderAudit } from './settings.js?v=6';
+import { h, icon, qs, qsa, replace, withLoading } from '../core/dom.js?v=7';
+import { boot } from '../core/app.js?v=7';
+import * as auth from '../core/auth.js?v=7';
+import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=7';
+import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=7';
+import { toast, avatar, confirmDialog, errorState } from '../core/ui.js?v=7';
+import { openAuth } from '../home/authui.js?v=7';
+import { A, loadConfig, discardDrafts, page, card, duration, setAvatarRenderer } from './kit.js?v=7';
+import { initPalette, openPalette, MOD } from './palette.js?v=7';
+import { renderDashboard } from './dashboard.js?v=7';
+import { renderUsers, renderUser } from './users.js?v=7';
+import { renderCrash, renderTableGame, renderBots } from './games.js?v=7';
+import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=7';
+import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=7';
+import { renderHome, renderMaintenance, renderAudit } from './settings.js?v=7';
 
 const SESSION_KEY = 'pm_admin_session';
 const root = qs('#adminRoot');

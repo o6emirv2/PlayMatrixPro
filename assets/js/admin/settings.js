@@ -1,8 +1,8 @@
 /* Yönetim: ana sayfa içeriği ve tema, bakım modu, denetim kaydı ve sistem durumu. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { THEMES } from '../core/ui.js?v=6';
-import { A, getPath, setPath, touch, bind, live, page, card, grid, stat, dbStat, table, chip, mc, mult, when, ago, duration, field, text, toggle, select, saveBar, csvButton, stamp, paintIf, minute } from './kit.js?v=6';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { THEMES } from '../core/ui.js?v=7';
+import { A, getPath, setPath, touch, bind, live, page, card, grid, stat, dbStat, table, chip, mc, mult, when, ago, duration, field, text, toggle, select, saveBar, csvButton, stamp, paintIf, minute } from './kit.js?v=7';
 
 const GAMES = [['crash', 'Crash', 'rocket'], ['chess', 'Satranç', 'chess-knight'], ['pisti', 'Pişti', 'suit-spade']];
 const GAME = Object.fromEntries(GAMES.map(([id, name, ic]) => [id, { name, ic }]));
@@ -84,8 +84,8 @@ export async function renderHome() {
 export async function renderMaintenance() {
   const rows = [['site', 'server', 'Tüm site', 'Oyuncular giriş yapamaz, bakım ekranını görür. Yönetim paneli çalışmaya devam eder.', 'support'],
     ['games.crash', 'rocket', 'Crash', 'Yeni bahis alınmaz, süren tur tamamlanır.', 'crash'],
-    ['games.chess', 'chess-knight', 'Satranç', 'Yeni masa açılmaz, bekleyen masalar kapanır ve bahisler iade edilir.', 'chess'],
-    ['games.pisti', 'suit-spade', 'Pişti', 'Yeni masa açılmaz, bekleyen masalar kapanır ve bahisler iade edilir.', 'pisti']];
+    ['games.chess', 'chess-knight', 'Satranç', 'Yeni oda açılmaz, bekleyen odalar kapanır ve bahisler iade edilir.', 'chess'],
+    ['games.pisti', 'suit-spade', 'Pişti', 'Yeni oda açılmaz, bekleyen odalar kapanır ve bahisler iade edilir.', 'pisti']];
   const names = (m) => (m.site ? ['Tüm site'] : GAMES.filter(([id]) => m.games?.[id]).map(([, name]) => name));
   const now = live('maintenance', h('div', { class: 'ad-slot' }), (el) => {
     const off = names(A.config.maintenance);
@@ -115,7 +115,7 @@ const ACTIONS = {
   'user.verifyEmail': ['E-posta elle doğrulandı', 'oyuncu'], 'user.notify': ['Bildirim gönderildi', 'oyuncu'], 'user.delete': ['Hesap silindi', 'oyuncu'],
   'promo.create': ['Promosyon kodu oluşturuldu', 'ekonomi'], 'promo.update': ['Promosyon kodu düzenlendi', 'ekonomi'], 'promo.delete': ['Promosyon kodu silindi', 'ekonomi'], 'weekly.distribute': ['Haftalık ödül dağıtıldı', 'ekonomi'],
   'crash.next': ['Crash: sonraki çarpan', 'oyun'], 'crash.queue': ['Crash: kuyruk değişti', 'oyun'], 'crash.force': ['Crash: tur elle bitirildi', 'oyun'], 'crash.pause': ['Crash durduruldu', 'oyun'], 'crash.resume': ['Crash devam ettirildi', 'oyun'], 'crash.resetStats': ['Crash istatistikleri sıfırlandı', 'oyun'],
-  'table.close': ['Masa kapatıldı', 'oyun'], 'bots.resetStats': ['Bot istatistikleri sıfırlandı', 'oyun'],
+  'table.close': ['Oda kapatıldı', 'oyun'], 'bots.resetStats': ['Bot istatistikleri sıfırlandı', 'oyun'],
   'chat.delete': ['Sohbet mesajı silindi', 'topluluk'], 'chat.clear': ['Sohbet temizlendi', 'topluluk'], 'report.resolve': ['Şikâyet kapatıldı', 'topluluk'], 'support.reply': ['Destek yanıtı gönderildi', 'topluluk'], 'support.status': ['Destek talebi durumu', 'topluluk'], 'broadcast.create': ['Duyuru yayınlandı', 'topluluk'], 'broadcast.active': ['Duyuru durumu değişti', 'topluluk']
 };
 const GROUPS = [['', 'Tüm işlemler'], ['giris', 'Giriş'], ['oyuncu', 'Oyuncular'], ['oyun', 'Oyunlar'], ['ekonomi', 'Ekonomi'], ['topluluk', 'Topluluk'], ['ayar', 'Ayarlar']];

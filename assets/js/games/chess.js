@@ -1,10 +1,10 @@
-/* Satranç istemcisi: tahta, sürükle-bırak ve tıkla-oyna, terfi seçimi, saatler, hamle listesi ve geçmişe bakma,
-   tahta rengi, beraberlik ve PGN. Tahta her güncellemede yeniden kurulmaz; yalnızca değişen kareler çizilir. */
-import '../../../shared/chess-engine.js?v=6';
-import { h, icon, prefersReducedMotion } from '../core/dom.js?v=6';
-import { toast, openMenu } from '../core/ui.js?v=6';
-import { createTableClient, ruleText, reasonText } from './tables.js?v=6';
-import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=6';
+/* Satranç ekranı: mermer ya da ceviz tahta, 3B taşlar, sürükle-bırak ve tıkla-oyna, terfi seçimi, saatler, hamle şeridi,
+   geçmişe bakma, görünüm seçimi, beraberlik ve PGN. Tahta her güncellemede yeniden kurulmaz; yalnızca değişen kareler çizilir. */
+import '../../../shared/chess-engine.js?v=7';
+import { h, icon, prefersReducedMotion } from '../core/dom.js?v=7';
+import { toast, openDrawer } from '../core/ui.js?v=7';
+import { createTableClient, ruleText, reasonText } from './tables.js?v=7';
+import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=7';
 
 const Engine = () => window.PMChess;
 const FILES = 'abcdefgh';
@@ -17,12 +17,13 @@ const BOARDS = [
   { id: 'ametist', name: 'Ametist' },
   { id: 'ceviz', name: 'Ceviz' }
 ];
+const SETS = [{ id: '3d', name: '3B taşlar' }, { id: 'klasik', name: 'Klasik çizim' }];
 
 const rules = (c) => {
   const t = ruleText(c);
   return [
-    ['Masa kurma:', 'Bota karşı hemen oynayabilir, lobideki açık masalara oturabilir ya da kodla özel masa açıp arkadaşını davet edebilirsin.'],
-    ['Bahis:', `${t.bet} Oturduğunda bahsin emanete alınır; oyun bitince kazanana ödenir.`],
+    ['Oda kurma:', 'Bota karşı hemen oynayabilir, lobideki açık odalara girebilir ya da kodla özel oda açıp arkadaşını davet edebilirsin.'],
+    ['Bahis:', `${t.bet} Odaya girdiğinde bahsin emanete alınır; oyun bitince kazanana ödenir.`],
     ['Kazanç:', `${t.prize} Beraberlik ve iptalde bahis iade edilir.`],
     ['Saat:', `Her oyuncunun süresi ${c.clockMin || 10} dakikadır${c.incrementSec ? `; her hamlede ${c.incrementSec} saniye eklenir` : ''}. Saatler iki taraf da ilk hamlesini yapınca işlemeye başlar. Süresi biten kaybeder; rakibinde mat edecek taş yoksa oyun berabere biter.`],
     ['İlk hamle:', 'İlk hamle için 30 saniyen var. Yapılmazsa oyun iptal edilir ve bahisler iade edilir.'],
@@ -36,7 +37,7 @@ const rules = (c) => {
 const B = {
   board: null, frame: null, squares: new Map(), layoutFor: '', engine: null, view: null, ctx: null,
   manualFlip: false, selected: null, targets: [], pending: null, drag: null, promo: null,
-  lastKey: '', focus: 'e2', clockTimer: 0, banner: null, beep: 0, review: null
+  lastKey: '', focus: 'e2', clockTimer: 0, beep: 0, review: null
 };
 /** Oyunun her hamleden sonraki konumları; geçmişe bakınca doldurulur, yeni hamlede yalnızca eksik kısım eklenir. */
 const past = { id: '', engine: null, list: [] };
@@ -57,22 +58,35 @@ function buildBoard(stage) {
   injectPieceSprite();
   const board = h('div', { class: 'ch-board', role: 'group', 'aria-label': 'Satranç tahtası. Ok tuşlarıyla gez, Enter ile seç ve oyna.' });
   for (let i = 0; i < 64; i += 1) board.append(h('div', { class: 'ch-sq', role: 'button', tabindex: '-1' }));
-  const frame = h('div', { class: 'ch-frame', data: { board: boardTheme() } }, board);
-  B.banner = h('div', { class: 'ch-banner', hidden: true, 'aria-live': 'polite' });
-  stage.append(h('div', { class: 'ch-wrap' }, frame, B.banner));
+  const frame = h('div', { class: 'ch-frame', data: { board: savedLook('pm_board', BOARDS) } }, board);
+  document.documentElement.dataset.pieces = savedLook('pm_pieces', SETS);
+  stage.append(frame);
   B.board = board; B.frame = frame; B.layoutFor = ''; B.squares.clear();
   board.addEventListener('pointerdown', onPointerDown);
   board.addEventListener('keydown', onKey);
   board.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-function boardTheme() {
-  try { const id = localStorage.getItem('pm_board'); if (BOARDS.some((b) => b.id === id)) return id; } catch (_) { /* yoksay */ }
-  return BOARDS[0].id;
+/** Kayıtlı görünüm seçimi; yoksa listenin ilki. */
+function savedLook(key, list) {
+  try { const id = localStorage.getItem(key); if (list.some((x) => x.id === id)) return id; } catch (_) { /* yoksay */ }
+  return list[0].id;
 }
-function setBoardTheme(id) {
-  try { localStorage.setItem('pm_board', id); } catch (_) { /* yoksay */ }
-  if (B.frame) B.frame.dataset.board = id;
+/** Tahta ve taş görünümü: seçim anında uygulanır ve bu cihazda hatırlanır. */
+function openLook() {
+  const group = (title, key, list, thumb, apply) => {
+    const buttons = list.map((x) => h('button', { class: 'ch-look', type: 'button', 'aria-pressed': String(savedLook(key, list) === x.id), on: { click: () => {
+      try { localStorage.setItem(key, x.id); } catch (_) { /* yoksay */ }
+      apply(x.id);
+      B.ctx.sound.play('move');
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(list[i].id === x.id)));
+    } } }, thumb(x.id), h('span', {}, x.name)));
+    return [h('h3', {}, title), h('div', { class: 'ch-look-grid' }, buttons)];
+  };
+  const mini = (attrs) => h('span', { class: 'ch-mini', data: attrs, 'aria-hidden': 'true' }, pieceEl('b', 'k'), pieceEl('w', 'n'));
+  openDrawer({ title: 'Görünüm', className: 'tb-details', content: h('div', { class: 'ch-looks' },
+    group('Tahta', 'pm_board', BOARDS, (id) => mini({ board: id }), (id) => { if (B.frame) B.frame.dataset.board = id; }),
+    group('Taşlar', 'pm_pieces', SETS, (id) => mini({ board: 'gece', pieces: id }), (id) => { document.documentElement.dataset.pieces = id; })) });
 }
 
 /** Kare adlarını yönelime göre atar. Yalnızca oyun başında ve tahta çevrilince çalışır. */
@@ -161,7 +175,6 @@ function render(move = null) {
   }
   if (!calm) hops.forEach((x) => slide(x.from, x.to, x.at));
   if (move) ripple(move.to);
-  paintBanner();
 }
 
 /** Bir hamlenin taş hareketleri: rokta kale de kayar. */
@@ -201,18 +214,6 @@ function ripple(name) {
   const r = h('span', { class: 'ch-ripple', 'aria-hidden': 'true' });
   s.el.append(r);
   setTimeout(() => r.remove(), 620);
-}
-
-function paintBanner() {
-  const v = B.view; const g = v?.game; const el = B.banner;
-  if (!el) return;
-  if (B.review !== null) { el.hidden = false; el.classList.remove('is-urgent'); el.textContent = `Geçmiş: ${B.review}. konum`; return; }
-  if (!g || v.status !== 'playing' || !g.firstMoveUntil) { el.hidden = true; return; }
-  const left = Math.max(0, Math.ceil((g.firstMoveUntil - B.ctx.serverNow()) / 1000));
-  const mine = g.turn === myColor();
-  el.hidden = false;
-  el.classList.toggle('is-urgent', mine && left <= 10);
-  el.textContent = mine ? `İlk hamleni yap: ${left} sn` : `Rakibin ilk hamlesi bekleniyor: ${left} sn`;
 }
 
 /* ------------------------------ Seçim ve hamle ------------------------------ */
@@ -392,10 +393,10 @@ function goTo(ply) {
   const step = n === from + 1 ? positions()[n]?.last : null; // ileri tek adımda hamle oynatılır
   render(step ? { from: step.from, to: step.to } : null);
   if (step) playSound({ san: step.san, captured: /x/.test(step.san) });
-  B.ctx.repaintSide();
+  B.ctx.repaintHud();
 }
 const step = (dir) => goTo((B.review === null ? B.view.game.history.length : B.review) + dir);
-function exitReview() { B.review = null; render(); B.ctx.repaintSide(); }
+function exitReview() { B.review = null; render(); B.ctx.repaintHud(); }
 
 /* ------------------------------ Saat ------------------------------ */
 function fmtClock(ms) {
@@ -429,7 +430,7 @@ function paintClock(el) {
 }
 function tickClocks() {
   for (const el of document.querySelectorAll('.ch-clock')) paintClock(el);
-  if (B.view?.game?.firstMoveUntil) paintBanner();
+  if (B.view?.game?.firstMoveUntil) B.ctx.repaintStatus();
 }
 
 /* ------------------------------ Masa arayüzü sözleşmesi ------------------------------ */
@@ -446,7 +447,7 @@ const ui = {
     clearInterval(B.clockTimer);
     B.promo?.close(null);
     endDrag();
-    B.board = null; B.frame = null; B.banner = null; B.engine = null; B.view = null; B.pending = null; B.selected = null; B.targets = []; B.lastKey = ''; B.review = null;
+    B.board = null; B.frame = null; B.engine = null; B.view = null; B.pending = null; B.selected = null; B.targets = []; B.lastKey = ''; B.review = null;
     B.squares.clear(); B.layoutFor = '';
   },
   update(view, ctx, prev) {
@@ -477,6 +478,7 @@ const ui = {
     if (B.selected && (view.status !== 'playing' || g.turn !== myColor())) { B.selected = null; B.targets = []; }
     else if (B.selected) B.targets = B.engine.moves({ square: B.selected, verbose: true });
     if (B.drag && (view.status !== 'playing' || g.turn !== myColor())) endDrag();
+    B.frame.classList.toggle('is-my-turn', view.status === 'playing' && g.turn === myColor());
     render(move);
   },
   /** Mat ya da son hamle görülsün diye sonuç kartı kısa süre bekler. */
@@ -495,58 +497,59 @@ const ui = {
       clock
     ];
   },
-  sidePanel(view, ctx) {
+  /** Durum yazısı: geçmiş, ilk hamle süresi, şah ya da sıra. */
+  status(view, ctx) {
+    const g = view.game; if (!g) return ['', ''];
+    if (B.review !== null) return [`Geçmiş: ${B.review}. konum`, 'past'];
+    if (view.status === 'finished') return [reasonText(view), ''];
+    const mine = g.turn === myColor(view);
+    if (g.firstMoveUntil) {
+      const left = Math.max(0, Math.ceil((g.firstMoveUntil - ctx.serverNow()) / 1000));
+      return mine ? [`İlk hamleni yap: ${left} sn`, left <= 10 ? 'check' : 'mine'] : [`Rakibin ilk hamlesi: ${left} sn`, ''];
+    }
+    if (mine) return g.check ? ['Şah! Sıra sende', 'check'] : ['Sıra sende', 'mine'];
+    if (g.check) return ['Rakibe şah çektin', ''];
+    return [view.bot ? 'Bot düşünüyor' : 'Rakibin düşünüyor', 'think'];
+  },
+  /** Tek satırlık hamle şeridi: hamleye dokununca o konuma gidilir. */
+  strip(view, ctx) {
     const g = view.game; if (!g) return [];
-    const me = myColor(view);
-    let status;
-    if (view.status === 'finished') status = reasonText(view);
-    else if (g.turn === me) status = g.check ? 'Şah! Sıra sende' : 'Sıra sende';
-    else if (view.bot && g.botThinking) status = `${view.bot.label} Bot düşünüyor`;
-    else status = g.check ? 'Rakibe şah çektin' : 'Rakibin düşünüyor';
     const total = g.history.length;
+    if (!total) return [ctx.statusEl];
     const cur = B.review === null ? total : B.review;
-    const mv = (ply) => (ply <= total
-      ? h('button', { type: 'button', class: `ch-mv ${ply === cur ? 'is-cur' : ''}`.trim(), 'aria-label': `${ply}. konuma git: ${trSan(g.history[ply - 1])}`, on: { click: () => goTo(ply) } }, trSan(g.history[ply - 1]))
-      : h('span', { class: 'ch-mv' }));
+    const mv = (ply) => (ply <= total ? h('button', { type: 'button', class: `ch-mv ${ply === cur ? 'is-cur' : ''}`.trim(), 'aria-label': `${ply}. konuma git: ${trSan(g.history[ply - 1])}`, on: { click: () => goTo(ply) } }, trSan(g.history[ply - 1])) : null);
     const rows = [];
     for (let i = 1; i <= total; i += 2) rows.push(h('li', {}, h('span', { class: 'ch-mn' }, `${(i + 1) / 2}.`), mv(i), mv(i + 1)));
     const list = h('ol', { class: 'ch-moves', 'aria-label': 'Hamleler' }, rows);
+    // seçili hamle görünür kalır: tek satırda yana, bilgisayardaki listede aşağı kaydırılır
     requestAnimationFrame(() => {
-      const on = list.querySelector('.ch-mv.is-cur')?.closest('li');
-      if (!on) { list.scrollTop = 0; list.scrollLeft = 0; return; }
-      list.scrollTop = on.offsetTop - list.clientHeight + on.offsetHeight + 8;
-      list.scrollLeft = on.offsetLeft - list.clientWidth + on.offsetWidth + 8;
+      const on = list.querySelector('.is-cur');
+      list.scrollLeft = on ? on.offsetLeft - (list.clientWidth - on.offsetWidth) * (cur === total ? 1 : 0.5) : 0;
+      list.scrollTop = on ? on.offsetTop - (list.clientHeight - on.offsetHeight) * (cur === total ? 1 : 0.5) + (cur === total ? 10 : 0) : 0;
     });
-    const nav = (label, ic, dir, off) => h('button', { class: 'icon-btn', type: 'button', 'aria-label': label, title: label, disabled: off, on: { click: () => step(dir) } }, icon(ic, 'i-sm'));
-    const out = [
-      h('div', { class: `tb-status ${g.turn === me && view.status === 'playing' ? 'is-mine' : ''} ${g.check && view.status === 'playing' ? 'is-check' : ''}`.trim(), role: 'status' }, status),
-      h('div', { class: 'ch-moves-head' },
-        h('div', {}, h('span', { class: 'mini-label' }, 'Hamleler'), h('span', { class: 'faint small' }, `${Math.round(g.initialMs / 60000)} dk + ${Math.round(g.incrementMs / 1000)} sn`)),
-        total ? h('div', { class: 'ch-nav' },
-          B.review !== null ? h('button', { class: 'btn btn-xs btn-gold', type: 'button', on: { click: exitReview } }, view.status === 'playing' ? 'Canlı oyuna dön' : 'Son konum') : null,
-          nav('Önceki hamle', 'chevron-left', -1, cur <= 0), nav('Sonraki hamle', 'chevron-right', 1, cur >= total)) : null),
-      total ? list : h('p', { class: 'faint small ch-moves-empty' }, me === 'w' ? 'Beyazla başlıyorsun. İlk hamle senin.' : me === 'b' ? 'Siyahla oynuyorsun. Beyazın ilk hamlesini bekle.' : 'Oyun başladı.')
-    ];
-    if (view.status === 'playing' && g.drawOffer) {
-      if (g.drawOffer === view.you) out.push(h('div', { class: 'ch-offer' }, h('span', {}, 'Beraberlik teklifin rakipte.'), h('button', { class: 'btn btn-xs btn-line', type: 'button', on: { click: () => ctx.act('draw', { action: 'cancel' }) } }, 'Geri al')));
-      else out.push(h('div', { class: 'ch-offer is-in' }, h('span', {}, 'Rakibin beraberlik teklif ediyor.'),
-        h('div', { class: 'ch-offer-actions' },
-          h('button', { class: 'btn btn-xs btn-gold', type: 'button', on: { click: () => ctx.act('draw', { action: 'accept' }) } }, 'Kabul et'),
-          h('button', { class: 'btn btn-xs btn-line', type: 'button', on: { click: () => ctx.act('draw', { action: 'decline' }) } }, 'Reddet'))));
-    }
-    return out;
+    const nav = (label, ic, dir, off) => h('button', { class: 'ch-step', type: 'button', 'aria-label': label, title: label, disabled: off, on: { click: () => step(dir) } }, icon(ic));
+    return [ctx.statusEl, list, h('div', { class: 'ch-nav' },
+      nav('Önceki hamle', 'chevron-left', -1, cur <= 0), nav('Sonraki hamle', 'chevron-right', 1, cur >= total),
+      B.review !== null ? h('button', { class: 'btn btn-xs btn-gold', type: 'button', on: { click: exitReview } }, view.status === 'playing' ? 'Canlı' : 'Son') : null)];
   },
-  actions(view, ctx) {
+  /** Tahtanın altındaki araçlar; bekleyen beraberlik teklifi varken onun yanıtı görünür. */
+  dock(view, ctx) {
     const g = view.game; if (!g) return [];
-    const out = [
-      h('button', { class: 'icon-btn', type: 'button', title: 'Tahtayı çevir', 'aria-label': 'Tahtayı çevir', on: { click: () => { B.manualFlip = !B.manualFlip; render(); } } }, icon('arrow-down-up')),
-      h('button', { class: 'icon-btn', type: 'button', title: 'Tahta rengi', 'aria-label': 'Tahta rengi', 'aria-haspopup': 'menu', on: { click: (e) => openMenu(e.currentTarget, BOARDS.map((b) => ({ label: b.name, icon: B.frame?.dataset.board === b.id ? 'circle-check' : 'palette', onClick: () => setBoardTheme(b.id) }))) } }, icon('palette'))
-    ];
-    if (view.status === 'playing') {
-      const disabled = g.plies < 2 || !!g.drawOffer || g.drawOffersLeft <= 0;
-      out.push(h('button', { class: 'btn btn-line btn-sm', type: 'button', disabled, title: g.drawOffersLeft <= 0 ? 'Teklif hakkın bitti' : undefined, on: { click: () => ctx.act('draw', { action: 'offer' }) } }, icon('handshake'), 'Beraberlik'));
+    const live = view.status === 'playing';
+    const draw = (action, label, cls) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', on: { click: () => ctx.act('draw', { action }) } }, label);
+    if (live && g.drawOffer) {
+      const mine = g.drawOffer === view.you;
+      return h('div', { class: `ch-offer ${mine ? '' : 'is-in'}`.trim() }, h('span', {}, mine ? 'Beraberlik teklifin rakipte' : 'Rakibin beraberlik teklif ediyor'),
+        h('div', {}, mine ? draw('cancel', 'Geri al', 'btn-line') : [draw('accept', 'Kabul et', 'btn-gold'), draw('decline', 'Reddet', 'btn-line')]));
     }
-    return out;
+    const tool = (ic, label, onClick, { cls = '', disabled = false, title } = {}) => h('button', { class: `ch-tool ${cls}`.trim(), type: 'button', disabled, title, 'aria-label': title, on: { click: onClick } }, icon(ic), h('span', {}, label));
+    return [
+      tool('arrow-down-up', 'Çevir', () => { B.manualFlip = !B.manualFlip; render(); }, { title: 'Tahtayı çevir' }),
+      tool('palette', 'Görünüm', openLook),
+      live ? tool('handshake', 'Beraberlik', () => ctx.act('draw', { action: 'offer' }), { disabled: g.plies < 2 || g.drawOffersLeft <= 0, title: g.drawOffersLeft <= 0 ? 'Teklif hakkın bitti' : undefined })
+        : tool('copy', 'PGN', () => copyPgn(view), { disabled: !g.history.length, title: 'Hamleleri PGN olarak kopyala' }),
+      live ? tool('flag', ui.canAbort(view) ? 'İptal et' : 'Pes et', ctx.resign, { cls: 'is-danger' }) : tool('door-open', 'Lobi', ctx.leave, { title: 'Lobiye dön' })
+    ];
   },
   resultExtra(view) {
     const g = view.game; if (!g || !g.history.length) return null;
@@ -575,8 +578,7 @@ const client = createTableClient({
   game: 'chess',
   title: 'Satranç',
   rules,
-  tagline: 'Bota karşı, açık masada ya da arkadaşınla; bahisli ya da antrenman.',
-  art: () => { injectPieceSprite(); return [['b', 'r'], ['w', 'n'], ['b', 'q'], ['w', 'k'], ['w', 'p']].map(([c, t]) => pieceEl(c, t, `tb-art-pc is-${c}${t}`)); },
+  tagline: 'Saatli satranç: bota karşı, açık odada ya da arkadaşınla.',
   settingsText: (c) => `${c.clockMin} dk + ${c.incrementSec} sn`,
   ui
 });

@@ -1,19 +1,20 @@
 /* Ana sayfa (video düzeni): üst çubuk, bölüm hapları, kaydırmalı afiş, arama, kategori ve oyun kartları,
    Göz At sayfası, alt sekme çubuğu, ekranlar (Oyunlar, Ödüller, Sıralama, Canlı Akış) ve yönlendirme. */
-import { h, icon, qs, qsa, fmtNum, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { boot, refreshProfile, checkVerification, openSocialCenter } from '../core/app.js?v=6';
-import * as auth from '../core/auth.js?v=6';
-import { state, on, setBalance } from '../core/store.js?v=6';
-import { toast, toastError, avatar, openMenu, openDrawer, closeDrawer, openModal, errorState } from '../core/ui.js?v=6';
-import { initLiveCrash } from './livecrash.js?v=6';
-import { mountArt, initTilt, initReveal } from './art.js?v=6';
-import { openAuth, openUsernameSetup, openBanned } from './authui.js?v=6';
-import { openProfile } from './profile.js?v=6';
-import { openWheel, renderMiniWheel } from './wheel.js?v=6';
-import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=6';
-import { install, updateWallet, animateNumber } from '../core/appshell.js?v=6';
-import { initFeed, setOnline, dative } from './feed.js?v=6';
+import { h, icon, qs, qsa, fmtNum, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { boot, refreshProfile, checkVerification, openSocialCenter } from '../core/app.js?v=7';
+import * as auth from '../core/auth.js?v=7';
+import { state, on, setBalance } from '../core/store.js?v=7';
+import { toast, toastError, avatar, openMenu, openDrawer, closeDrawer, openModal, errorState } from '../core/ui.js?v=7';
+import { initLiveCrash } from './livecrash.js?v=7';
+import { initTilt, initReveal } from './art.js?v=7';
+import { openAuth, openUsernameSetup, openBanned } from './authui.js?v=7';
+import { openProfile } from './profile.js?v=7';
+import { openWheel, renderMiniWheel } from './wheel.js?v=7';
+import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=7';
+import { install, updateWallet, animateNumber } from '../core/appshell.js?v=7';
+import { initFeed, setOnline, dative } from './feed.js?v=7';
+import { gameTarget, showGateTip, hideGateTip } from '../core/gate.js?v=7';
 
 function openSocial(tab, extra) {
   if (requireLogin('login', () => openSocial(tab, extra))) openSocialCenter(tab, extra);
@@ -28,16 +29,54 @@ function runPending() {
   if (Date.now() - at < 10 * 60000) setTimeout(fn, 350); // giriş sayfası kapansın, sonra aç
 }
 
-/** Giriş gerekiyorsa uygun sayfayı açar; then verilirse giriş tamamlanınca çalıştırılır. */
-function requireLogin(mode = 'login', then = null) {
+/** Giriş gerekiyorsa uygun sayfayı açar; then verilirse giriş tamamlanınca çalıştırılır. target: girilmek istenen oyun. */
+function requireLogin(mode = 'login', then = null, target = null) {
   const s = state.auth.status;
   if (s === 'ready') return true;
   if (s === 'banned') { openBanned(); return false; }
   pending = then ? { fn: then, at: Date.now() } : null;
-  if (s === 'needsProfile') { openUsernameSetup(); return false; }
+  if (s === 'needsProfile') { if (!qs('.auth-sheet')) openUsernameSetup(); return false; }
   if (s === 'loading' && auth.currentAuth().signedIn) return false; // oturum açık, profil yolda: gelince sürer
-  openAuth(mode, { onClose: (signedIn) => { if (!signedIn) pending = null; } });
+  openAuth(mode, { target, onClose: (signedIn) => { hideGateTip(); if (!signedIn) pending = null; } });
   return false;
+}
+
+/* ---------------- Oyuna giriş: yalnızca oturum açıkken ---------------- */
+let entering = null; // oturum durumu henüz belli değilken dokunulan oyun
+/** Oyunu açar. Misafirse oyuna girilmez: giriş ekranı açılır, ipucu balonu nedenini söyler, girişten sonra oyun kendiliğinden başlar. */
+function enterGame(raw, mode = 'login') {
+  const target = gameTarget(raw);
+  if (!target) return;
+  if (isDown(target.game)) { toast({ title: 'Bu oyun şu an bakımda', body: 'Bakım bitince tekrar açılacak.' }); return; }
+  const s = state.auth.status;
+  if (s === 'loading') { entering = { raw, mode }; return; }
+  if (!requireLogin(mode, () => { location.href = target.href; }, target)) {
+    if (s === 'banned') return;
+    const bonus = fmtNum(state.config?.rewards?.signup ?? 1000);
+    showGateTip(s === 'needsProfile'
+      ? { game: target.game, title: `${target.name} için son adım`, body: 'Kullanıcı adını seç, oyun hemen açılsın.' }
+      : { game: target.game, title: `${target.name} oynamak için giriş yap`, body: `Girişten sonra oyun kendiliğinden açılır. Hesabın yoksa ücretsiz aç, ${bonus} MC kazan.` });
+    return;
+  }
+  location.href = target.href;
+}
+/** Oturum netleşince bekleyen oyun isteğini sürdürür. */
+function resumeEntering() {
+  if (!entering || state.auth.status === 'loading') return;
+  const { raw, mode } = entering; entering = null;
+  enterGame(raw, mode);
+}
+/** Sayfadaki her oyun bağlantısı buradan geçer; oturum açıksa tarayıcı bağlantıyı olduğu gibi açar. */
+function wireGameLinks() {
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="/games/"]');
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const target = gameTarget(a.href);
+    if (!target || (state.auth.status === 'ready' && !isDown(target.game))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (a.closest('.drawer')) { closeDrawer(); setTimeout(() => enterGame(a.href), 60); } else enterGame(a.href);
+  }, true);
 }
 
 const isReady = () => state.auth.status === 'ready' && !!state.profile;
@@ -299,6 +338,7 @@ function runItem(it) {
   if (it.act) return runAction(it.act);
   if (it.feat) return runFeat(it.feat);
   if (it.go.startsWith('#')) { location.hash = it.go.slice(1); return null; }
+  if (gameTarget(it.go)) { enterGame(it.go); return null; }
   location.href = it.go;
   return null;
 }
@@ -446,7 +486,7 @@ function renderTables() {
     badge.textContent = down ? 'Bakımda' : text;
     badge.className = `chip ${down ? 'chip-red' : 'chip-gold'}`;
     const cta = qs('[data-cta]', card);
-    cta.textContent = down ? 'Şu an kapalı' : state.auth.status === 'ready' ? 'Masaya otur' : 'Giriş yap ve otur';
+    cta.textContent = down ? 'Şu an kapalı' : state.auth.status === 'ready' ? (g === 'crash' ? 'Tura katıl' : 'Lobiye gir') : 'Giriş yap ve oyna';
     cta.classList.toggle('btn-gold', !down);
     cta.classList.toggle('btn-line', down);
     cta.setAttribute('aria-disabled', down ? 'true' : 'false');
@@ -625,8 +665,8 @@ function paintBoardTop(rows, tab) {
 function openBrowse() {
   const go = (fn) => () => { closeDrawer(); setTimeout(fn, 60); };
   const nav = (hash) => go(() => { location.hash = hash; });
-  const tile = (tone, ic, label, fn, dot = false) => h('button', { class: 'cat', type: 'button', data: { tone }, on: { click: fn } }, h('span', { class: 'cat-ico' }, icon(ic)), h('span', { class: 'cat-name' }, label), dot ? h('b', { class: 'cat-dot' }) : null);
-  const link = (tone, ic, label, href) => h('a', { class: 'cat', href, data: { tone }, on: { click: () => closeDrawer() } }, h('span', { class: 'cat-ico' }, icon(ic)), h('span', { class: 'cat-name' }, label));
+  const tile = (tone, ic, label, fn, dot = false) => h('button', { class: 'cat', type: 'button', data: { tone }, on: { click: fn } }, h('span', { class: `cat-ico i3-${ic}` }), h('span', { class: 'cat-name' }, label), dot ? h('b', { class: 'cat-dot' }) : null);
+  const link = (tone, ic, label, href) => h('a', { class: 'cat', href, data: { tone }, on: { click: () => closeDrawer() } }, h('span', { class: `cat-ico i3-${ic}` }), h('span', { class: 'cat-name' }, label));
   const row = (ic, label, fn, extra = null, cls = '') => h('button', { class: `browse-row ${cls}`.trim(), type: 'button', on: { click: fn } }, icon(ic), h('span', {}, label), extra);
   const ready = isReady();
   const p = state.profile;
@@ -644,15 +684,15 @@ function openBrowse() {
   const content = h('div', { class: 'browse' },
     head,
     h('div', { class: 'browse-cats' },
-      tile('board', 'home-f', 'Ana Sayfa', nav('')),
-      tile('social', 'gamepad-f', 'Oyunlar', nav('oyunlar')),
+      tile('board', 'house', 'Ana Sayfa', nav('')),
+      tile('wheel', 'pad', 'Oyunlar', nav('oyunlar')),
       link('crash', 'rocket', 'Crash', '/games/crash/'),
-      link('chess', 'chess-knight', 'Satranç', '/games/chess/'),
-      link('pisti', 'suit-spade', 'Pişti', '/games/pisti/'),
-      tile('promo', 'gift-f', 'Ödüller', nav('oduller'), ready && !!state.wheel?.available && !!state.config?.wheel?.enabled),
-      tile('weekly', 'medal', 'Sıralama', nav('siralama')),
-      tile('support', 'activity', 'Canlı Akış', nav('canli')),
-      tile('social', 'users', 'Sosyal Merkez', go(() => openSocial()), ready && (state.unread.dm || 0) > 0)),
+      link('chess', 'knight', 'Satranç', '/games/chess/'),
+      link('pisti', 'cards', 'Pişti', '/games/pisti/'),
+      tile('promo', 'gift', 'Ödüller', nav('oduller'), ready && !!state.wheel?.available && !!state.config?.wheel?.enabled),
+      tile('weekly', 'podium', 'Sıralama', nav('siralama')),
+      tile('crash', 'live', 'Canlı Akış', nav('canli')),
+      tile('social', 'chat', 'Sosyal Merkez', go(() => openSocial()), ready && (state.unread.dm || 0) > 0)),
     h('div', { class: 'browse-list' },
       row('dices', 'Günlük Çark', go(() => doWheel()), ready && state.wheel?.available ? h('span', { class: 'chip chip-gold' }, 'Hazır') : null),
       row('trophy', 'Haftalık Yarış', go(() => openWeekly())),
@@ -722,7 +762,13 @@ function handleRoute() {
   setParam('panel', null);
   const tab = q.get('tab'); setParam('tab', null);
   const ticket = q.get('ticket'); setParam('ticket', null);
-  if (panel === 'login' || panel === 'register') { if (!isReady()) openAuth(panel); return; }
+  if (panel === 'login' || panel === 'register') {
+    // Misafirin açtığı oyun ya da davet bağlantısı (next): girişten sonra aynı masaya dönülür
+    const next = gameTarget(q.get('next')); setParam('next', null);
+    if (next) enterGame(next.href, panel);
+    else if (!isReady() && !qs('.auth-sheet')) openAuth(panel);
+    return;
+  }
   if (panel === 'weekly') { openWeekly(); return; }
   if (panel === 'promo') { goPromo(); return; }
   const open = () => {
@@ -805,16 +851,6 @@ function wireActions() {
     if (!el || el.disabled) return;
     if (runAction(el.dataset.action)) e.preventDefault();
   });
-  for (const card of qsa('.table')) {
-    qs('[data-cta]', card).addEventListener('click', (e) => {
-      if (e.currentTarget.getAttribute('aria-disabled') === 'true') { e.preventDefault(); toast({ title: 'Bu masa şu an kapalı', body: 'Bakım bitince tekrar açılacak.' }); return; }
-      if (state.auth.status !== 'ready') { const { href } = e.currentTarget; e.preventDefault(); requireLogin('login', () => { location.href = href; }); }
-    });
-  }
-  document.addEventListener('click', (e) => {
-    const q = e.target.closest('[data-quick]');
-    if (q && q.classList.contains('is-down')) { e.preventDefault(); toast({ title: 'Bu oyun şu an bakımda', body: 'Bakım bitince tekrar açılacak.' }); }
-  });
   qs('#rewardWeekly').addEventListener('click', (e) => { if (!e.target.closest('button')) openWeekly(); });
   qs('#rewardWeekly').classList.add('is-clickable');
   qsa('#boardTabs .tab').forEach((b) => b.addEventListener('click', () => loadBoard(b.dataset.tab)));
@@ -825,13 +861,13 @@ function wireActions() {
 
 async function main() {
   setView(viewFromHash() || 'home');
+  wireGameLinks();
   wireActions();
   wireSearch();
   wireFilters();
   wireFooter();
   wirePromo();
   initPromo();
-  mountArt();
   layoutCards();
   initLiveCrash();
   initTilt();
@@ -841,9 +877,11 @@ async function main() {
     const s = state.auth.status;
     if (s !== 'ready') myWeekly = null;
     renderTop(); renderTables(); renderRewards();
-    if (s === 'ready') { loadBoard(); loadWeekly(); handleRoute(); runPending(); }
     if (s === 'needsProfile') openUsernameSetup();
     if (s === 'banned') openBanned();
+    if (s === 'ready') { loadBoard(); loadWeekly(); }
+    if (s !== 'loading') { handleRoute(); resumeEntering(); }
+    if (s === 'ready') runPending();
   });
   on('profile', () => { renderTop(); renderRewards(); });
   on('progress', () => { renderTop(); renderPromo(); });

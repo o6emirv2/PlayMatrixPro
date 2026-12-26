@@ -1,0 +1,121 @@
+/* Oyun introları. --p: gerçek yükleme ilerlemesi (0–1), intro.js her karede yazar; sahneler doğrudan ona bağlıdır. */
+.has-intro { overflow: hidden; }
+.has-intro > .gbar, .has-intro > main, .has-intro > .cr-bar, .has-intro > .consent { visibility: hidden; }
+
+.intro {
+  --p: 0;
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+  color: #fff;
+  background: var(--in-bg);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.intro-scene { position: relative; min-height: 0; pointer-events: none; }
+.intro-scene > * { position: absolute; }
+.intro-brand { position: absolute; left: 50%; top: calc(var(--safe-t) + 18px); z-index: 3; display: flex; align-items: center; gap: 9px; transform: translateX(-50%); font-size: 15px; font-weight: 800; letter-spacing: .01em; }
+.intro-brand img { width: 34px; height: 34px; }
+
+/* Alt bilgi: ad, çubuk, süren adım */
+.intro-panel { position: relative; z-index: 3; display: grid; justify-items: center; gap: 6px; width: min(460px, 100%); margin: 0 auto; padding: 0 28px calc(34px + var(--safe-b)); text-align: center; }
+.intro-title { font-size: clamp(46px, 13vmin, 76px); font-weight: 900; line-height: .95; letter-spacing: -.045em; text-shadow: 0 3px 0 rgba(0, 0, 0, .28), 0 18px 44px rgba(0, 0, 0, .5); }
+.intro-tag { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .78); }
+.intro-bar { position: relative; width: 100%; height: 10px; margin-top: 16px; border-radius: 99px; background: rgba(0, 0, 0, .42); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .12); overflow: hidden; }
+.intro-bar i { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, var(--in-1), var(--in-2)); box-shadow: 0 0 18px var(--in-1); transform-origin: 0 50%; transform: translateX(calc((var(--p) - 1) * 100%)); overflow: hidden; }
+.intro-bar i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 34%, rgba(255, 255, 255, .65) 50%, transparent 66%); animation: introSheen 1.5s linear infinite; }
+@keyframes introSheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.intro-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; margin-top: 6px; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .86); }
+.intro-row b { font-size: 16px; font-weight: 850; color: var(--in-2); font-variant-numeric: tabular-nums; }
+.intro-note { margin-top: 6px; font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, .8); }
+.intro-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; margin-top: 12px; }
+.intro-actions .btn { height: 48px; }
+.intro.is-failed .intro-bar i { background: linear-gradient(90deg, #FF7A8C, #E52450); box-shadow: none; }
+.intro.is-failed .intro-bar i::after { display: none; }
+.intro.is-failed .intro-row b { color: #FF9AAB; }
+/* Betik hiç yüklenmezse (ağ hatası) 20 sn sonra beliren yedek bağlantı */
+.intro-fallback { margin-top: 10px; font-size: 14px; font-weight: 700; color: #fff; text-decoration: underline; text-underline-offset: 3px; opacity: 0; visibility: hidden; animation: introFallback .3s 20s forwards; }
+@keyframes introFallback { to { opacity: 1; visibility: visible; } }
+
+/* Kapanış: her oyunun kendi hareketi, ardından perde açılır */
+.intro.is-out { pointer-events: none; animation: introOut .52s .42s cubic-bezier(.4, 0, .2, 1) forwards; }
+.intro.is-out .intro-panel, .intro.is-out .intro-brand { animation: introPanelOut .36s .12s ease forwards; }
+@keyframes introOut { to { opacity: 0; } }
+@keyframes introPanelOut { to { opacity: 0; transform: translateY(18px); } }
+.intro.is-out .intro-brand { animation-name: introBrandOut; }
+@keyframes introBrandOut { to { opacity: 0; transform: translate(-50%, -16px); } }
+
+/* ---------------- Crash: rampadan kalkan roket ---------------- */
+.intro-crash { --in-1: #9CD400; --in-2: #D8FF4A; --in-bg: radial-gradient(130% 78% at 50% 104%, #5A22D8 0%, #2A1190 30%, #110842 62%, #060318 100%); }
+.ic-stars { inset: -10% 0; background: radial-gradient(1.6px 1.6px at 12% 18%, #fff, transparent), radial-gradient(1.2px 1.2px at 28% 62%, #cfe3ff, transparent), radial-gradient(1.8px 1.8px at 44% 32%, #fff, transparent), radial-gradient(1.2px 1.2px at 61% 78%, #fff, transparent), radial-gradient(1.6px 1.6px at 76% 24%, #d9ccff, transparent), radial-gradient(1.2px 1.2px at 90% 54%, #fff, transparent), radial-gradient(1.1px 1.1px at 8% 86%, #fff, transparent), radial-gradient(1.4px 1.4px at 52% 8%, #cfe3ff, transparent); background-size: 260px 260px; opacity: .85; animation: icFall 7s linear infinite; }
+.ic-stars.is-near { background-size: 420px 420px; background-position: 90px 130px; opacity: .6; animation-duration: 3.2s; }
+@keyframes icFall { to { transform: translateY(260px); } }
+.ic-stars.is-near { animation-name: icFallNear; }
+@keyframes icFallNear { to { transform: translateY(420px); } }
+.ic-planet { left: 50%; bottom: -96vmin; width: 150vmin; height: 118vmin; margin-left: -75vmin; border-radius: 50%; background: radial-gradient(60% 40% at 50% 2%, #8E7BFF, transparent 70%), radial-gradient(circle at 50% 0%, #5A3BF0 0%, #2A1392 34%, #12073F 70%); box-shadow: 0 -8px 70px 6px rgba(120, 100, 255, .6), inset 0 26px 60px -10px rgba(150, 205, 255, .55); transform: translateY(calc(var(--p) * 20vmin)); }
+.ic-beam { left: 50%; bottom: -4%; width: 44vmin; height: 62%; margin-left: -22vmin; background: linear-gradient(0deg, rgba(255, 160, 60, .6), rgba(255, 90, 70, .16) 52%, transparent 88%); -webkit-mask: linear-gradient(90deg, transparent 6%, #000 50%, transparent 94%); mask: linear-gradient(90deg, transparent 6%, #000 50%, transparent 94%); transform-origin: 50% 100%; transform: perspective(60vmin) rotateX(34deg); opacity: calc(.15 + var(--p) * .85); }
+.ic-ship { left: 50%; bottom: calc(11% + var(--p) * 24%); width: clamp(120px, 42vmin, 232px); aspect-ratio: 3 / 4; transform: translateX(-50%); }
+.ic-rocket { position: absolute; inset: 0; animation: icShake .14s linear infinite; }
+.ic-rocket img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 18px 26px rgba(10, 0, 50, .55)); }
+@keyframes icShake { 0%, 100% { transform: translate(0, 0) rotate(-.35deg); } 25% { transform: translate(1px, -1px) rotate(.3deg); } 50% { transform: translate(-1px, 1px) rotate(-.2deg); } 75% { transform: translate(1px, 1px) rotate(.35deg); } }
+.ic-flame { position: absolute; left: 50%; top: 88%; width: 30%; height: 72%; margin-left: -15%; transform-origin: 50% 0; transform: scaleY(calc(.42 + var(--p) * .7)); }
+.ic-flame::before, .ic-flame::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 100%; border-radius: 46% 46% 50% 50% / 14% 14% 86% 86%; transform-origin: 50% 0; }
+.ic-flame::before { background: radial-gradient(60% 72% at 50% 4%, #FFE27A 0%, #FF9A1F 36%, #FF4A1F 64%, rgba(255, 20, 70, 0) 100%); filter: blur(3px); animation: icFlick .11s linear infinite alternate; }
+.ic-flame::after { left: 26%; right: 26%; height: 62%; background: radial-gradient(60% 80% at 50% 4%, #FFFFFF 0%, #FFF3B0 42%, rgba(255, 190, 40, 0) 100%); animation: icFlick .08s linear infinite alternate-reverse; }
+@keyframes icFlick { from { transform: scale(1, 1); } to { transform: scale(.9, 1.14); } }
+.ic-smoke { left: 50%; bottom: -6%; width: 0; height: 0; opacity: calc(1 - var(--p) * .55); }
+.ic-smoke i { position: absolute; width: 34vmin; height: 34vmin; margin: -17vmin; border-radius: 50%; background: radial-gradient(circle, rgba(214, 200, 255, .5), rgba(160, 130, 255, .18) 48%, transparent 70%); animation: icSmoke 1.9s ease-out infinite; }
+.ic-smoke i:nth-child(1) { --sx: -26vmin; } .ic-smoke i:nth-child(2) { --sx: 26vmin; animation-delay: -.5s; } .ic-smoke i:nth-child(3) { --sx: -14vmin; animation-delay: -1s; } .ic-smoke i:nth-child(4) { --sx: 14vmin; animation-delay: -1.4s; }
+@keyframes icSmoke { from { transform: scale(.35); opacity: .95; } to { transform: translate(var(--sx), -4vmin) scale(1.5); opacity: 0; } }
+.intro-crash.is-out .ic-ship { animation: icLaunch .72s cubic-bezier(.6, -.1, .9, .45) forwards; }
+@keyframes icLaunch { to { transform: translate(-50%, -128vh) scale(.86); } }
+.intro-crash.is-out .ic-flame { transform: scaleY(1.9); transition: transform .3s; }
+.intro-crash.is-out .ic-planet { transform: translateY(70vmin); transition: transform .8s cubic-bezier(.5, 0, .8, .4); }
+
+/* ---------------- Satranç: tahtaya inen taşlar ---------------- */
+.intro-chess { --in-1: #3FA9FF; --in-2: #9ADCFF; --in-bg: radial-gradient(90% 62% at 50% 58%, #2A5BE0 0%, #13308E 30%, #0A1747 60%, #04081C 100%); }
+.ih-rays { inset: -30%; background: repeating-conic-gradient(from 0deg at 50% 58%, rgba(255, 255, 255, .055) 0 7deg, transparent 7deg 18deg); -webkit-mask: radial-gradient(50% 50% at 50% 58%, #000, transparent); mask: radial-gradient(50% 50% at 50% 58%, #000, transparent); animation: ihTurn 40s linear infinite; transform-origin: 50% 58%; }
+@keyframes ihTurn { to { transform: rotate(1turn); } }
+.ih-world { left: 50%; top: 56%; width: min(82vmin, 640px); aspect-ratio: 1; transform: translate(-50%, -50%); }
+.ih-board { position: absolute; inset: 0; border-radius: 3%; transform: perspective(1100px) rotateX(61deg) rotateZ(calc(-14deg + var(--p) * 14deg)) scale(calc(.86 + var(--p) * .14)); background: repeating-conic-gradient(#CBDCFF 0 25%, #2B4FB4 0 50%) 0 0 / 25% 25%; box-shadow: 0 0 0 10px #15276B, 0 0 0 14px #E7B344, 0 0 90px 10px rgba(80, 150, 255, .55); opacity: calc(.35 + var(--p) * .65); }
+.ih-pc { position: absolute; left: var(--x); bottom: var(--b); width: var(--w); aspect-ratio: 1; --t: clamp(0, calc((var(--p) - var(--at)) * 9), 1); transform: translate(-50%, calc((var(--t) - 1) * 62vmin)); opacity: var(--t); }
+.ih-pc::before { content: ''; position: absolute; left: 14%; right: 14%; bottom: 1%; height: 17%; border-radius: 50%; background: radial-gradient(closest-side, rgba(2, 6, 30, .75), transparent); }
+.ih-pc::after { content: ''; position: absolute; inset: 0; background: url('/assets/img/games/pieces.webp') calc(var(--c) * 20%) calc(var(--r) * 100%) / 600% 200% no-repeat; }
+/* taş: --c sütun (ş v k f a p), --r satır (0 beyaz, 1 siyah), --at düşme eşiği */
+.ih-pc.is-br { --c: 2; --r: 1; --x: 13%; --b: 50%; --w: 25%; --at: .06; }
+.ih-pc.is-wq { --c: 1; --r: 0; --x: 71%; --b: 55%; --w: 30%; --at: .18; }
+.ih-pc.is-bn { --c: 4; --r: 1; --x: 89%; --b: 43%; --w: 26%; --at: .3; }
+.ih-pc.is-wb { --c: 3; --r: 0; --x: 29%; --b: 53%; --w: 27%; --at: .42; }
+.ih-pc.is-bk { --c: 0; --r: 1; --x: 50%; --b: 53%; --w: 34%; --at: .54; }
+.ih-pc.is-wn { --c: 4; --r: 0; --x: 24%; --b: 27%; --w: 31%; --at: .66; }
+.ih-pc.is-wk { --c: 0; --r: 0; --x: 60%; --b: 24%; --w: 40%; --at: .8; }
+.intro-chess.is-out .ih-world { animation: ihZoom .8s cubic-bezier(.5, 0, .75, 0) forwards; }
+@keyframes ihZoom { to { transform: translate(-50%, -50%) scale(2.3); opacity: 0; } }
+
+/* ---------------- Pişti: açılan kart yelpazesi ---------------- */
+.intro-pisti { --in-1: #F0B429; --in-2: #FFE08A; --in-bg: radial-gradient(86% 60% at 50% 52%, #17A06E 0%, #0B6B48 34%, #064030 62%, #02140E 100%); }
+.ip-felt { inset: 0; background: repeating-linear-gradient(45deg, rgba(255, 255, 255, .025) 0 2px, transparent 2px 9px); -webkit-mask: radial-gradient(70% 60% at 50% 52%, #000, transparent); mask: radial-gradient(70% 60% at 50% 52%, #000, transparent); }
+.ip-ring { left: 50%; top: 50%; width: min(96vmin, 680px); aspect-ratio: 1.5; border-radius: 50%; border: 2px solid rgba(243, 207, 114, .5); box-shadow: 0 0 60px rgba(243, 207, 114, .18), inset 0 0 70px rgba(0, 0, 0, .25); transform: translate(-50%, -50%) scale(calc(.8 + var(--p) * .2)); }
+.ip-fan { left: 50%; top: 45%; width: 0; height: 0; perspective: 1200px; }
+.ip-card { --w: clamp(84px, 25vmin, 152px); --t: clamp(0, calc((var(--p) - var(--at)) * 5.5), 1); --f: clamp(0, calc((var(--p) - var(--at) - .08) * 7), 1); position: absolute; left: 0; top: 0; width: var(--w); height: calc(var(--w) * 1.42); margin: calc(var(--w) * -.86) 0 0 calc(var(--w) * -.5); transform-origin: 50% 132%; transform-style: preserve-3d; opacity: min(1, calc(var(--t) * 4)); transform: translate(calc((1 - var(--t)) * 40vmin), calc((var(--t) - 1) * 58vmin)) rotate(calc(var(--a) * var(--t) + (1 - var(--t)) * 120deg)) rotateY(calc((1 - var(--f)) * 180deg)); }
+.ip-card::before, .ip-card::after { content: ''; position: absolute; inset: 0; border-radius: calc(var(--w) * .085); backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 14px 28px -10px rgba(0, 0, 0, .7); }
+.ip-card::before { background: url('/assets/img/games/intro-cards.webp') calc(var(--c) * 25%) 0 / 500% 100% no-repeat; }
+.ip-card::after { background: url('/assets/img/cards/back.webp') center / 100% 100% no-repeat; transform: rotateY(180deg); }
+.ip-card.c0 { --c: 0; --a: -28deg; --at: .04; } .ip-card.c1 { --c: 1; --a: -14deg; --at: .2; } .ip-card.c2 { --c: 2; --a: 0deg; --at: .36; } .ip-card.c3 { --c: 3; --a: 14deg; --at: .52; } .ip-card.c4 { --c: 4; --a: 28deg; --at: .68; }
+.ip-pot { left: 50%; bottom: 0; width: min(62vmin, 430px); aspect-ratio: 560 / 400; background: url('/assets/img/games/pot.webp') center / contain no-repeat; transform: translate(-50%, calc(-2% + (1 - var(--p)) * 40%)) scale(calc(.8 + var(--p) * .2)); opacity: calc(.15 + var(--p) * .85); }
+.intro-pisti.is-out .ip-fan { animation: ipGather .7s cubic-bezier(.5, 0, .8, .3) forwards; }
+@keyframes ipGather { 30% { transform: scale(1.14); } to { transform: translateY(-90vh) scale(.5) rotate(14deg); } }
+.intro-pisti.is-out .ip-pot { opacity: 0; transition: opacity .3s; }
+
+@media (max-height: 460px) { /* yatay telefon */
+  .intro { grid-template-rows: minmax(0, 1fr); grid-template-columns: 1fr min(380px, 46%); align-items: center; }
+  .intro-scene { height: 100%; }
+  .intro-brand { left: 24px; transform: none; }
+  .intro-panel { padding-bottom: 16px; }
+}
+.intro.is-calm .intro-scene { --p: 1; }
+.intro.is-calm.is-out { animation: introOut .24s forwards; }

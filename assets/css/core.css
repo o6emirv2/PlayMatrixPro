@@ -205,6 +205,13 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 :focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; border-radius: 6px; }
 button, a, .btn, [role="button"], label.switch, .tab { touch-action: manipulation; }
 
+/* Uygulama ekranları (ana sayfa, oyunlar, yönetim): çift dokunma, iki parmak ve basılı tutma ile yakınlaşma olmaz,
+   metin seçilip kopyalanamaz. Yazı alanları normal çalışır; kod ve kimlikler için "Kopyala" düğmeleri vardır. */
+[data-app] { touch-action: pan-x pan-y; -webkit-text-size-adjust: none; text-size-adjust: none; }
+[data-app] body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+[data-app] :is(input, textarea, [contenteditable='true'], .can-select) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+[data-app] :is(img, a, svg) { -webkit-user-drag: none; -webkit-touch-callout: none; }
+
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .skip-link { position: fixed; left: 12px; top: -60px; z-index: 3000; padding: 10px 16px; border-radius: 12px; background: var(--lime); color: var(--lime-ink); font-weight: 700; transition: top .2s; }
 .skip-link:focus { top: calc(var(--safe-t) + 10px); }
@@ -289,7 +296,7 @@ button, a, .btn, [role="button"], label.switch, .tab { touch-action: manipulatio
 }
 .icon-btn:hover { background: var(--glass-2); color: var(--text); }
 .icon-btn:active { transform: scale(.92); }
-.icon-btn .dot {
+.icon-btn .dot, .hud-btn .dot {
   position: absolute;
   top: 2px;
   right: 1px;
@@ -808,7 +815,7 @@ button, a, .btn, [role="button"], label.switch, .tab { touch-action: manipulatio
 .conn-pill.is-offline .conn-dot { background: var(--red); animation: none; }
 .conn-pill.is-ok .conn-dot { background: var(--mint); animation: none; }
 
-.delta-float { position: absolute; right: 6px; top: -6px; z-index: 5; padding: 3px 9px; border-radius: 999px; font-family: var(--font-ui); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; animation: deltaUp 1.4s cubic-bezier(.2, .8, .2, 1) forwards; }
+.delta-float { position: absolute; right: 6px; bottom: -4px; z-index: 5; padding: 3px 9px; border-radius: 999px; font-family: var(--font-ui); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; animation: deltaDrop 1.4s cubic-bezier(.2, .8, .2, 1) forwards; }
 .delta-float.is-up { color: #04190F; background: var(--mint); box-shadow: 0 6px 16px -6px rgba(61, 220, 151, .8); }
 .delta-float.is-down { color: #fff; background: rgba(240, 54, 95, .95); }
 
@@ -848,8 +855,31 @@ button, a, .btn, [role="button"], label.switch, .tab { touch-action: manipulatio
 .install-step { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; font-size: 14px; background: var(--bg-2); border: 1px solid var(--field-line); }
 .install-step .i { color: var(--lime); }
 .install-num { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 13px; font-weight: 800; color: var(--lime-ink); background: var(--lime); }
-.is-standalone body { -webkit-user-select: none; user-select: none; }
-.is-standalone input, .is-standalone textarea { -webkit-user-select: text; user-select: text; }
+
+/* ---------- Giriş ipucu balonu: misafir bir oyuna dokununca açılan giriş sayfasını gösterir ---------- */
+.gate-tip { position: fixed; z-index: 1250; left: 50%; top: var(--gt-y, 12px); display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; width: min(430px, calc(100vw - 24px)); padding: 12px 16px 12px 12px; border-radius: 20px; color: #15190A; background: linear-gradient(180deg, #F6FFD6 0%, #DDFF6B 100%); box-shadow: 0 26px 50px -16px rgba(0, 0, 0, .8), 0 0 46px -8px rgba(188, 237, 5, .75), inset 0 0 0 1px rgba(255, 255, 255, .7); transform: translateX(-50%); cursor: pointer; animation: gateTipIn .5s .16s var(--spring) backwards, gateTipNudge 1.3s .9s ease-in-out 2; }
+.gate-tip-ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 15px; color: #fff; background: linear-gradient(150deg, var(--c1), var(--c2)); box-shadow: 0 8px 16px -8px rgb(var(--cg) / .9), inset 0 1px 0 rgba(255, 255, 255, .5); }
+.gate-tip-ico .i { width: 22px; height: 22px; stroke-width: 2.4; }
+.gate-tip-text { display: grid; gap: 2px; min-width: 0; }
+.gate-tip-text strong { font-size: 16px; font-weight: 800; letter-spacing: -.015em; line-height: 1.2; }
+.gate-tip-text span { font-size: 13.5px; font-weight: 550; line-height: 1.38; color: #3A4420; }
+.gate-tip-arrow { position: absolute; left: 50%; bottom: -7px; width: 18px; height: 18px; margin-left: -9px; border-radius: 0 0 5px 0; background: #DDFF6B; transform: rotate(45deg); }
+.gate-tip.is-side { left: var(--gt-x, 24px); width: 348px; transform: none; animation-name: gateTipSide, gateTipNudgeSide; }
+.gate-tip.is-side .gate-tip-arrow { left: auto; right: -7px; bottom: auto; top: 26px; margin: 0; border-radius: 0 5px 0 0; background: #E6FF8C; }
+.gate-tip.is-free { top: calc(var(--safe-t) + 10px); }
+.gate-tip.is-free .gate-tip-arrow { display: none; }
+.gate-tip.is-leaving { animation: fadeOut .24s ease forwards; pointer-events: none; }
+@keyframes gateTipIn { from { opacity: 0; transform: translate(-50%, 18px) scale(.88); } }
+@keyframes gateTipSide { from { opacity: 0; transform: translateX(-22px) scale(.92); } }
+@keyframes gateTipNudge { 50% { transform: translate(-50%, 6px); } }
+@keyframes gateTipNudgeSide { 50% { transform: translateX(7px); } }
+/* Giriş sayfasının üstünde: girişten sonra açılacak oyun */
+.auth-game { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 13px; margin-bottom: 16px; padding: 9px 14px 9px 9px; border-radius: 18px; border: 1px solid rgb(var(--cg) / .5); background: linear-gradient(100deg, rgb(var(--cg) / .34), rgb(var(--cg) / .08)); }
+.auth-game img { width: 58px; height: 58px; border-radius: 13px; object-fit: cover; object-position: 50% 36%; }
+.auth-game span { display: grid; gap: 1px; }
+.auth-game small { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.auth-game strong { font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+.auth-game > .i { width: 20px; height: 20px; color: var(--c1); }
 
 /* ---------- Animasyonlar ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -872,7 +902,7 @@ button, a, .btn, [role="button"], label.switch, .tab { touch-action: manipulatio
 @keyframes vtIn { from { opacity: 0; transform: translateY(8px) scale(1.005); } }
 @keyframes progressGrow { 0% { width: 0; } 15% { width: 42%; } 100% { width: 94%; } }
 @keyframes pulseWarn { 50% { opacity: .35; } }
-@keyframes deltaUp { 0% { opacity: 0; transform: translateY(4px) scale(.9); } 15% { opacity: 1; transform: translateY(-8px) scale(1); } 75% { opacity: 1; transform: translateY(-16px); } 100% { opacity: 0; transform: translateY(-24px); } }
+@keyframes deltaDrop { 0% { opacity: 0; transform: translateY(-6px) scale(.9); } 15% { opacity: 1; transform: translateY(8px) scale(1); } 75% { opacity: 1; transform: translateY(12px); } 100% { opacity: 0; transform: translateY(20px); } }
 @keyframes walletGlowUp { 30% { box-shadow: 0 0 0 3px rgba(61, 220, 151, .35), 0 0 26px rgba(61, 220, 151, .3); } }
 @keyframes walletGlowDown { 30% { box-shadow: 0 0 0 3px rgba(240, 54, 95, .3); } }
 @keyframes bump { 40% { transform: scale(1.12); } }

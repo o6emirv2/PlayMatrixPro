@@ -1,26 +1,28 @@
-/* Satranç ve Pişti ortak masa istemcisi: lobi, masa kurma, bekleme odası, oyuncu koltukları, sonuç, rövanş, hazır mesajlar. */
-import { h, icon, qs, fmtNum, countdown, params, setParam, withLoading, replace, floorSafe, append, prefersReducedMotion } from '../core/dom.js?v=6';
-import { state, on, setInGame } from '../core/store.js?v=6';
-import { onSocket, request, onStatus } from '../core/socket.js?v=6';
-import { serverNow } from '../core/config.js?v=6';
-import { toast, confirmDialog, avatar, errorState, pushLayer } from '../core/ui.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { refreshProfile } from '../core/app.js?v=6';
-import { animateNumber } from '../core/appshell.js?v=6';
-import { sound } from '../core/sound.js?v=6';
-import { confetti, celebrate } from '../core/fx.js?v=6';
-import { openAuth, openUsernameSetup, openBanned } from '../home/authui.js?v=6';
-import { initGame } from './shell.js?v=6';
+/* Satranç ve Pişti ortak istemcisi. Üç ekran: lobi (oda kurma) → oda (rakip bekleme) → oyun (yalnızca masa ya da tahta).
+   Oyun ekranında site çubuğu ve yan panel yoktur; menü, mesaj, sonuç ve rövanş masanın üstünde açılır. */
+import { h, icon, qs, fmtNum, fmtShort, countdown, params, setParam, withLoading, replace, floorSafe, append, prefersReducedMotion } from '../core/dom.js?v=7';
+import { state, on, setInGame } from '../core/store.js?v=7';
+import { onSocket, request, onStatus } from '../core/socket.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
+import { toast, confirmDialog, avatar, errorState, pushLayer, openMenu, openDrawer, closeDrawer } from '../core/ui.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { refreshProfile } from '../core/app.js?v=7';
+import { animateNumber } from '../core/appshell.js?v=7';
+import { sound } from '../core/sound.js?v=7';
+import { confetti, celebrate } from '../core/fx.js?v=7';
+import { introDone, afterIntro } from './intro.js?v=7';
+import { initGame, commonMenu, paintDots } from './shell.js?v=7';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER_LABEL = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
 const CANCEL_TEXT = {
-  expired: 'Masa 10 dakika içinde dolmadığı için kapandı. Bahsin iade edildi.',
-  host_left: 'Bağlantın koptuğu için masa kapandı. Bahsin iade edildi.',
-  maintenance: 'Oyun bakıma alındığı için masa kapandı. Bahsin iade edildi.',
-  server: 'Sunucu bakımı nedeniyle masa kapandı. Bahsin iade edildi.',
-  admin: 'Masa yönetici tarafından kapatıldı. Bahsin iade edildi.'
+  expired: 'Oda 10 dakika içinde dolmadığı için kapandı. Bahsin iade edildi.',
+  host_left: 'Bağlantın koptuğu için oda kapandı. Bahsin iade edildi.',
+  maintenance: 'Oyun bakıma alındığı için oda kapandı. Bahsin iade edildi.',
+  server: 'Sunucu bakımı nedeniyle oda kapandı. Bahsin iade edildi.',
+  admin: 'Oda yönetici tarafından kapatıldı. Bahsin iade edildi.'
 };
+const SPLASH_MS = 1500;
 const fmtX = (n) => `${String(Math.round(Number(n || 0) * 100) / 100).replace('.', ',')}x`;
 const fmtRake = (n) => `%${String(n).replace('.', ',')}`;
 
@@ -34,7 +36,7 @@ export function ruleText(c) {
     else bot = `Bahisli bot oyunlarında botun gücünü seviyen belirler: seviyen yükseldikçe bot güçlenir.${b.allowHarder ? ' İstersen daha zor bir botu seçip daha yüksek çarpanla oynayabilirsin.' : ''}`;
   }
   return {
-    bet: c.minBet ? `Bahis en az ${fmtNum(c.minBet)}, en çok ${fmtNum(c.maxBet)} MC'dir.` : 'Bahis sınırları masa kurarken görünür.',
+    bet: c.minBet ? `Bahis en az ${fmtNum(c.minBet)}, en çok ${fmtNum(c.maxBet)} MC'dir.` : 'Bahis sınırları oda kurarken görünür.',
     prize: `Oyuncuya karşı kazanan iki bahsin toplamını alır${c.rakePct ? `; toplamdan ${fmtRake(c.rakePct)} masa payı düşülür` : ''}. Bota karşı kazanırsan bahsin, botun kademe çarpanıyla ödenir.`,
     bot
   };
@@ -46,9 +48,9 @@ export function ruleText(c) {
  * @param {string} o.title
  * @param {(cfg)=>Array} o.rules        Kurallar; bahis ve süre sınırları yönetici ayarından yazılır
  * @param {string} o.tagline            Lobi başlığının altındaki tek cümle
- * @param {()=>Node[]} o.art            Lobi başlığının yanındaki süs (taşlar ya da kartlar)
- * @param {(cfg)=>string} o.settingsText Masa ayarlarının kısa özeti (ör. "10 dk + 0 sn")
- * @param {object} o.ui                 Oyuna özel arayüz: { mount(stage, ctx), update(view, ctx), unmount(), seatExtra(player, view, ctx), sidePanel(view, ctx), actions(view, ctx), resultExtra(view, ctx), resultDelay(view) }
+ * @param {(cfg)=>string} o.settingsText Oda ayarlarının kısa özeti (ör. "10 dk + 0 sn")
+ * @param {object} o.ui                 Oyuna özel arayüz: { mount(stage, ctx), update(view, ctx), unmount(), isTurn, canAbort, status(view) → [yazı, durum],
+ *                                      seatExtra(player, view, ctx), strip?, tools?, dock?, menu?, details? (view, ctx), resultScore?, resultExtra?, resultDelay? }
  */
 /** Oyunun bitiş nedeni, oyuncunun gözünden. */
 export function reasonText(v) {
@@ -66,8 +68,8 @@ export function createTableClient(o) {
   const { game, title, ui } = o;
   const S = {
     view: null, lobby: [], live: null, emotes: [], hello: false, linked: false, helloError: null,
-    mode: 'bot', bet: 0, tier: '', practice: false,
-    mounted: false, els: {}, pendingParams: true, resultId: '', resultHidden: false, incomingSeen: false, resultFor: '', resultAt: 0, resultTimer: 0, setupKey: '', timers: new Set()
+    mode: 'bot', bet: 0, tier: '', practice: false, screen: '', details: null,
+    mounted: false, els: {}, pendingParams: true, resultId: '', resultHidden: false, incomingSeen: false, resultFor: '', resultAt: 0, resultTimer: 0, splashEnd: 0, setupKey: '', timers: new Set()
   };
   const main = qs('#tbMain');
   const cfg = () => state.config?.games?.[game] || null;
@@ -75,16 +77,10 @@ export function createTableClient(o) {
   const loggedIn = () => state.auth.status === 'ready' && !!state.profile;
   /** Oyuncuya karşı masada kazananın aldığı tutar (sunucudaki prizeFor ile aynı yuvarlama). */
   const tablePrize = (bet) => floorSafe((2 * bet * (100 - (cfg()?.rakePct || 0))) / 100);
+  const rules = () => o.rules(cfg() || {});
   const closed = () => { const c = cfg(); const m = state.config?.maintenance; return !!c && (!c.enabled || !!m?.games?.[game] || !!m?.site); };
 
   /* ------------------------------ Yardımcılar ------------------------------ */
-  function needLogin() {
-    if (state.auth.status === 'needsProfile') { openUsernameSetup(); return true; }
-    if (state.auth.status === 'banned') { openBanned(); return true; }
-    if (!loggedIn()) { openAuth('login'); return true; }
-    return false;
-  }
-
   async function act(event, payload = {}, { quiet = false } = {}) {
     const res = await request(`${game}:${event}`, payload, 15000);
     if (!res.ok && !quiet) toast({ title: res.message || 'İşlem tamamlanamadı.', tone: 'error' });
@@ -134,13 +130,17 @@ export function createTableClient(o) {
     const free = S.mode === 'bot' && S.practice;
     const short = !free && loggedIn() && state.profile.balance < S.bet;
     el.classList.toggle('is-short', short);
-    if (free) { replace(el, icon('shield-check'), h('span', {}, 'Antrenman oyunu: bakiye değişmez, seviyeye sayılmaz.')); return; }
-    if (short) { replace(el, icon('circle-alert'), h('span', {}, `Bakiyen (${fmtNum(state.profile.balance)} MC) bu bahis için yetersiz. Daha düşük bahis seç${c.bot?.practice ? ' ya da antrenman oyna' : ''}.`)); return; }
+    el.classList.toggle('is-free', free);
+    const put = (pic, small, big, note) => {
+      replace(el, pic, h('span', { class: 'tb-prize-text' }, h('small', {}, small), h('strong', {}, big)));
+      qs('#tbPrizeNote').textContent = note;
+    };
+    if (free) { put(icon('shield-check'), 'Antrenman', 'Bahissiz', 'Bakiyen değişmez, oyun seviyene sayılmaz.'); return; }
+    if (short) { put(icon('circle-alert'), 'Bakiyen yetersiz', `${fmtNum(state.profile.balance)} MC`, `Daha düşük bahis seç${c.bot?.practice ? ' ya da antrenman oyna' : ''}.`); return; }
     const p = S.mode === 'bot' ? c.bot?.payouts?.[tierOptions().selected] || 0 : 0;
     const prize = S.mode === 'bot' ? floorSafe(S.bet * p) : tablePrize(S.bet);
-    const note = S.mode === 'bot' ? `Çarpan ${fmtX(p)}. Beraberlikte bahsin iade edilir.`
-      : `${c.rakePct ? `${fmtRake(c.rakePct)} masa payı düşülür. ` : ''}Beraberlikte bahisler iade edilir.`;
-    replace(el, icon('trophy'), h('span', {}, h('strong', {}, `Kazanırsan ${fmtNum(prize)} MC`), note));
+    put(h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), 'Kazanırsan', `${fmtNum(prize)} MC`,
+      S.mode === 'bot' ? `Çarpan ${fmtX(p)}. Beraberlikte bahsin iade edilir.` : `${c.rakePct ? `${fmtRake(c.rakePct)} masa payı düşülür. ` : ''}Beraberlikte bahisler iade edilir.`);
   }
 
   function seatPlayer(view, top) {
@@ -154,28 +154,32 @@ export function createTableClient(o) {
   /* ------------------------------ Lobi ------------------------------ */
   function renderLobby() {
     unmountPlay();
-    const c = cfg();
-    const lobby = h('section', { class: 'tb-lobby' });
-    const head = h('header', { class: `tb-hero tb-hero-${game}` },
-      h('div', { class: 'tb-hero-text' },
-        h('div', { class: 'tb-live', id: 'tbLive' }, liveText()),
-        h('h1', { class: 'tb-title display' }, title),
-        h('p', { class: 'tb-tagline' }, o.tagline)),
-      o.art ? h('div', { class: 'tb-hero-art', 'aria-hidden': 'true' }, o.art()) : null);
     const setup = h('div', { class: 'panel tb-setup', id: 'tbSetup' });
-    const side = h('div', { class: 'tb-side-col' },
-      h('div', { class: 'panel tb-record', id: 'tbRecord', hidden: true }),
-      h('div', { class: 'panel tb-open' },
-        h('div', { class: 'tb-card-head' }, h('h2', {}, 'Açık masalar'), h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Listeyi yenile', title: 'Yenile', on: { click: async (e) => { const b = e.currentTarget; b.classList.add('is-spinning'); const r = await refreshLobby(); b.classList.remove('is-spinning'); if (!r.ok) toast({ title: 'Masalar yenilenemedi', body: r.message, tone: 'error' }); } } }, icon('refresh-cw'))),
-        h('div', { class: 'room-list', id: 'tbRooms' })),
-      h('form', { class: 'panel tb-code', on: { submit: (e) => { e.preventDefault(); joinByCode(qs('#tbCodeInput').value); } } },
-        h('label', { class: 'tb-card-head', for: 'tbCodeInput' }, h('h2', {}, 'Kodla katıl')),
-        h('p', { class: 'muted small' }, 'Arkadaşının paylaştığı 6 karakterli masa kodunu yaz.'),
-        h('div', { class: 'tb-code-row' },
-          h('input', { class: 'input tb-code-input', id: 'tbCodeInput', maxlength: '6', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ÖR. K7M2QX', 'aria-label': 'Masa kodu' }),
-          h('button', { class: 'btn btn-line', type: 'submit' }, 'Katıl'))));
-    lobby.append(head, h('div', { class: 'tb-lobby-grid' }, setup, side));
-    show('lobby', lobby);
+    const reload = async (e) => {
+      const b = e.currentTarget;
+      b.classList.add('is-spinning');
+      const r = await refreshLobby();
+      b.classList.remove('is-spinning');
+      if (!r.ok) toast({ title: 'Odalar yenilenemedi', body: r.message, tone: 'error' });
+    };
+    show('lobby', h('section', { class: 'tb-lobby' },
+      h('header', { class: 'tb-hero' },
+        h('span', { class: 'tb-hero-pic', 'aria-hidden': 'true' }),
+        h('div', { class: 'tb-hero-text' },
+          h('div', { class: 'tb-live', id: 'tbLive' }, liveText()),
+          h('h1', { class: 'tb-title display' }, title),
+          h('p', { class: 'tb-tagline' }, o.tagline))),
+      h('div', { class: 'tb-lobby-grid' }, setup,
+        h('div', { class: 'tb-side-col' },
+          h('div', { class: 'panel tb-open' },
+            h('div', { class: 'tb-card-head' }, h('h2', {}, 'Açık odalar'), h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Listeyi yenile', on: { click: reload } }, icon('refresh-cw'))),
+            h('div', { class: 'room-list', id: 'tbRooms' })),
+          h('form', { class: 'panel tb-code', on: { submit: (e) => { e.preventDefault(); joinByCode(qs('#tbCodeInput').value); } } },
+            h('label', { class: 'tb-card-head', for: 'tbCodeInput' }, h('h2', {}, 'Kodla katıl')),
+            h('div', { class: 'tb-code-row' },
+              h('input', { class: 'input tb-code-input', id: 'tbCodeInput', maxlength: '6', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'Oda kodu' }),
+              h('button', { class: 'btn btn-gold', type: 'submit' }, 'Katıl'))),
+          h('div', { class: 'panel tb-record', id: 'tbRecord', hidden: true })))));
     paintSetup();
     paintRecord();
     paintRooms();
@@ -199,8 +203,8 @@ export function createTableClient(o) {
 
   function liveText() {
     const l = S.live;
-    if (!l) return 'Masalar yükleniyor';
-    return `${fmtNum(l.openRooms || 0)} açık masa, ${fmtNum(l.playing || 0)} oyun sürüyor`;
+    if (!l) return 'Odalar yükleniyor';
+    return `${fmtNum(l.openRooms || 0)} açık oda, ${fmtNum(l.playing || 0)} oyun sürüyor`;
   }
 
   function paintSetup() {
@@ -219,69 +223,80 @@ export function createTableClient(o) {
     if (S.mode === 'bot' && !c.bot.enabled) S.practice = true;
     if (S.mode === 'bot' && !c.bot.practice) S.practice = false;
     const modes = [
-      { id: 'bot', ic: 'bot', name: 'Bota karşı', sub: 'Hemen başla, zorluğu seviyen belirler', hidden: !botOn },
-      { id: 'public', ic: 'users', name: 'Açık masa', sub: 'Lobideki oyuncularla eşleş' },
-      { id: 'private', ic: 'lock', name: 'Özel masa', sub: 'Kodla ya da davetle arkadaşınla' }
+      { id: 'bot', ic: 'bot', name: 'Bota karşı', sub: 'Beklemeden başla', hidden: !botOn },
+      { id: 'public', ic: 'users', name: 'Açık oda', sub: 'Lobiden rakip gelir' },
+      { id: 'private', ic: 'lock', name: 'Özel oda', sub: 'Kodla arkadaşın gelir' }
     ].filter((m) => !m.hidden);
     const modeGrid = h('div', { class: 'mode-grid', role: 'radiogroup', 'aria-label': 'Rakip türü' }, modes.map((m) => h('button', {
-      class: 'mode', type: 'button', role: 'radio', 'aria-checked': String(S.mode === m.id), 'aria-pressed': String(S.mode === m.id),
-      on: { click: () => { S.mode = m.id; savePrefs(); paintSetup(); } }
+      class: 'mode', type: 'button', role: 'radio', 'aria-checked': String(S.mode === m.id),
+      on: { click: () => { S.mode = m.id; sound.play('click'); savePrefs(); paintSetup(); } }
     }, icon(m.ic), h('strong', {}, m.name), h('span', {}, m.sub))));
 
-    const amountInput = h('input', { type: 'number', inputmode: 'numeric', min: String(c.minBet), max: String(c.maxBet), step: '100', value: String(S.bet), 'aria-label': 'Bahis miktarı' });
-    const setBet = (v) => { S.bet = clampBet(v); amountInput.value = String(S.bet); savePrefs(); paintPrize(); };
-    amountInput.addEventListener('change', () => setBet(amountInput.value));
-    amountInput.addEventListener('focus', () => amountInput.select());
-    // Küsuratlı tutar bir sonraki yuvarlak basamağa oturur (ör. 730 → 800, geri 700)
-    const step = (dir) => { const s = S.bet + dir >= 2000 ? 500 : 100; setBet(dir > 0 ? Math.floor(S.bet / s) * s + s : Math.ceil(S.bet / s) * s - s); };
-    const showBet = !(S.mode === 'bot' && S.practice);
-    const betBlock = showBet ? h('div', { class: 'tb-field' },
-      h('div', { class: 'tb-field-head' }, h('span', { class: 'mini-label' }, 'Bahis'), h('span', { class: 'faint small' }, `${fmtNum(c.minBet)} – ${fmtNum(c.maxBet)} MC`)),
-      h('div', { class: 'amount' },
-        h('button', { type: 'button', 'aria-label': 'Azalt', on: { click: () => step(-1) } }, '−'),
-        amountInput,
-        h('button', { type: 'button', 'aria-label': 'Artır', on: { click: () => step(1) } }, '+')),
-      h('div', { class: 'quick' },
-        h('button', { type: 'button', on: { click: () => setBet(c.minBet) } }, 'En az'),
-        h('button', { type: 'button', on: { click: () => setBet(S.bet / 2) } }, '½'),
-        h('button', { type: 'button', on: { click: () => setBet(S.bet * 2) } }, '2×'),
-        h('button', { type: 'button', on: { click: () => setBet(Math.min(c.maxBet, state.profile?.balance || c.maxBet)) } }, 'En çok'))) : null;
+    let betBlock = null;
+    if (!(S.mode === 'bot' && S.practice)) {
+      const input = h('input', { type: 'number', inputmode: 'numeric', min: String(c.minBet), max: String(c.maxBet), step: '100', value: String(S.bet), 'aria-label': 'Bahis miktarı' });
+      const chips = stakeChips(c).map((v, i) => h('button', { class: `cchip is-c${(i % 5) + 1}`, type: 'button', data: { v: String(v) }, 'aria-label': `${fmtNum(v)} MC`, on: { click: () => { setBet(v); sound.play('click'); } } }, h('span', {}, fmtShort(v))));
+      const setBet = (v) => {
+        S.bet = clampBet(v); input.value = String(S.bet); savePrefs(); paintPrize();
+        for (const el of chips) el.setAttribute('aria-pressed', String(Number(el.dataset.v) === S.bet));
+      };
+      input.addEventListener('change', () => setBet(input.value));
+      input.addEventListener('focus', () => input.select());
+      // Küsuratlı tutar bir sonraki yuvarlak basamağa oturur (ör. 730 → 800, geri 700)
+      const step = (dir) => { const s = S.bet + dir >= 2000 ? 500 : 100; setBet(dir > 0 ? Math.floor(S.bet / s) * s + s : Math.ceil(S.bet / s) * s - s); };
+      setBet(S.bet);
+      betBlock = h('div', { class: 'tb-field' },
+        h('div', { class: 'tb-field-head' }, h('span', { class: 'mini-label' }, 'Bahis'), h('span', { class: 'faint small' }, `${fmtNum(c.minBet)} – ${fmtNum(c.maxBet)} MC`)),
+        h('div', { class: 'tb-bet' },
+          h('div', { class: 'amount' },
+            h('button', { type: 'button', 'aria-label': 'Azalt', on: { click: () => step(-1) } }, icon('minus')),
+            input,
+            h('button', { type: 'button', 'aria-label': 'Artır', on: { click: () => step(1) } }, icon('plus'))),
+          h('div', { class: 'tb-chips', role: 'group', 'aria-label': 'Hazır bahisler' }, chips)));
+    }
 
     let botBlock = null;
     if (S.mode === 'bot') {
       const t = tierOptions();
       S.tier = t.selected;
       const b = c.bot;
-      const note = S.practice ? 'Antrenmanda istediğin bot gücünü seçebilirsin.'
-        : b.mode === 'level' ? `Seviye ${myLevel()} için bot gücün: ${TIER_LABEL[baseTier()]}.${b.allowHarder ? ' Daha zor botu seçip daha yüksek çarpanla oynayabilirsin.' : ''} Seviyen yükseldikçe bot da güçlenir.`
-          : b.mode === 'fixed' ? `Tüm oyuncular ${TIER_LABEL[b.defaultLevel]} bota karşı oynar.` : 'Bot gücünü seçebilirsin; zor bot daha yüksek çarpan öder.';
+      const note = S.practice ? 'Antrenmanda istediğin gücü seçebilirsin.'
+        : b.mode === 'level' ? `Seviye ${myLevel()} için bot gücün ${TIER_LABEL[baseTier()]}.${b.allowHarder ? ' Daha zorunu seçersen çarpan yükselir.' : ' Seviyen yükseldikçe bot da güçlenir.'}`
+          : b.mode === 'fixed' ? `Tüm oyuncular ${TIER_LABEL[b.defaultLevel]} bota karşı oynar.` : 'Zor bot daha yüksek çarpan öder.';
       botBlock = h('div', { class: 'tb-field' },
         h('div', { class: 'tb-field-head' }, h('span', { class: 'mini-label' }, 'Bot gücü'),
           (b.enabled && b.practice) ? h('label', { class: 'switch-row small' },
-            h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: S.practice, on: { change: (e) => { S.practice = e.target.checked; savePrefs(); paintSetup(); } } }), h('span')),
-            h('span', {}, 'Antrenman (bahissiz)')) : null),
-        h('div', { class: 'level-grid tb-tiers' }, t.list.map((x) => h('button', {
-          class: `level-opt tb-tier is-${x.tier}`, type: 'button', disabled: !x.enabled, 'aria-pressed': String(x.tier === t.selected),
+            h('span', {}, 'Bahissiz antrenman'),
+            h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: S.practice, on: { change: (e) => { S.practice = e.target.checked; savePrefs(); paintSetup(); } } }), h('span'))) : null),
+        h('div', { class: 'tb-tiers' }, t.list.map((x) => h('button', {
+          class: `tb-tier is-${x.tier}`, type: 'button', disabled: !x.enabled, 'aria-pressed': String(x.tier === t.selected),
           title: x.locked ? 'Seviyen bu kademeyi geçti' : !x.enabled ? 'Bu kademe şu an kapalı' : undefined,
-          on: { click: () => { S.tier = x.tier; savePrefs(); paintSetup(); } }
-        }, h('span', {}, TIER_LABEL[x.tier]), !S.practice ? h('small', {}, fmtX(b.payouts?.[x.tier])) : null, x.locked ? icon('lock', 'i-xs') : null))),
+          on: { click: () => { S.tier = x.tier; sound.play('click'); savePrefs(); paintSetup(); } }
+        }, h('i', { class: 'tb-bars', 'aria-hidden': 'true' }), h('span', {}, TIER_LABEL[x.tier]), !S.practice ? h('small', {}, fmtX(b.payouts?.[x.tier])) : null, x.locked ? icon('lock', 'i-xs') : null))),
         h('p', { class: 'faint small tb-note' }, note));
     }
 
-    const cta = h('div', { class: 'tb-cta' });
-    if (S.mode === 'bot') cta.append(h('button', { class: 'btn btn-gold btn-lg', type: 'button', on: { click: (e) => startBot(e.currentTarget) } }, icon('bot'), 'Oyunu başlat'));
-    else if (S.mode === 'public') cta.append(
-      h('button', { class: 'btn btn-gold btn-lg', type: 'button', on: { click: (e) => quick(e.currentTarget) } }, icon('zap'), 'Hızlı eşleş'),
-      h('button', { class: 'btn btn-line btn-lg', type: 'button', on: { click: (e) => createTable(e.currentTarget, 'public') } }, icon('plus'), 'Masa aç'));
-    else cta.append(h('button', { class: 'btn btn-gold btn-lg', type: 'button', on: { click: (e) => createTable(e.currentTarget, 'private') } }, icon('lock'), 'Özel masa oluştur'));
+    const roomNote = { public: 'Hızlı eşleş aynı bahisli açık bir odaya sokar; yoksa senin için oda açar.', private: 'Oda kodunu paylaştığın arkadaşın girince oyun başlar.' }[S.mode];
+    const go = (ic, text, fn, cls = 'btn-gold') => h('button', { class: `btn ${cls} btn-lg`, type: 'button', on: { click: (e) => fn(e.currentTarget) } }, icon(ic), text);
+    const cta = h('div', { class: 'tb-cta' },
+      S.mode === 'bot' ? go('play-f', 'Oyunu başlat', startBot)
+        : S.mode === 'public' ? [go('zap', 'Hızlı eşleş', quick), go('plus', 'Oda aç', (b) => createTable(b, 'public'), 'btn-line')]
+          : go('lock', 'Özel oda kur', (b) => createTable(b, 'private')));
 
-    replace(box, 
-      h('div', { class: 'tb-card-head' }, h('h2', {}, 'Masa kur'), h('span', { class: 'chip' }, icon('clock', 'i-xs'), o.settingsText(c))),
-      modeGrid, betBlock, botBlock,
-      h('p', { class: 'tb-prize', id: 'tbPrize' }),
-      cta,
-      S.mode === 'public' ? h('p', { class: 'faint small' }, 'Hızlı eşleş aynı bahisli açık bir masaya oturtur; yoksa senin için masa açar.') : null);
+    replace(box,
+      h('div', { class: 'tb-card-head' }, h('h2', {}, 'Oda kur'), h('span', { class: 'chip' }, icon('clock', 'i-xs'), o.settingsText(c))),
+      modeGrid, roomNote ? h('p', { class: 'faint small tb-note' }, roomNote) : null, betBlock, botBlock,
+      h('div', { class: 'tb-foot' }, h('div', { class: 'tb-prize', id: 'tbPrize' }), cta),
+      h('p', { class: 'faint small tb-note', id: 'tbPrizeNote' }));
     paintPrize();
+  }
+
+  /** Yönetimdeki bahis aralığından en çok beş pul: en az, en çok ve aradaki yuvarlak tutarlar. */
+  function stakeChips({ minBet, maxBet }) {
+    const round = [];
+    for (let p = 1; p < maxBet; p *= 10) for (const k of [1, 2.5, 5]) { const v = k * p; if (Number.isInteger(v) && v > minBet && v < maxBet) round.push(v); }
+    const mid = round.length <= 3 ? round : [0, 1, 2].map((i) => round[Math.round((i * (round.length - 1)) / 2)]);
+    return [...new Set([minBet, ...mid, maxBet])];
   }
 
   function paintRooms() {
@@ -293,16 +308,16 @@ export function createTableClient(o) {
       return;
     }
     if (!S.lobby.length) {
-      replace(list, h('div', { class: 'empty tb-empty' }, icon('users'), h('strong', {}, 'Şu an açık masa yok'), h('p', { class: 'muted small' }, 'İlk masayı sen aç; biri oturduğunda oyun başlar.')));
+      replace(list, h('div', { class: 'empty tb-empty' }, icon('users'), h('strong', {}, 'Şu an açık oda yok'), h('p', { class: 'muted small' }, 'İlk odayı sen aç; biri girdiğinde oyun başlar.')));
       return;
     }
     replace(list, ...S.lobby.map((t) => {
       const mine = t.host?.uid === me();
       return h('div', { class: 'room' },
-        avatar({ avatar: t.host?.avatar, frame: t.host?.frame, size: 38 }),
+        avatar({ avatar: t.host?.avatar, frame: t.host?.frame, size: 42 }),
         h('div', { class: 'tb-room-meta' }, h('div', { class: 'room-name' }, t.host?.username || 'Oyuncu'), h('div', { class: 'room-sub' }, `Seviye ${t.host?.level || 1}`)),
         h('div', { class: 'room-bet' }, fmtNum(t.bet), h('small', {}, ' MC')),
-        h('button', { class: `btn btn-sm ${mine ? 'btn-line' : 'btn-gold'}`, type: 'button', disabled: mine, on: { click: (e) => joinTable(e.currentTarget, t) } }, mine ? 'Senin' : 'Otur'));
+        h('button', { class: `btn btn-sm ${mine ? 'btn-line' : 'btn-gold'}`, type: 'button', disabled: mine, on: { click: (e) => joinTable(e.currentTarget, t) } }, mine ? 'Senin' : 'Gir'));
     }));
   }
 
@@ -314,18 +329,15 @@ export function createTableClient(o) {
 
   /* ------------------------------ Lobi işlemleri ------------------------------ */
   async function startBot(btn) {
-    if (needLogin()) return;
     await withLoading(btn, () => act('bot', { bet: S.bet, tier: S.tier, practice: S.practice }));
   }
   async function quick(btn) {
-    if (needLogin()) return;
     await withLoading(btn, async () => {
       const r = await act('quick', { bet: S.bet });
-      if (r.ok && r.matched === false) toast({ title: 'Masan açıldı', body: 'Aynı bahisle oturan ilk oyuncuyla oyun başlayacak.', tone: 'info' });
+      if (r.ok && r.matched === false) toast({ title: 'Odan açıldı', body: 'Aynı bahisle giren ilk oyuncuyla oyun başlayacak.', tone: 'info' });
     });
   }
   async function createTable(btn, visibility, invite = '') {
-    if (needLogin()) return;
     await withLoading(btn, async () => {
       const r = await act('create', { bet: S.bet, visibility, invite: invite || undefined });
       if (r.ok && r.inviteError) toast({ title: 'Davet gönderilemedi', body: r.inviteError, tone: 'error' });
@@ -333,58 +345,60 @@ export function createTableClient(o) {
     });
   }
   async function joinTable(btn, t) {
-    if (needLogin()) return;
-    const ok = await confirmDialog({ title: 'Masaya otur', body: `${t.host?.username || 'Oyuncu'} ile ${fmtNum(t.bet)} MC bahisli oyuna başlamak üzeresin. Kazanan ${fmtNum(tablePrize(t.bet))} MC alır.`, confirmText: 'Otur ve başla' });
+    const ok = await confirmDialog({ title: 'Odaya gir', body: `${t.host?.username || 'Oyuncu'} ile ${fmtNum(t.bet)} MC bahisli oyuna başlamak üzeresin. Kazanan ${fmtNum(tablePrize(t.bet))} MC alır.`, confirmText: 'Gir ve başla' });
     if (!ok) return;
     await withLoading(btn, async () => { const r = await act('join', { id: t.id }); if (!r.ok) refreshLobby(); });
   }
   async function joinByCode(raw) {
     const code = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length < 4) { toast({ title: 'Masa kodunu kontrol et', body: 'Kod 6 karakterden oluşur.', tone: 'error' }); return; }
-    if (needLogin()) return;
+    if (code.length < 4) { toast({ title: 'Oda kodunu kontrol et', body: 'Kod 6 karakterden oluşur.', tone: 'error' }); return; }
     const p = await request(`${game}:peek`, { code });
-    if (!p.ok) { toast({ title: p.message || 'Masa bulunamadı.', tone: 'error' }); return; }
+    if (!p.ok) { toast({ title: p.message || 'Oda bulunamadı.', tone: 'error' }); return; }
     const t = p.table;
-    if (t.status !== 'waiting') { toast({ title: 'Bu masa doldu ya da kapandı.', tone: 'error' }); return; }
-    if (t.host?.uid === me()) { toast({ title: 'Bu senin masan.', tone: 'info' }); return; }
-    const ok = await confirmDialog({ title: `${t.host?.username || 'Oyuncu'} seni bekliyor`, body: `${fmtNum(t.bet)} MC bahisli ${title} masası. Kazanan ${fmtNum(t.prize)} MC alır. Oturduğunda bahsin emanete alınır.`, confirmText: 'Otur ve başla' });
+    if (t.status !== 'waiting') { toast({ title: 'Bu oda doldu ya da kapandı.', tone: 'error' }); return; }
+    if (t.host?.uid === me()) { toast({ title: 'Bu senin odan.', tone: 'info' }); return; }
+    const ok = await confirmDialog({ title: `${t.host?.username || 'Oyuncu'} seni bekliyor`, body: `${fmtNum(t.bet)} MC bahisli ${title} odası. Kazanan ${fmtNum(t.prize)} MC alır. Girdiğinde bahsin emanete alınır.`, confirmText: 'Gir ve başla' });
     if (!ok) return;
     await act('join', { code });
   }
 
-  /** Ekran değişince sayfa başa döner: lobide aşağı kaydırmış oyuncu masanın ortasından başlamasın. */
+  /** Ekranı değiştirir. Oyun ekranında site çubuğu gizlenir ve sayfa kaymaz (stil, body[data-screen] değerine bakar). */
   function show(name, node) {
+    closeDrawer();
     replace(main, node);
     if (S.screen && S.screen !== name) window.scrollTo(0, 0);
     S.screen = name;
+    document.body.dataset.screen = name;
   }
 
-  /* ------------------------------ Bekleme odası ------------------------------ */
-  function renderWaiting(view) {
+  /* ------------------------------ Oda: rakip bekleniyor ------------------------------ */
+  function renderRoom(view) {
     unmountPlay();
     const link = `${location.origin}/games/${game}/?join=${view.code}`;
     const copy = async (text, label) => {
       try { await navigator.clipboard.writeText(text); toast({ title: `${label} kopyalandı`, tone: 'ok', timeout: 2200 }); }
       catch (_) { toast({ title: 'Kopyalanamadı', body: text, tone: 'error' }); }
     };
-    const invites = h('div', { class: 'tb-invites', id: 'tbInvites' }, h('div', { class: 'skel tb-skel-row' }));
-    const timer = h('span', { class: 'num' }, countdown(view.waitUntil - serverNow()));
-    const wrap = h('section', { class: 'tb-wait panel' },
-      h('div', { class: 'waiting' },
-        h('span', { class: 'tb-radar', 'aria-hidden': 'true' }, icon('swords')),
-        h('h1', { class: 'tb-wait-title display' }, 'Rakip bekleniyor'),
-        h('p', { class: 'muted' }, `${fmtNum(view.bet)} MC bahisli ${view.visibility === 'public' ? 'açık' : 'özel'} masan hazır. Kazanan ${fmtNum(view.prize)} MC alır.`)),
-      h('div', { class: 'code-box' },
-        h('div', {}, h('span', { class: 'mini-label' }, 'Masa kodu'), h('b', {}, view.code)),
-        h('div', { class: 'tb-code-actions' },
-          h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => copy(view.code, 'Kod') } }, icon('copy'), 'Kodu kopyala'),
-          h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => (navigator.share ? navigator.share({ title: `PlayMatrix ${title}`, text: `${title} masama gel: ${view.code}`, url: link }).catch(() => null) : copy(link, 'Bağlantı')) } }, icon('send'), 'Bağlantıyı paylaş'))),
-      h('div', { class: 'tb-invite-head' }, h('h2', {}, 'Arkadaşını davet et'), h('span', { class: 'faint small' }, 'Davet 2 dakika geçerlidir')),
-      invites,
-      h('div', { class: 'tb-wait-foot' },
-        h('span', { class: 'faint small' }, 'Masa ', timer, ' sonra kapanır'),
-        h('button', { class: 'btn btn-line', type: 'button', on: { click: async (e) => { await withLoading(e.currentTarget, () => act('leave')); } } }, icon('x'), 'Masayı kapat')));
-    show('wait', h('div', { class: 'tb-wait-wrap' }, wrap));
+    const share = () => (navigator.share ? navigator.share({ title: `PlayMatrix ${title}`, text: `${title} odama gel: ${view.code}`, url: link }).catch(() => null) : copy(link, 'Bağlantı'));
+    const timer = h('b', { class: 'num' }, countdown(view.waitUntil - serverNow()));
+    const host = view.players[0];
+    show('room', h('section', { class: 'tb-room tb-wait' },
+      h('div', { class: 'rm-table' },
+        h('div', { class: 'rm-seat' }, avatar({ avatar: host?.avatar, frame: host?.frame, size: 84, ring: true }), h('strong', {}, host?.username || 'Sen'), h('span', {}, `Seviye ${host?.level || 1}`)),
+        h('div', { class: 'rm-pot' }, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('small', {}, 'Kazanan alır'), h('b', {}, `${fmtNum(view.prize)} MC`)),
+        h('div', { class: 'rm-seat is-empty' }, h('span', { class: 'rm-radar', 'aria-hidden': 'true' }, icon('user-round')), h('strong', {}, 'Boş koltuk'), h('span', {}, 'Bekleniyor'))),
+      h('div', { class: 'panel rm-panel' },
+        h('div', { class: 'rm-head' },
+          h('div', {}, h('h1', {}, view.visibility === 'public' ? 'Açık oda' : 'Özel oda'), h('p', { class: 'muted small' }, `Bahis ${fmtNum(view.bet)} MC, ${o.settingsText(cfg() || {})}`)),
+          h('span', { class: 'rm-timer' }, icon('clock', 'i-xs'), timer)),
+        h('div', { class: 'code-box' },
+          h('div', {}, h('span', { class: 'mini-label' }, 'Oda kodu'), h('b', {}, view.code)),
+          h('div', { class: 'tb-code-actions' },
+            h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => copy(view.code, 'Kod') } }, icon('copy'), 'Kopyala'),
+            h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: share } }, icon('share'), 'Paylaş'))),
+        h('div', { class: 'tb-invite-head' }, h('h2', {}, 'Arkadaşını davet et'), h('span', { class: 'faint small' }, 'Davet 2 dakika geçerli')),
+        h('div', { class: 'tb-invites', id: 'tbInvites' }, h('div', { class: 'skel tb-skel-row' })),
+        h('button', { class: 'btn btn-line btn-block rm-close', type: 'button', on: { click: (e) => withLoading(e.currentTarget, () => act('leave')) } }, icon('door-open'), 'Odayı kapat'))));
     const tick = setInterval(() => {
       if (!document.body.contains(timer)) { clearInterval(tick); S.timers.delete(tick); return; }
       timer.textContent = countdown(view.waitUntil - serverNow());
@@ -398,7 +412,7 @@ export function createTableClient(o) {
     try {
       const r = await api.get('/api/social/friends');
       const friends = (r.friends || []).slice(0, 30);
-      if (!friends.length) { replace(box, h('p', { class: 'muted small' }, 'Henüz arkadaşın yok. Sosyal Merkez\'den arkadaş ekleyebilir ya da kodu paylaşabilirsin.')); return; }
+      if (!friends.length) { replace(box, h('p', { class: 'muted small' }, 'Henüz arkadaşın yok. Sosyal Merkez\'den ekleyebilir ya da oda kodunu paylaşabilirsin.')); return; }
       replace(box, ...friends.map((f) => h('div', { class: 'tb-invite' },
         avatar({ avatar: f.avatar, frame: f.frame, size: 34, online: !!f.online }),
         h('div', { class: 'tb-room-meta' }, h('div', { class: 'room-name' }, f.username), h('div', { class: 'room-sub' }, f.online ? 'Çevrimiçi' : 'Çevrimdışı')),
@@ -422,27 +436,61 @@ export function createTableClient(o) {
     seatPlayer,
     serverNow,
     repaintSeats: () => paintSeats(),
-    repaintSide: () => paintSide()
+    repaintHud: () => paintHud(),
+    repaintStatus: () => paintStatus(),
+    resign: () => resign(),
+    leave: () => backToLobby(),
+    /** Durum yazısı: oyun, kendi yerleşiminde istediği yere taşıyabilir. */
+    get statusEl() { return S.els.status; },
+    /** Karşılaşma sahnesinin bitmesine kalan süre (ms): kartlar sahne açılınca dağıtılır. */
+    splashLeft: () => Math.max(0, S.splashEnd - performance.now())
   };
 
   function mountPlay(view) {
     if (S.mounted) return;
+    const menuBtn = h('button', { class: 'hud-btn', id: 'tbMenu', type: 'button', 'aria-label': 'Oyun menüsü', 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: () => playMenu(menuBtn) } }, icon('menu'), h('span', { class: 'dot gbar-dot', hidden: true }));
+    const emoteBtn = h('button', { class: 'hud-btn', id: 'tbEmoteBtn', type: 'button', 'aria-label': 'Mesaj gönder', 'aria-haspopup': 'menu', on: { click: () => toggleEmotes() } }, icon('message-circle'));
+    const pot = h('div', { class: 'tb-pot', id: 'tbPot' });
+    const strip = h('div', { class: 'tb-strip', id: 'tbStrip', hidden: true });
+    const tools = h('div', { class: 'tb-tools', id: 'tbTools' });
+    const status = h('p', { class: 'tb-status', id: 'tbStatus', role: 'status' });
+    const seatTop = h('div', { class: 'tb-seat-wrap is-top', id: 'tbSeatTop' });
+    const seatBottom = h('div', { class: 'tb-seat-wrap is-bottom', id: 'tbSeatBottom' });
     const stage = h('div', { class: 'tb-stage', id: 'tbStage' });
-    const seatTop = h('div', { class: 'tb-seat-wrap', id: 'tbSeatTop' });
-    const seatBottom = h('div', { class: 'tb-seat-wrap', id: 'tbSeatBottom' });
-    const side = h('aside', { class: 'tb-side panel', id: 'tbSide' },
-      h('div', { class: 'tb-stakes', id: 'tbStakes' }),
-      h('div', { class: 'tb-side-game', id: 'tbSideGame' }),
-      h('div', { class: 'tb-actions', id: 'tbActions' }));
-    show('play', h('section', { class: `tb-play tb-play-${game}` }, h('div', { class: 'tb-board-col' }, seatTop, stage, seatBottom), side));
+    const dock = h('div', { class: 'tb-dock', id: 'tbDock', hidden: true });
+    const play = h('section', { class: `tb-play tb-play-${game}`, 'aria-label': `${title} oyunu` },
+      h('header', { class: 'tb-hud' }, menuBtn, pot, status, strip, tools, emoteBtn), seatTop, stage, seatBottom, dock);
     S.mounted = true;
-    S.els = { stage, seatTop, seatBottom, side };
+    S.els = { play, pot, strip, tools, status, stage, seatTop, seatBottom, dock, emoteBtn };
+    show('play', play);
+    paintDots();
     ui.mount(stage, ctx, view);
+  }
+
+  /** Oyun başlarken kısa karşılaşma sahnesi; dokunuşları engellemez. */
+  function versus(view) {
+    let seen = ''; // sayfa yenilenince aynı oyunun karşılaşma ekranı yeniden açılmasın
+    try { seen = sessionStorage.getItem('pm_vs') || ''; sessionStorage.setItem('pm_vs', view.id); } catch (_) { /* yoksay */ }
+    if (seen === view.id || prefersReducedMotion() || view.status !== 'playing' || serverNow() - view.startedAt > 6000) return;
+    const side = (p, cls) => h('div', { class: `vs-side ${cls}` }, avatar({ avatar: p?.avatar, frame: p?.frame, size: 92 }), h('strong', {}, p?.username || 'Oyuncu'), h('span', {}, p?.isBot ? 'Bilgisayar' : `Seviye ${p?.level || 1}`));
+    const el = h('div', { class: 'tb-versus', 'aria-hidden': 'true' },
+      side(seatPlayer(view, true), 'is-opp'),
+      h('div', { class: 'vs-mid' }, h('b', {}, 'VS'), h('span', {}, view.practice ? 'Antrenman' : `${fmtNum(view.prize)} MC`)),
+      side(seatPlayer(view, false), 'is-me'));
+    afterIntro(() => {
+      if (S.view?.id !== view.id || !S.els.play) return;
+      S.splashEnd = performance.now() + SPLASH_MS;
+      S.els.play.append(el);
+      setTimeout(() => el.classList.add('is-leaving'), SPLASH_MS);
+      setTimeout(() => el.remove(), SPLASH_MS + 450);
+    });
   }
 
   function unmountPlay() {
     if (!S.mounted) return;
     S.mounted = false;
+    emotes?.close();
+    S.details?.close();
     try { ui.unmount?.(); } catch (_) { /* yoksay */ }
     S.els = {};
   }
@@ -451,11 +499,11 @@ export function createTableClient(o) {
     if (!p) return h('div', { class: 'seat tb-seat is-empty' }, h('span', { class: 'muted' }, 'Rakip bekleniyor'));
     const turn = ui.isTurn?.(p, view);
     const offline = !p.connected && view.status === 'playing';
-    const sub = p.isBot ? (view.bot?.scaled ? 'Seviyene göre güçlendi' : 'Bilgisayar rakip') : offline && p.graceUntil ? 'Bağlantı koptu' : `Seviye ${p.level || 1}`;
+    const sub = p.isBot ? (view.practice ? 'Antrenman' : `Çarpan ${fmtX(view.bot?.payout)}`) : offline && p.graceUntil ? 'Bağlantı koptu' : `Seviye ${p.level || 1}`;
     const el = h('div', { class: `seat tb-seat ${turn ? 'is-turn' : ''} ${offline ? 'is-offline' : ''}`.trim(), data: { uid: p.uid } },
-      avatar({ avatar: p.avatar, frame: p.frame, size: 42 }),
+      avatar({ avatar: p.avatar, frame: p.frame, size: 48 }),
       h('div', { class: 'seat-meta' },
-        h('span', { class: 'seat-name' }, p.username, p.uid === view.you ? h('span', { class: 'tb-you' }, 'Sen') : null),
+        h('span', { class: 'seat-name' }, p.username),
         h('span', { class: `seat-sub ${offline ? 'is-warn' : ''}` }, sub, offline && p.graceUntil ? h('span', { class: 'num', data: { grace: String(p.graceUntil) } }, ` ${Math.max(0, Math.ceil((p.graceUntil - serverNow()) / 1000))} sn`) : null)),
       h('div', { class: 'tb-seat-extra' }, ui.seatExtra?.(p, view, ctx, isTop)));
     return el;
@@ -463,26 +511,57 @@ export function createTableClient(o) {
 
   function paintSeats() {
     const v = S.view; if (!v || !S.mounted) return;
-    replace(S.els.seatTop, seatEl(seatPlayer(v, true), v, true));
-    replace(S.els.seatBottom, seatEl(seatPlayer(v, false), v, false));
+    for (const [wrap, top] of [[S.els.seatTop, true], [S.els.seatBottom, false]]) {
+      const el = seatEl(seatPlayer(v, top), v, top); const old = wrap.querySelector('.tb-seat');
+      if (old) old.replaceWith(el); else wrap.prepend(el);
+    }
   }
 
-  function paintSide() {
+  /** Üst çubuk: ortadaki tutar, durum yazısı, oyunun kendi araçları. Değişmeyen parça yeniden kurulmaz. */
+  function paintHud() {
     const v = S.view; if (!v || !S.mounted) return;
-    const stakes = qs('#tbStakes');
-    replace(stakes, 
-      v.practice ? h('div', { class: 'tb-stake' }, h('span', { class: 'mini-label' }, 'Antrenman'), h('b', {}, 'Bahissiz')) : h('div', { class: 'tb-stake' }, h('span', { class: 'mini-label' }, 'Bahis'), h('b', {}, fmtNum(v.bet), h('small', {}, ' MC'))),
-      !v.practice ? h('div', { class: 'tb-stake' }, h('span', { class: 'mini-label' }, 'Kazanç'), h('b', { class: 'is-gold' }, fmtNum(v.prize), h('small', {}, ' MC'))) : null,
-      v.bot ? h('div', { class: 'tb-stake' }, h('span', { class: 'mini-label' }, 'Bot'), h('b', {}, v.bot.label)) : null);
-    replace(qs('#tbSideGame'), ...[].concat(ui.sidePanel?.(v, ctx) || []));
-    const playing = v.status === 'playing';
-    const actions = qs('#tbActions');
-    const emoteBtn = h('button', { class: 'btn btn-line btn-sm', type: 'button', id: 'tbEmoteBtn', 'aria-haspopup': 'menu', disabled: !S.emotes.length || v.status === 'waiting', on: { click: () => toggleEmotes() } }, icon('smile'), 'Mesaj');
-    const resultBtn = v.status === 'finished' && S.resultHidden ? h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => { S.resultHidden = false; renderResult(v); paintSide(); } } }, icon('trophy'), 'Sonuç') : null;
-    const leaveBtn = playing
-      ? h('button', { class: 'btn btn-line btn-sm tb-danger', type: 'button', on: { click: resign } }, icon('flag'), ui.canAbort?.(v) ? 'Oyunu iptal et' : 'Pes et')
-      : h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: (e) => withLoading(e.currentTarget, backToLobby) } }, icon('door-open'), 'Lobiye dön');
-    replace(actions, ...[].concat(ui.actions?.(v, ctx) || []), emoteBtn, resultBtn, leaveBtn);
+    const { pot, strip, tools, dock, emoteBtn } = S.els;
+    const key = `${v.id}|${v.prize}`;
+    if (pot.dataset.key !== key) {
+      pot.dataset.key = key;
+      replace(pot, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('span', {}, h('small', {}, v.practice ? 'Antrenman' : 'Ortada'), h('b', {}, v.practice ? 'Bahissiz' : `${fmtNum(v.prize)} MC`)));
+    }
+    paintStatus();
+    const fill = (box, nodes) => { const list = [].concat(nodes || []).filter(Boolean); replace(box, ...list); box.hidden = !list.length; };
+    fill(strip, ui.strip?.(v, ctx));
+    fill(dock, ui.dock?.(v, ctx));
+    fill(tools, [
+      ...[].concat(ui.tools?.(v, ctx) || []),
+      ui.details ? h('button', { class: 'hud-btn', id: 'tbDetails', type: 'button', 'aria-label': ui.detailsTitle, on: { click: openDetails } }, icon('list')) : null,
+      v.status === 'finished' && S.resultHidden ? h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => { S.resultHidden = false; renderResult(v); paintHud(); } } }, icon('trophy'), 'Sonuç') : null
+    ]);
+    emoteBtn.disabled = !S.emotes.length;
+    if (S.details) replace(S.details.body, ...[].concat(ui.details(v, ctx)).filter(Boolean));
+  }
+
+  function paintStatus() {
+    const v = S.view; const el = S.els?.status;
+    if (!v || !el) return;
+    const [text, tone] = ui.status(v, ctx);
+    if (el.textContent !== text) { el.setAttribute('aria-live', /\d sn$/.test(text) ? 'off' : 'polite'); el.textContent = text; } // geri sayım her saniye okunmasın
+    const cls = `tb-status ${tone ? `is-${tone}` : ''}`.trim();
+    if (el.className !== cls) el.className = cls;
+  }
+  function openDetails() {
+    const v = S.view; if (!v) return;
+    const d = openDrawer({ title: ui.detailsTitle, className: 'tb-details', content: h('div', { class: 'tb-details-body' }), onClose: () => { S.details = null; } });
+    S.details = { body: d.body.firstElementChild, close: d.close };
+    paintHud();
+  }
+
+  function playMenu(btn) {
+    const v = S.view; if (!v) return;
+    openMenu(btn, [
+      ...(ui.menu?.(v, ctx) || []),
+      ...commonMenu(game, rules),
+      'sep',
+      v.status === 'playing' ? { icon: 'flag', label: ui.canAbort?.(v) ? 'Oyunu iptal et' : 'Pes et', danger: true, onClick: resign } : { icon: 'door-open', label: 'Lobiye dön', onClick: backToLobby }
+    ]);
   }
 
   async function resign() {
@@ -506,7 +585,7 @@ export function createTableClient(o) {
     refreshProfile({ fresh: true }).catch(() => null); // karne ve seviye son oyunla güncellensin
   }
 
-  /** Hazır mesajlar yan panele bağlanır: rakip oynayınca düğmeler yenilense de açık kalır. */
+  /** Hazır mesajlar oyun ekranına bağlanır: rakip oynayınca çubuk yenilense de açık kalır. */
   let emotes = null;
   function toggleEmotes() {
     if (emotes) { emotes.close(); return; }
@@ -521,7 +600,7 @@ export function createTableClient(o) {
     }
     emotes = { close };
     document.addEventListener('pointerdown', outside, true);
-    qs('#tbActions').before(h('div', { class: 'tb-emote-slot' }, pop));
+    S.els.play.append(pop);
     const release = pushLayer(pop, close, { trap: false });
   }
   async function sendEmote(id) {
@@ -529,12 +608,13 @@ export function createTableClient(o) {
     if (!r.ok) toast({ title: r.message || 'Mesaj gönderilemedi.', tone: 'info', timeout: 2500 });
   }
 
+  /** Balon koltuk kutusuna eklenir: koltuk hamle geldiğinde yenilense de balon süresi dolana kadar kalır. */
   function showBubble(uid, text) {
-    const seat = document.querySelector(`.tb-seat[data-uid="${CSS.escape(uid)}"]`);
-    if (!seat) return;
-    seat.querySelector('.tb-bubble')?.remove();
+    const wrap = document.querySelector(`.tb-seat[data-uid="${CSS.escape(uid)}"]`)?.parentElement;
+    if (!wrap) return;
+    wrap.querySelector('.tb-bubble')?.remove();
     const b = h('div', { class: 'tb-bubble', role: 'status' }, text);
-    seat.append(b);
+    wrap.append(b);
     setTimeout(() => b.classList.add('is-leaving'), 2800);
     setTimeout(() => b.remove(), 3200);
   }
@@ -560,19 +640,22 @@ export function createTableClient(o) {
     else if (outcome === 'loss') amount = h('p', { class: 'tb-result-amt is-loss' }, `−${fmtNum(v.bet)} MC`);
     else amount = h('p', { class: 'tb-result-amt' }, 'Bahsin iade edildi');
     const extra = ui.resultExtra?.(v, ctx);
+    const score = r.aborted ? null : ui.resultScore?.(v);
+    const face = (p) => h('span', { class: `tb-result-face ${r.winner && r.winner === p?.uid ? 'is-winner' : ''}`.trim() }, avatar({ avatar: p?.avatar, frame: p?.frame, size: 52 }), h('small', {}, p?.uid === v.you ? 'Sen' : p?.username || 'Rakip'));
     const emblem = { win: 'trophy', loss: 'flag', draw: 'handshake' }[outcome] || 'rotate-ccw';
-    const card = h('div', { class: `tb-result-card is-${outcome}`, role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'tbResultTitle' },
-      h('button', { class: 'icon-btn tb-result-x', type: 'button', 'aria-label': 'Sonucu gizle', title: 'Tahtaya bak', on: { click: () => { S.resultHidden = true; closeResult(); paintSide(); } } }, icon('x')),
+    const card = h('div', { class: `tb-result-card is-${outcome}${extra?.matches('table') ? ' has-table' : ''}`, role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'tbResultTitle' },
+      h('button', { class: 'icon-btn tb-result-x', type: 'button', 'aria-label': 'Sonucu gizle', title: 'Masaya bak', on: { click: () => { S.resultHidden = true; closeResult(); paintHud(); } } }, icon('x')),
       h('span', { class: 'tb-result-ico', 'aria-hidden': 'true' }, icon(emblem)),
       h('p', { class: 'tb-result-reason' }, reasonText(v)),
       h('h2', { class: 'tb-result-title display', id: 'tbResultTitle' }, titleText),
       amount,
+      score ? h('div', { class: 'tb-result-score' }, face(seatPlayer(v, false)), h('b', { class: 'num' }, score), face(seatPlayer(v, true))) : null,
       h('div', { class: 'tb-result-notes' }),
       extra || null,
       h('div', { class: 'tb-result-actions' }));
     closeResult();
     const layer = h('div', { class: 'tb-result', id: 'tbResult', data: { id: v.id } }, card);
-    (S.els.stage || main).append(layer);
+    (S.els.play || main).append(layer);
     paintResultActions(layer, v);
     if (outcome === 'win' && !v.practice) animateNumber(amount, r.payout, { duration: 1100, format: (n) => `+${fmtNum(n)} MC` });
     if (!fresh) return;
@@ -615,7 +698,7 @@ export function createTableClient(o) {
       S.view = null;
       setInGame(false);
       closeResult();
-      if (CANCEL_TEXT[view.cancelReason]) toast({ title: 'Masa kapandı', body: CANCEL_TEXT[view.cancelReason], tone: 'info' });
+      if (CANCEL_TEXT[view.cancelReason]) toast({ title: 'Oda kapandı', body: CANCEL_TEXT[view.cancelReason], tone: 'info' });
       renderLobby();
       refreshLobby();
       return;
@@ -623,12 +706,13 @@ export function createTableClient(o) {
     const prevStatus = cur && cur.id === view.id ? cur.status : null;
     S.view = view;
     setInGame(view.status === 'playing');
-    if (view.status === 'waiting') { if (prevStatus !== 'waiting') renderWaiting(view); return; }
+    if (view.status === 'waiting') { if (prevStatus !== 'waiting') renderRoom(view); return; }
     if (!S.mounted) mountPlay(view);
+    if (!cur || cur.id !== view.id || prevStatus === 'waiting') versus(view);
     if (prevStatus === 'waiting' || (cur && cur.id !== view.id)) { sound.play('notify'); closeResult(); }
     ui.update(view, ctx, cur && cur.id === view.id ? cur : null);
     paintSeats();
-    paintSide();
+    paintHud();
     if (view.status === 'finished') showResult(view, cur?.id === view.id && cur.status === 'playing'); else closeResult();
   }
 
@@ -651,7 +735,7 @@ export function createTableClient(o) {
     const r = await request(`${game}:hello`);
     if (!r.ok) {
       // Bağlantı koptuysa yeniden bağlanınca zaten çağrılır; diğer hatalarda artan aralıklarla denenir
-      if (!S.hello) { S.helloError = new Error(r.message || 'Masalar yüklenemedi.'); if (!S.view) paintRooms(); }
+      if (!S.hello) { S.helloError = new Error(r.message || 'Odalar yüklenemedi.'); if (!S.view) paintRooms(); }
       helloTimer = setTimeout(hello, Math.min(20000, 2000 * 2 ** helloTry));
       helloTry = Math.min(4, helloTry + 1);
       return;
@@ -663,6 +747,7 @@ export function createTableClient(o) {
     S.lobby = r.lobby || [];
     S.live = r.live || null;
     S.emotes = r.emotes || [];
+    introDone('state');
     const fresh = !S.view;
     if (r.table && fresh && r.table.status === 'finished' && !(r.table.rematch && !r.table.rematch.declined && r.table.rematch.until > serverNow())) {
       // sayfa yeniden açıldı ve önceki oyun çoktan bitti: lobiyi göster
@@ -684,7 +769,7 @@ export function createTableClient(o) {
     if (!loggedIn()) return; // giriş yapınca tekrar denenir
     S.pendingParams = false;
     setParam('join', null); setParam('create', null); setParam('bet', null); setParam('invite', null);
-    if (S.view && S.view.status !== 'finished') { toast({ title: 'Önce mevcut masanı bitir.', tone: 'info' }); return; }
+    if (S.view && S.view.status !== 'finished') { toast({ title: 'Önce süren oyununu bitir.', tone: 'info' }); return; }
     if (join) joinByCode(join);
     else if (create === 'private') {
       S.mode = 'private';
@@ -699,7 +784,7 @@ export function createTableClient(o) {
     onSocket(`${game}:lobby`, (d) => { S.lobby = d.tables || []; S.live = d.live || S.live; if (!S.view) paintRooms(); });
     onSocket(`${game}:emote`, (d) => { showBubble(d.from, d.text); if (d.from !== me()) sound.play('notify'); });
     onSocket(`${game}:notice`, (d) => toast({ title: d.text, tone: d.tone === 'warn' ? 'error' : 'info' }));
-    on('config', () => { if (S.view) paintSide(); else if (qs('#tbSetup')) { paintSetup(); paintRooms(); } else renderLobby(); });
+    on('config', () => { if (S.view) paintHud(); else if (qs('#tbSetup')) { paintSetup(); paintRooms(); } else renderLobby(); });
     // Form yalnızca seviye ya da oturum değişince yeniden kurulur; yazarken odak kaybolmaz
     const refreshSetup = () => {
       if (S.view || !qs('#tbSetup')) return;
@@ -726,7 +811,7 @@ export function createTableClient(o) {
     wire();
     await initGame({
       page: game,
-      rules: () => o.rules(cfg() || {}),
+      rules,
       onReady: () => {
         if (!S.view) renderLobby();
         handleParams();

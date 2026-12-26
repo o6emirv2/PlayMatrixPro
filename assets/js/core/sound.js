@@ -43,8 +43,31 @@ const SOUNDS = {
   move: () => tone({ freq: 420, dur: 0.05, type: 'triangle', gain: 0.05 }),
   capture: () => { tone({ freq: 300, dur: 0.06, type: 'square', gain: 0.03 }); tone({ freq: 600, dur: 0.07, type: 'triangle', gain: 0.04, delay: 0.04 }); },
   notify: () => { tone({ freq: 880, dur: 0.08, gain: 0.04 }); tone({ freq: 1320, dur: 0.1, gain: 0.03, delay: 0.08 }); },
-  count: () => tone({ freq: 980, dur: 0.05, type: 'sine', gain: 0.03 })
+  count: () => tone({ freq: 980, dur: 0.05, type: 'sine', gain: 0.03 }),
+  mile: () => { tone({ freq: 740, dur: 0.07, type: 'triangle', gain: 0.035 }); tone({ freq: 1110, dur: 0.12, type: 'triangle', gain: 0.03, delay: 0.06 }); }
 };
+
+/* Roket motoru: Crash turu boyunca süren kısık uğultu; çarpan büyüdükçe incelir. */
+let motor = null;
+function startMotor(c) {
+  const len = c.sampleRate; const buf = c.createBuffer(1, len, c.sampleRate); const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i += 1) d[i] = Math.random() * 2 - 1;
+  const noise = c.createBufferSource(); noise.buffer = buf; noise.loop = true;
+  const filter = c.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 160;
+  const hum = c.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 46;
+  const humGain = c.createGain(); humGain.gain.value = 0.16;
+  const out = c.createGain(); out.gain.setValueAtTime(0.0001, c.currentTime); out.gain.exponentialRampToValueAtTime(0.03, c.currentTime + 0.5);
+  noise.connect(filter); hum.connect(humGain).connect(filter); filter.connect(out).connect(c.destination);
+  noise.start(); hum.start();
+  return { noise, hum, filter, out };
+}
+function stopMotor() {
+  if (!motor) return;
+  const { noise, hum, out } = motor; motor = null;
+  const t = ctx.currentTime;
+  out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0.0001, t, 0.05);
+  noise.stop(t + 0.3); hum.stop(t + 0.3);
+}
 
 /* Dokunsal geri bildirim (destekleyen telefonlarda kısa titreşim). Ayrı bir kullanıcı ayarıdır. */
 let haptics = true;
@@ -62,9 +85,23 @@ export const haptic = {
 
 export const sound = {
   play(name) { haptic.play(name); if (!enabled) return; try { SOUNDS[name]?.(); } catch (_) { /* yoksay */ } },
+  /** m: o anki çarpan; null: motoru susturur. Her karede çağrılabilir. */
+  engine(m) {
+    if (m === null || !enabled || document.hidden) { stopMotor(); return; }
+    try {
+      const c = ac();
+      if (!c || c.state !== 'running') return;
+      motor = motor || startMotor(c);
+      const k = Math.log(Math.max(1, m));
+      motor.filter.frequency.setTargetAtTime(170 + k * 380, c.currentTime, 0.2);
+      motor.hum.frequency.setTargetAtTime(46 + k * 34, c.currentTime, 0.2);
+    } catch (_) { /* yoksay */ }
+  },
   get enabled() { return enabled; },
-  set(on) { enabled = !!on; try { localStorage.setItem('pm_sound', enabled ? 'on' : 'off'); } catch (_) { /* yoksay */ } }
+  set(on) { enabled = !!on; if (!enabled) stopMotor(); try { localStorage.setItem('pm_sound', enabled ? 'on' : 'off'); } catch (_) { /* yoksay */ } }
 };
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopMotor(); });
 
 // Tarayıcılar ses bağlamını ilk kullanıcı etkileşiminde açmaya izin verir.
 const UNLOCK_EVENTS = ['pointerup', 'click', 'keydown'];

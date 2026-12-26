@@ -1,8 +1,8 @@
 /* Yönetim paneli araç takımı: ayar taslağı, form alanları, kartlar, tablolar, işlem düğmeleri ve CSV. */
-import { h, icon, fmtNum, replace, withLoading } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { toast, toastError, confirmDialog } from '../core/ui.js?v=6';
-import { animateNumber } from '../core/appshell.js?v=6';
+import { h, icon, fmtNum, replace, withLoading } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { toast, toastError, confirmDialog } from '../core/ui.js?v=7';
+import { animateNumber } from '../core/appshell.js?v=7';
 
 export const A = {
   config: null,      // sunucudaki son ayarlar
