@@ -1,13 +1,13 @@
 /* Yönetim: genel bakış. Her parça ayrı bir yuvada durur; 15 saniyelik yenilemede yalnızca verisi değişen yuva
    yeniden çizilir. Böylece kaydırma, ipucu ve canlı Crash sahnesi yerinden oynamaz, sayılar kaldığı yerden sayar. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=6';
-import { api } from '../core/api.js?v=6';
-import { avatar } from '../core/ui.js?v=6';
-import { describe as describeFeedItem } from '../home/feed.js?v=6';
-import { mountLiveCrash } from '../home/livecrash.js?v=6';
-import { page, card, grid, stat, dbStat, table, chip, empty, playerCell, mc, pct, mult, when, duration } from './kit.js?v=6';
-import { chartCard, bucketize, clock, spark } from './charts.js?v=6';
-import { openPalette } from './palette.js?v=6';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=7';
+import { api } from '../core/api.js?v=7';
+import { avatar } from '../core/ui.js?v=7';
+import { describe as describeFeedItem } from '../home/feed.js?v=7';
+import { mountLiveCrash } from '../home/livecrash.js?v=7';
+import { page, card, grid, stat, dbStat, table, chip, empty, playerCell, mc, pct, mult, when, duration } from './kit.js?v=7';
+import { chartCard, bucketize, clock, spark } from './charts.js?v=7';
+import { openPalette } from './palette.js?v=7';
 
 const TIER = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
 const TIER_TONE = { easy: 'pisti', medium: 'chess', hard: 'weekly', expert: 'crash' };
@@ -106,7 +106,7 @@ function crashNumbers(x) {
 function tablesNow(x) {
   const line = (game, name, d) => h('a', { class: 'ad-now', href: `#/${game}`, data: { tone: game } },
     h('span', { class: 'ad-ico', 'aria-hidden': 'true' }, icon(game === 'chess' ? 'chess-knight' : 'suit-spade')),
-    h('span', { class: 'ad-now-text' }, h('b', {}, name), h('small', {}, `${fmtNum(d.openRooms || 0)} açık masa, ${fmtNum(d.botGames || 0)} bot oyunu`)),
+    h('span', { class: 'ad-now-text' }, h('b', {}, name), h('small', {}, `${fmtNum(d.openRooms || 0)} açık oda, ${fmtNum(d.botGames || 0)} bot oyunu`)),
     h('strong', { class: 'num' }, fmtNum(d.playing || 0)), h('span', { class: 'ad-now-unit' }, 'oyun'));
   const max = Math.max(1, ...x.activities.map((a) => a.count));
   return h('div', { class: 'ad-stack' }, line('chess', 'Satranç', x.live?.chess || {}), line('pisti', 'Pişti', x.live?.pisti || {}),
@@ -218,7 +218,7 @@ export async function renderDashboard(ctx) {
     slots.trends.el,
     h('div', { class: 'ad-split' },
       card('Crash', h('div', { class: 'ad-stack' }, stage, slots.crash.el), { tone: 'crash', icon: 'rocket', sub: 'Oyuncuların şu an gördüğü gerçek tur', actions: more('#/crash', 'Kontrol merkezi') }),
-      card('Masalar', slots.tables.el, { tone: 'chess', icon: 'layers' })),
+      card('Odalar', slots.tables.el, { tone: 'chess', icon: 'layers' })),
     grid(3,
       card('Canlı akış', slots.feed.el, { tone: 'wheel', icon: 'sparkles', sub: 'Ana sayfadaki son büyük anlar' }),
       card('Haftalık yarış', slots.weekly.el, { tone: 'weekly', icon: 'trophy', sub: `Sıfırlanma: ${when(data.weekly.resetsAt)}`, actions: more('#/rewards', 'Ödüller') }),

@@ -2,15 +2,16 @@
  * Ortak önyükleme (ana sayfa + oyun sayfaları):
  * yapılandırma → tema → bakım/duyuru → kimlik → profil → soket → anlık olaylar → çerez onayı.
  */
-import { h, icon, qs, sleep } from './dom.js?v=6';
-import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js?v=6';
-import { api, setTokenProvider, onAuthError } from './api.js?v=6';
-import * as auth from './auth.js?v=6';
-import { state, emit, on, setProfile, setBalance, setUnread, setState, setProgress, balanceVersion } from './store.js?v=6';
-import { connectSocket, reauthSocket, onSocket } from './socket.js?v=6';
-import { toast, toastError, applyTheme, showWaking } from './ui.js?v=6';
-import { initAppShell } from './appshell.js?v=6';
-import { sound } from './sound.js?v=6';
+import { h, icon, qs, sleep } from './dom.js?v=7';
+import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js?v=7';
+import { api, setTokenProvider, onAuthError } from './api.js?v=7';
+import * as auth from './auth.js?v=7';
+import { state, emit, on, setProfile, setBalance, setUnread, setState, setProgress, balanceVersion } from './store.js?v=7';
+import { connectSocket, reauthSocket, onSocket } from './socket.js?v=7';
+import { toast, toastError, applyTheme, showWaking } from './ui.js?v=7';
+import { initAppShell } from './appshell.js?v=7';
+import { guardTouch } from './touch.js?v=7';
+import { sound } from './sound.js?v=7';
 
 let pendingProfile = null;
 let booted = false;
@@ -193,11 +194,12 @@ function renderSetup(setup, page) {
   setTimeout(tick, 15000);
 }
 
-function renderConsent(cfg) {
+/** Analiz tercihi: seçim yapılmışsa her sayfada uygulanır, soru çubuğu yalnızca ana sayfada çıkar (oyun düğmelerini kapatmasın). */
+function renderConsent(cfg, page) {
   let choice = '';
   try { choice = localStorage.getItem('pm_consent') || ''; } catch (_) { /* yoksay */ }
   if (choice === 'yes') { auth.initAnalytics(cfg); return; }
-  if (choice === 'no') return;
+  if (choice === 'no' || page !== 'home') return;
   const bar = h('div', { class: 'consent', role: 'region', 'aria-label': 'Çerez tercihi' },
     h('p', {}, 'Siteyi geliştirmek için isteğe bağlı analiz çerezleri kullanıyoruz. Oturum için gerekli olanlar her zaman açıktır. ', h('a', { href: '/legal/gizlilik.html' }, 'Ayrıntılar')),
     h('div', { class: 'consent-actions' },
@@ -209,7 +211,7 @@ function renderConsent(cfg) {
 /** Sosyal Merkez ilk açılışta yüklenir; her sayfadan (oyunlar dahil) açılabilir. */
 export async function openSocialCenter(tab = 'global', extra = {}) {
   try {
-    const m = await import('../social/social.js?v=6');
+    const m = await import('../social/social.js?v=7');
     await m.openSocial(tab, extra);
   } catch (error) {
     console.error('[Sosyal Merkez] açılamadı', error);
@@ -289,9 +291,11 @@ function wireRealtime() {
 }
 
 /**
- * page: 'home' | 'crash' | 'chess' | 'pisti'
+ * page: 'home' | 'crash' | 'chess' | 'pisti' | 'admin'
+ * onSlow: sunucu geç yanıt verince çağrılır; verilmezse genel "uyanıyor" bildirimi gösterilir (oyunlarda bilgi introdadır).
  */
-export async function boot({ page = 'home' } = {}) {
+export async function boot({ page = 'home', onSlow = null } = {}) {
+  guardTouch();
   initAppShell({ page });
   if (booted) return state;
   booted = true;
@@ -307,10 +311,10 @@ export async function boot({ page = 'home' } = {}) {
 
   let cfg;
   try {
-    cfg = await loadPublicConfig({ onSlow: () => showWaking(true) });
+    cfg = await loadPublicConfig({ onSlow: onSlow || (() => showWaking(true)) });
   } catch (error) {
     showWaking(false);
-    toast({ title: 'Sunucuya ulaşılamadı', body: 'Sayfayı birkaç saniye sonra yenile.', tone: 'error', timeout: 0, actions: [{ label: 'Yenile', primary: true, onClick: () => location.reload() }] });
+    if (!onSlow) toast({ title: 'Sunucuya ulaşılamadı', body: 'Sayfayı birkaç saniye sonra yenile.', tone: 'error', timeout: 0, actions: [{ label: 'Yenile', primary: true, onClick: () => location.reload() }] });
     throw error;
   }
   showWaking(false);
@@ -368,7 +372,7 @@ export async function boot({ page = 'home' } = {}) {
     claimEmailBonusIfNeeded();
   });
 
-  if (page !== 'admin') renderConsent(cfg);
+  if (page !== 'admin') renderConsent(cfg, page);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => null);
   return state;
 }

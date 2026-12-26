@@ -1,9 +1,9 @@
 /* Canlı Crash: afişte, oyun kartında, Oyunlar ekranında ve Canlı Akış panelinde sunucudaki gerçek tur oynar.
    Tur olayları soketten gelir, çarpan yerel saatle hesaplanır; yalnızca ekranda görünen sahneler çizilir. */
-import { h, qsa, fmtNum, fmtMult } from '../core/dom.js?v=6';
-import { onSocket, request, onStatus, send } from '../core/socket.js?v=6';
-import { serverNow } from '../core/config.js?v=6';
-import { createScene, multFor, heat } from '../games/crash-scene.js?v=6';
+import { h, qsa, fmtNum, fmtMult } from '../core/dom.js?v=7';
+import { onSocket, request, onStatus, send } from '../core/socket.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
+import { createScene, multFor, heat } from '../games/crash-scene.js?v=7';
 
 let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, countdownMs: 5000, playersCount: 0 };
 const views = [];
@@ -38,6 +38,7 @@ function paintText(v, r) {
 }
 
 function drawView(v, now) {
+  if (!v.scene) return;
   const left = st.countdownEndsAt - serverNow();
   v.scene.draw({ phase: st.phase, elapsed: elapsed(), speed: st.speed, max: st.maxMultiplier, crashPoint: st.crashPoint || 1, capped: st.capped, ready: 1 - Math.max(0, left || 0) / Math.max(1, st.countdownMs) }, now);
 }
@@ -49,7 +50,7 @@ function loop(now) {
   if (!shown.length) return;
   const r = readout();
   let busy = false;
-  for (const v of shown) { paintText(v, r); drawView(v, now); busy = busy || v.scene.busy; }
+  for (const v of shown) { paintText(v, r); drawView(v, now); busy = busy || !!v.scene?.busy; }
   if (st.phase === 'running' || st.phase === 'betting' || busy) raf = requestAnimationFrame(loop);
 }
 function kick() { if (!raf) raf = requestAnimationFrame(loop); }
@@ -74,14 +75,13 @@ function paintStatic() {
 function apply(next) { st = { ...st, ...next }; paintStatic(); }
 
 function mount(root, compact) {
-  const canvas = root.querySelector('canvas');
-  if (!canvas) return null;
+  const canvas = root.querySelector('canvas'); // yoksa (3B görselli kart) yalnızca yazılar canlıdır
   const part = (name) => root.querySelector(`[data-lc="${name}"]`);
-  const v = { root, scene: createScene(canvas, { compact }), visible: false, tint: '', mult: part('mult'), sub: part('sub'), history: part('history'), status: part('status'), players: part('players') };
+  const v = { root, scene: canvas ? createScene(canvas, { compact }) : null, visible: false, tint: '', mult: part('mult'), sub: part('sub'), history: part('history'), status: part('status'), players: part('players') };
   views.push(v);
-  const fit = () => { if (v.scene.resize()) { drawView(v, performance.now()); kick(); } };
+  const fit = () => { if (!v.scene) kick(); else if (v.scene.resize()) { drawView(v, performance.now()); kick(); } };
   const size = new ResizeObserver(fit);
-  size.observe(canvas);
+  if (canvas) size.observe(canvas);
   const seen = new IntersectionObserver((entries) => { v.visible = entries[entries.length - 1].isIntersecting; if (v.visible) fit(); }, { rootMargin: '40px' });
   seen.observe(root);
   return () => {
@@ -97,7 +97,7 @@ async function subscribe() {
   clearTimeout(retry);
   if (!views.length) return;
   const r = await request('crash:subscribe', {});
-  if (r?.ok && r.state) { for (const v of views) v.scene.reset(); apply(r.state); } else if (views.length) retry = setTimeout(subscribe, 8000);
+  if (r?.ok && r.state) { for (const v of views) v.scene?.reset(); apply(r.state); } else if (views.length) retry = setTimeout(subscribe, 8000);
 }
 
 /** Sayfadaki sabit sahneler (ana sayfa). */
@@ -106,7 +106,6 @@ export function initLiveCrash() { for (const root of qsa('[data-live-crash]')) m
 /** Tek sahne bağlar; dönen fonksiyon sahneyi kaldırır, son sahne de kalkınca tur aboneliği bırakılır. */
 export function mountLiveCrash(root, { compact = true } = {}) {
   const off = mount(root, compact);
-  if (!off) return () => {};
   if (wired) { if (views.length === 1 && online) subscribe(); } else wire();
   paintStatic();
   return off;
@@ -118,10 +117,10 @@ function wire() {
     online = s === 'online';
     if (online) subscribe(); else if (s === 'offline') apply({ phase: 'idle' });
   });
-  onSocket('crash:round', (d) => { for (const v of views) v.scene.reset(); apply({ phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs || Math.max(1000, d.countdownEndsAt - serverNow()), crashPoint: null, capped: false, playersCount: 0, maxMultiplier: d.maxMultiplier || st.maxMultiplier }); });
+  onSocket('crash:round', (d) => { for (const v of views) v.scene?.reset(); apply({ phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs || Math.max(1000, d.countdownEndsAt - serverNow()), crashPoint: null, capped: false, playersCount: 0, maxMultiplier: d.maxMultiplier || st.maxMultiplier }); });
   onSocket('crash:start', (d) => apply({ phase: 'running', roundId: d.roundId, startedAt: d.startedAt, speed: d.speed || st.speed }));
   onSocket('crash:crash', (d) => {
-    if (!d.capped) for (const v of views) if (v.visible) v.scene.explode();
+    for (const v of views) if (v.visible) { if (d.capped) v.scene?.flyAway(); else v.scene?.explode(); }
     apply({ phase: 'crashed', crashPoint: d.point, capped: !!d.capped, history: [{ point: d.point, capped: !!d.capped, roundId: d.roundId }, ...st.history].slice(0, 30) });
   });
   onSocket('crash:players', (d) => { st.playersCount = d.playersCount ?? (d.players || []).length; paintStatic(); });

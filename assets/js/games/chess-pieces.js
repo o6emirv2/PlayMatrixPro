@@ -57,15 +57,19 @@ export function injectPieceSprite() {
 }
 
 const NS = 'http://www.w3.org/2000/svg';
+/** Taş elemanı: 3B görsel (stil dosyasında, data-pc ile seçilir) ve klasik çizim birlikte bulunur; hangisinin görüneceğini data-pieces belirler. */
 export function pieceEl(color, type, cls = 'ch-pc') {
+  const el = document.createElement('span');
+  el.className = cls;
+  el.dataset.pc = color + type;
   const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('class', cls);
   svg.setAttribute('viewBox', '0 0 45 45');
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS(NS, 'use');
   use.setAttribute('href', `#pc-${color}${type}`);
   svg.append(use);
-  return svg;
+  el.append(svg);
+  return el;
 }
 
 export const PIECE_NAMES = { p: 'piyon', n: 'at', b: 'fil', r: 'kale', q: 'vezir', k: 'şah' };

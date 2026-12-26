@@ -1,20 +1,9 @@
-/* Pişti istemcisi: çuha masa, akıcı kart animasyonları, pişti kutlaması, hamle süresi ve puan tablosu.
+/* Pişti masası: deri kenarlı çuha masa, desteden dağıtılan kartlar, alınan kart yığınları, pişti kutlaması ve hamle süresi.
    Kart tıklanır tıklanmaz masaya uçar; sunucunun yanıtı geldiğinde animasyon kaldığı yerden sürer. */
-import { h, icon, fmtNum, prefersReducedMotion, replace } from '../core/dom.js?v=6';
-import { confetti, celebrate } from '../core/fx.js?v=6';
-import { createTableClient, ruleText, reasonText } from './tables.js?v=6';
-
-const SUIT = {
-  S: { icon: 'suit-spade', name: 'Maça', red: false },
-  H: { icon: 'suit-heart', name: 'Kupa', red: true },
-  D: { icon: 'suit-diamond', name: 'Karo', red: true },
-  C: { icon: 'suit-club', name: 'Sinek', red: false }
-};
-const LABEL = { T: '10' };
-const NAME = { A: 'As', K: 'Papaz', Q: 'Kız', J: 'Vale', T: '10' };
-const label = (r) => LABEL[r] || r;
-const cardName = (c) => `${SUIT[c[1]].name} ${NAME[c[0]] || c[0]}`;
-const points = (c) => (c === '2C' ? 2 : c === 'TD' ? 3 : c[0] === 'A' || c[0] === 'J' ? 1 : 0);
+import { h, icon, fmtNum, prefersReducedMotion, replace } from '../core/dom.js?v=7';
+import { confetti, celebrate } from '../core/fx.js?v=7';
+import { cardEl, backEl, cardName } from './cards.js?v=7';
+import { createTableClient, ruleText, reasonText } from './tables.js?v=7';
 
 const rules = (c) => {
   const t = ruleText(c);
@@ -33,28 +22,10 @@ const rules = (c) => {
 };
 
 /** Animasyon süreleri (ms): kart uçuşu, yerin alınmadan önce görünmesi, süpürme. */
-const T = { fly: 260, hold: 200, pistiHold: 700, sweep: 400, deal: 60 };
+const T = { fly: 260, hold: 220, pistiHold: 820, sweep: 420, deal: 70, dealFly: 340, flip: 240 };
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
 const P = { ctx: null, view: null, els: {}, pending: null, flight: null, anim: false, run: 0, lastSeq: 0, timer: 0, keys: {}, beep: 0 };
-
-/* ------------------------------ Kart elemanları ------------------------------ */
-function cardEl(card, { tag = 'div', cls = '', attrs = {} } = {}) {
-  const r = card[0]; const s = SUIT[card[1]];
-  const court = r === 'J' || r === 'Q' || r === 'K';
-  const pts = points(card);
-  return h(tag, {
-    class: `pc ${s.red ? 'is-red' : 'is-black'} ${court ? 'is-court' : ''} ${r === 'J' ? 'is-jack' : ''} ${cls}`.replace(/\s+/g, ' ').trim(),
-    'aria-label': cardName(card) + (pts ? `, ${pts} puan` : ''),
-    data: { card },
-    ...attrs
-  },
-  h('span', { class: 'pc-idx' }, h('b', {}, label(r)), icon(s.icon)),
-  h('span', { class: 'pc-mid' }, court ? h('b', { class: 'pc-court' }, label(r)) : null, icon(s.icon)),
-  h('span', { class: 'pc-idx pc-idx-b', 'aria-hidden': 'true' }, h('b', {}, label(r)), icon(s.icon)),
-  pts ? h('span', { class: 'pc-pt', title: `${pts} puan`, 'aria-hidden': 'true' }) : null);
-}
-const backEl = (cls = '') => h('div', { class: `pc pc-back ${cls}`.trim(), 'aria-hidden': 'true' });
 
 /* ------------------------------ Sahne ------------------------------ */
 const myUid = () => P.view?.you;
@@ -62,18 +33,37 @@ const oppUid = () => P.view?.players.find((p) => p.uid !== myUid())?.uid;
 const myTurn = () => !!(P.view && P.view.status === 'playing' && P.view.game?.turn === myUid());
 const calm = () => prefersReducedMotion() || document.hidden;
 
+/** Çuhaya basılı ödeme yazısı: yığının çevresinde altın bir halka. */
+function feltPrint() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 400 400');
+  svg.setAttribute('class', 'ps-print');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<defs><path id="psArcT" d="M46 200A154 154 0 0 1 354 200"/><path id="psArcB" d="M29 200A171 171 0 0 0 371 200"/></defs>'
+    + '<circle cx="200" cy="200" r="189"/><circle cx="200" cy="200" r="137"/><path d="M37 188l12 12-12 12-12-12zM363 188l12 12-12 12-12-12z"/>'
+    + '<text><textPath href="#psArcT" startOffset="50%">PİŞTİ 10 PUAN</textPath></text><text><textPath href="#psArcB" startOffset="50%">VALE PİŞTİSİ 20 PUAN</textPath></text>';
+  return svg;
+}
+
 function mount(stage, ctx) {
   Object.assign(P, { ctx, view: null, pending: null, flight: null, anim: false, run: P.run + 1, lastSeq: 0, keys: {}, beep: 0 });
   const oppHand = h('div', { class: 'ps-opp-hand', role: 'img', 'aria-label': 'Rakibin eli' });
   const deck = h('div', { class: 'ps-deck' });
   const pile = h('div', { class: 'ps-pile', role: 'group', 'aria-label': 'Yerdeki kartlar' });
-  const info = h('div', { class: 'ps-info' });
+  const wonOpp = h('div', { class: 'ps-won is-opp', role: 'img' });
+  const wonMe = h('div', { class: 'ps-won is-me', role: 'img' });
   const hand = h('div', { class: 'ps-hand', role: 'group', 'aria-label': 'Elindeki kartlar' });
-  const felt = h('div', { class: 'ps-felt' }, oppHand, h('div', { class: 'ps-center' }, deck, pile, info), hand);
+  const felt = h('div', { class: 'ps-felt' },
+    h('span', { class: 'ps-cloth', 'aria-hidden': 'true' }),
+    h('span', { class: 'ps-rail', 'aria-hidden': 'true' }),
+    oppHand,
+    h('div', { class: 'ps-center' }, deck, h('div', { class: 'ps-spot' }, feltPrint(), pile), h('div', { class: 'ps-wins' }, wonOpp, wonMe)),
+    ctx.statusEl,
+    hand);
   const fx = h('div', { class: 'ps-fx', 'aria-hidden': 'true' });
   const say = h('p', { class: 'sr-only', 'aria-live': 'polite' });
   stage.append(felt, fx, say);
-  P.els = { felt, oppHand, deck, pile, info, hand, fx, say };
+  P.els = { felt, oppHand, deck, pile, wonOpp, wonMe, hand, fx, say };
   clearInterval(P.timer);
   P.timer = setInterval(tickTimers, 100);
   document.addEventListener('keydown', onKey);
@@ -101,13 +91,14 @@ function paintHand() {
     el.classList.toggle('is-match', canPlay && !!top && (c[0] === top[0] || c[0] === 'J'));
     el.classList.toggle('is-gone', P.pending === c);
     el.title = canPlay ? `${i + 1} tuşu ile de oynayabilirsin` : '';
+    el.style.setProperty('--k', String(i - (g.hand.length - 1) / 2)); // yelpazedeki yeri: ortası 0
     return el;
   });
   if (next.length !== box.children.length || next.some((el, i) => box.children[i] !== el)) {
     box.replaceChildren(...next);
     if (!calm()) for (const [c, o] of old) {
       const dx = o.el.isConnected && g.hand.includes(c) ? o.x - o.el.offsetLeft : 0;
-      if (dx) o.el.animate([{ transform: `translateX(${dx}px)`, offset: 0 }], { duration: 240, easing: EASE });
+      if (dx) o.el.animate([{ translate: `${dx}px 0` }, { translate: '0 0' }], { duration: 240, easing: EASE });
     }
   }
   box.classList.toggle('is-turn', canPlay);
@@ -121,38 +112,53 @@ function paintOpp() {
   const fresh = [];
   while (box.children.length > n) box.lastElementChild.remove();
   while (box.children.length < n) { const el = backEl(); box.append(el); fresh.push(el); }
+  [...box.children].forEach((el, i) => el.style.setProperty('--k', String(i - (n - 1) / 2)));
   box.setAttribute('aria-label', `Rakibin elinde ${n} kart var`);
   box.classList.toggle('is-turn', P.view.status === 'playing' && g.turn === oppUid());
   return fresh;
 }
 
 function paintDeck() {
-  const n = P.view.game.deckCount;
-  if (P.keys.deck === n) return;
-  P.keys.deck = n;
-  const layers = n ? Math.min(5, Math.ceil(n / 8)) : 0;
+  const g = P.view.game; const n = g.deckCount; const key = `${n}|${g.round}`;
+  if (P.keys.deck === key) return;
+  P.keys.deck = key;
+  const layers = n ? Math.min(6, Math.ceil(n / 7)) : 0;
   replace(P.els.deck,
-    layers ? h('div', { class: 'ps-deck-stack', 'aria-hidden': 'true' }, Array.from({ length: layers }, (_, i) => backEl(`ps-deck-card l${i}`))) : h('div', { class: 'ps-deck-empty' }),
-    h('span', { class: 'ps-deck-count' }, n ? `${n} kart` : 'Deste bitti'));
+    layers ? h('div', { class: 'ps-deck-stack', 'aria-hidden': 'true' }, Array.from({ length: layers }, (_, i) => { const el = backEl('ps-deck-card'); el.style.setProperty('--l', String(i)); return el; })) : h('div', { class: 'ps-deck-empty' }),
+    h('span', { class: 'ps-deck-count' }, n ? `${n} kart` : 'Deste bitti'),
+    h('span', { class: 'ps-round' }, `El ${g.round}/${g.rounds}`));
+}
+
+/** Alınan kartların yığını. Sayı, kartlar yığına vardığında artar. */
+function paintWon() {
+  const g = P.view.game;
+  for (const [box, uid] of [[P.els.wonOpp, oppUid()], [P.els.wonMe, myUid()]]) {
+    const { cards = 0, pisti = 0 } = g.scores[uid] || {};
+    const key = `${cards}|${pisti}`;
+    if (box.dataset.key === key) continue;
+    const grew = box.dataset.key !== undefined && cards > Number(box.dataset.key.split('|')[0]);
+    box.dataset.key = key;
+    const layers = Math.min(5, Math.ceil(cards / 6));
+    replace(box,
+      h('div', { class: 'ps-won-stack' }, Array.from({ length: layers }, (_, i) => { const el = backEl('ps-won-card'); el.style.setProperty('--l', String(i)); return el; })),
+      h('span', { class: 'ps-won-count' }, `${cards} kart`));
+    box.setAttribute('aria-label', `${uid === myUid() ? 'Aldığın' : 'Rakibin aldığı'} kartlar: ${cards}`);
+    if (grew && !calm()) box.animate([{ scale: '1.22' }, { scale: '1' }], { duration: 420, easing: EASE });
+  }
 }
 
 function paintPile() {
   const { hidden, count, top } = P.view.game.pile;
   const key = `${hidden}|${count}|${top.join()}`;
   P.els.pile.classList.remove('is-sweeping', 'is-hit');
-  paintInfo();
+  paintWon();
   if (P.keys.pile === key) return;
   P.keys.pile = key;
   const kids = [];
   for (let i = 0; i < Math.min(hidden, 3); i += 1) kids.push(backEl(`ps-pile-card is-hidden h${i}`));
   top.forEach((c, i) => kids.push(cardEl(c, { cls: `ps-pile-card t${top.length - 1 - i}` })));
-  if (!count) kids.push(h('div', { class: 'ps-pile-empty' }, h('span', {}, 'Yer boş')));
+  kids.push(count ? h('span', { class: 'ps-pile-count' }, `${count} kart`) : h('div', { class: 'ps-pile-empty' }, h('span', {}, 'Yer boş')));
   replace(P.els.pile, ...kids);
-}
-
-function paintInfo() {
-  const g = P.view.game;
-  replace(P.els.info, h('span', { class: 'ps-round' }, `El ${g.round}/${g.rounds}`), h('span', { class: 'ps-pile-count' }, g.pile.count ? `Yerde ${g.pile.count} kart` : 'Yer boş'));
 }
 
 /** Masayı son duruma getirir. pile: false ise yer olduğu gibi kalır (alma animasyonu sürerken). Yeni dağıtılan kart elemanlarını döndürür. */
@@ -173,7 +179,7 @@ function settle(keep = null) {
   P.anim = false;
   if (!P.els.felt) return;
   for (const el of P.els.fx.querySelectorAll('.ps-fly')) if (el !== keep) el.remove();
-  for (const el of P.els.felt.querySelectorAll('.is-wait')) el.classList.remove('is-wait');
+  for (const el of P.els.felt.querySelectorAll('.is-wait, .is-covered')) el.classList.remove('is-wait', 'is-covered');
   paint();
 }
 
@@ -207,38 +213,52 @@ function fly(card, from, { turnOver = false } = {}) {
 function landOnPile(card) {
   const pile = P.els.pile;
   pile.querySelector('.ps-pile-empty')?.remove();
+  pile.querySelector('.ps-pile-count')?.remove();
   pile.querySelector('.ps-pile-card.t2')?.remove();
   for (const [a, b] of [['t1', 't2'], ['t0', 't1']]) pile.querySelector(`.ps-pile-card.${a}`)?.classList.replace(a, b);
   pile.append(cardEl(card, { cls: 'ps-pile-card t0' }));
   P.keys.pile = 'anim';
 }
 
+/** Yerdeki kartlar toplanıp alan oyuncunun yığınına gider. */
 function sweep(uid) {
-  const seat = document.querySelector(`.tb-seat[data-uid="${CSS.escape(uid)}"]`) || (uid === myUid() ? P.els.hand : P.els.oppHand);
-  const to = seat.getBoundingClientRect();
+  const box = uid === myUid() ? P.els.wonMe : P.els.wonOpp;
+  const to = (box.querySelector('.ps-won-stack') || box).getBoundingClientRect();
   P.els.pile.classList.add('is-sweeping');
+  P.els.pile.querySelector('.ps-pile-count')?.remove();
   [...P.els.pile.querySelectorAll('.ps-pile-card')].reverse().forEach((el, i) => {
     const r = el.getBoundingClientRect();
     const dx = to.left + to.width / 2 - (r.left + r.width / 2);
     const dy = to.top + to.height / 2 - (r.top + r.height / 2);
-    el.animate([{ transform: `translate(${dx}px, ${dy}px) rotate(${uid === myUid() ? 14 : -14}deg) scale(.38)`, opacity: 0, offset: 1 }],
-      { duration: T.sweep, delay: i * 24, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'forwards' });
+    const turn = uid === myUid() ? 90 : -90;
+    el.animate([
+      { transform: `translate(0, -10px) rotate(${turn / 9}deg) scale(1.03)`, offset: 0.22 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(${turn}deg) scale(.42)`, opacity: 1, offset: 0.94 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(${turn}deg) scale(.4)`, opacity: 0, offset: 1 }
+    ], { duration: T.sweep, delay: i * 26, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'forwards' });
   });
-  const box = document.querySelector(`.tb-seat[data-uid="${CSS.escape(uid)}"] .ps-seat-stats`);
-  if (box) setTimeout(() => box.classList.add('is-bump'), T.sweep - 60);
+  const stats = document.querySelector(`.tb-seat[data-uid="${CSS.escape(uid)}"] .ps-seat-stats`);
+  if (stats) setTimeout(() => stats.classList.add('is-bump'), T.sweep - 60);
 }
 
-/** Dağıtılan kartlar desteden sırayla ellere gelir. */
+/** Dağıtılan kartlar desteden sırayla ellere gelir; benim kartlarım kapalı gelir ve yerinde açılır. */
 function deal(cards, run) {
   const deck = (P.els.deck.querySelector('.ps-deck-card:last-child') || P.els.deck).getBoundingClientRect();
   cards.forEach((el, i) => setTimeout(() => {
     if (run !== P.run) return;
+    const mine = el.classList.contains('ps-hand-card');
+    el.classList.toggle('is-covered', mine);
     el.classList.remove('is-wait');
     const r = el.getBoundingClientRect();
-    el.animate([{ transform: `translate(${deck.left - r.left}px, ${deck.top - r.top}px) rotate(-16deg) scale(.8)`, opacity: 0.2, offset: 0 }], { duration: 320, easing: EASE });
-    if (i % 2 === 0) P.ctx.sound.play('card');
+    const dx = deck.left + deck.width / 2 - (r.left + r.width / 2); const dy = deck.top + deck.height / 2 - (r.top + r.height / 2);
+    el.animate([{ transform: `translate(${dx}px, ${dy}px) rotate(-30deg) scale(${(deck.width / r.width).toFixed(3)})`, offset: 0 }], { duration: T.dealFly, easing: EASE });
+    if (mine) {
+      el.animate([{ scale: '1 1' }, { scale: '.02 1.04', offset: 0.5 }, { scale: '1 1' }], { duration: T.flip, delay: T.dealFly - 60, easing: 'ease-in-out' });
+      setTimeout(() => el.classList.remove('is-covered'), T.dealFly - 60 + T.flip / 2);
+    }
+    P.ctx.sound.play('card');
   }, i * T.deal));
-  return cards.length * T.deal + 320;
+  return cards.length * T.deal + T.dealFly + T.flip;
 }
 
 function popup(cls, ms, ...kids) {
@@ -250,8 +270,8 @@ function popup(cls, ms, ...kids) {
 
 function pistiFx(lp) {
   const mine = lp.uid === myUid();
-  popup(`ps-pisti ${lp.pisti === 20 ? 'is-double' : ''} ${mine ? 'is-mine' : ''}`.trim(), 1500,
-    h('b', {}, 'Pişti!'), h('span', {}, `${mine ? 'Sen' : 'Rakip'} +${lp.pisti} puan`));
+  popup(`ps-pisti ${lp.pisti === 20 ? 'is-double' : ''} ${mine ? 'is-mine' : ''}`.trim(), 1700,
+    h('b', {}, lp.pisti === 20 ? 'Vale piştisi!' : 'Pişti!'), h('span', {}, `${mine ? 'Sen' : 'Rakip'} +${lp.pisti} puan`));
   P.ctx.sound.play(mine ? 'win' : 'notify');
   if (!mine) return;
   if (lp.pisti === 20) celebrate(); else confetti({ el: P.els.pile, count: 90 });
@@ -264,7 +284,7 @@ function captureFx(lp, prevView) {
     const gain = (P.view.game.scores[lp.uid]?.points || 0) - (prevView?.game?.scores?.[lp.uid]?.points || 0);
     if (gain > 0) popup(`ps-gain ${lp.uid === myUid() ? 'is-mine' : ''}`.trim(), 900, `+${gain} puan`);
   }
-  if (lp.revealed?.length) popup('ps-reveal', 2300, h('span', {}, 'Kapalı kartlar'), h('div', { class: 'ps-reveal-cards' }, lp.revealed.map((c) => cardEl(c, { cls: 'is-mini' }))));
+  if (lp.revealed?.length) popup('ps-reveal', 2300, h('span', {}, 'Kapalı kartlar açıldı'), h('div', { class: 'ps-reveal-cards' }, lp.revealed.map((c) => cardEl(c, { cls: 'is-mini' }))));
 }
 
 function animatePlay(lp, prevView, flight, from) {
@@ -333,7 +353,7 @@ function paintTimer(el) {
   const left = Math.max(0, g.turnDeadline - P.ctx.serverNow());
   el.style.setProperty('--p', Math.min(1, left / g.turnMs).toFixed(3));
   el.classList.toggle('is-low', left < 6000);
-  const text = `${Math.ceil(left / 1000)} sn`;
+  const text = String(Math.ceil(left / 1000));
   if (el.lastElementChild.textContent !== text) el.lastElementChild.textContent = text;
   const sec = Math.ceil(left / 1000);
   if (el.dataset.uid === myUid() && sec > 0 && sec <= 5 && P.beep !== sec) { P.beep = sec; P.ctx.sound.play('count'); }
@@ -366,7 +386,11 @@ const ui = {
         for (const el of cards) el.classList.add('is-wait');
         P.anim = true;
         const run = P.run;
-        setTimeout(() => { if (run === P.run) P.anim = false; }, deal(cards, run));
+        // Kartlar karşılaşma sahnesi açılırken dağıtılır
+        setTimeout(() => {
+          if (run !== P.run) return;
+          setTimeout(() => { if (run === P.run) P.anim = false; }, deal(cards, run));
+        }, ctx.splashLeft());
       }
       return;
     }
@@ -397,6 +421,13 @@ const ui = {
   resultDelay: (view) => (view.game?.final ? 1500 : 500),
   isTurn(p, view) { return view.status === 'playing' && view.game?.turn === p.uid; },
   canAbort() { return false; },
+  /** Durum yazısı ve vurgusu. */
+  status(view) {
+    const g = view.game; if (!g) return ['', ''];
+    if (view.status === 'finished') return [reasonText(view), ''];
+    if (g.turn === view.you) return g.timeouts ? [`Sıra sende (süre uyarısı ${g.timeouts}/${g.maxTimeouts - 1})`, 'mine'] : ['Sıra sende, kartını seç', 'mine'];
+    return [view.bot ? 'Bot düşünüyor' : 'Rakibin düşünüyor', 'think'];
+  },
   seatExtra(p, view) {
     const g = view.game; if (!g) return null;
     const sc = g.scores[p.uid] || { cards: 0, points: 0, pisti: 0 };
@@ -404,29 +435,24 @@ const ui = {
     paintTimer(timer);
     return [
       h('div', { class: 'ps-seat-stats' },
-        h('span', { title: 'Toplanan kart' }, icon('layers', 'i-xs'), fmtNum(sc.cards)),
-        h('span', { title: 'Pişti sayısı', class: sc.pisti ? 'is-gold' : '' }, icon('sparkles', 'i-xs'), String(sc.pisti)),
-        h('b', { title: 'Puan (kart çoğunluğu hariç)' }, `${sc.points} puan`)),
+        sc.pisti ? h('span', { class: 'is-gold', title: 'Pişti sayısı' }, icon('sparkles', 'i-xs'), String(sc.pisti)) : null,
+        h('b', { title: 'Puan (kart çoğunluğu hariç)' }, String(sc.points), h('small', {}, ' puan'))),
       timer
     ];
   },
-  sidePanel(view) {
+  detailsTitle: 'Skor ve hamleler',
+  details(view) {
     const g = view.game; if (!g) return [];
     const me = view.you; const oppP = view.players.find((p) => p.uid !== me); const opp = oppP?.uid;
-    let status;
-    if (view.status === 'finished') status = reasonText(view);
-    else if (g.turn === me) status = g.timeouts ? `Sıra sende (süre uyarısı ${g.timeouts}/${g.maxTimeouts - 1})` : 'Sıra sende, bir kart seç';
-    else status = view.bot ? `${view.bot.label} Bot düşünüyor` : 'Rakibin düşünüyor';
-    const row = (lbl, a, b) => h('tr', {}, h('th', { scope: 'row' }, lbl), h('td', {}, a), h('td', {}, b));
     const sMe = g.scores[me] || {}; const sOpp = g.scores[opp] || {};
     const total = (sMe.points || 0) + (sOpp.points || 0);
+    const row = (lbl, a, b) => h('tr', {}, h('th', { scope: 'row' }, lbl), h('td', {}, a), h('td', {}, b));
     const logItems = g.log.slice().reverse().map((x) => {
       const who = x.uid === me ? 'Sen' : (oppP?.username || 'Rakip');
       const text = x.pisti ? `${who} pişti yaptı (+${x.pisti})` : x.capture ? `${who} yeri aldı (${x.count} kart)` : `${who} kart attı`;
       return h('li', { class: x.pisti ? 'is-pisti' : x.capture ? 'is-capture' : '' }, cardEl(x.card, { cls: 'is-mini' }), h('span', {}, text));
     });
     return [
-      h('div', { class: `tb-status ${g.turn === me && view.status === 'playing' ? 'is-mine' : ''}`.trim(), role: 'status' }, status),
       total ? h('div', { class: 'ps-lead', role: 'img', 'aria-label': `Puan: sen ${sMe.points || 0}, rakip ${sOpp.points || 0}` }, h('i', { style: { width: `${((sMe.points || 0) / total) * 100}%` } })) : null,
       h('table', { class: 'ps-score' },
         h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { scope: 'col' }, 'Sen'), h('th', { scope: 'col' }, oppP?.isBot ? 'Bot' : 'Rakip'))),
@@ -435,10 +461,13 @@ const ui = {
           row('Pişti', String(sMe.pisti || 0), String(sOpp.pisti || 0)),
           row('Puan', String(sMe.points || 0), String(sOpp.points || 0)))),
       h('p', { class: 'faint small' }, `El ${g.round}/${g.rounds}, destede ${g.deckCount} kart. Kart çoğunluğu (3 puan) oyun sonunda eklenir.`),
-      logItems.length ? h('div', { class: 'ps-log-wrap' }, h('span', { class: 'mini-label' }, 'Son hamleler'), h('ol', { class: 'ps-log' }, logItems)) : null
+      logItems.length ? h('div', { class: 'ps-log-wrap' }, h('h3', {}, 'Son hamleler'), h('ol', { class: 'ps-log' }, logItems)) : null
     ].filter(Boolean);
   },
-  actions() { return []; },
+  resultScore(view) {
+    const f = view.game?.final; const me = view.you; const opp = view.players.find((p) => p.uid !== me)?.uid;
+    return f?.[me] && f?.[opp] ? `${f[me].total} – ${f[opp].total}` : null;
+  },
   resultExtra(view) {
     const f = view.game?.final; if (!f) return null;
     const me = view.you; const opp = view.players.find((p) => p.uid !== me)?.uid;
@@ -462,9 +491,8 @@ const client = createTableClient({
   game: 'pisti',
   title: 'Pişti',
   rules,
-  tagline: 'Klasik iki kişilik pişti: 6 el, tek deste, pişti 10, vale piştisi 20 puan.',
-  art: () => ['TD', 'JS', 'AH', 'JH'].map((c, i) => cardEl(c, { cls: `tb-art-card a${i}` })),
-  settingsText: (c) => `Hamle süresi ${c.turnSec} sn`,
+  tagline: 'İki kişilik klasik pişti: tek deste, 6\u00a0el. Pişti 10, vale piştisi 20 puan.',
+  settingsText: (c) => `Hamle ${c.turnSec} sn`,
   ui
 });
 

@@ -1,14 +1,14 @@
-/* Crash istemcisi: tur olaylarını dinler, çarpanı sunucu saatiyle hesaplar, iki bahis paneli yönetir. */
-import { h, icon, qs, qsa, fmtNum, fmtMult, floor2, floorSafe } from '../core/dom.js?v=6';
-import { state, on, setInGame } from '../core/store.js?v=6';
-import { onSocket, request, onStatus } from '../core/socket.js?v=6';
-import { serverNow } from '../core/config.js?v=6';
-import { toast, avatar } from '../core/ui.js?v=6';
-import { sound } from '../core/sound.js?v=6';
-import { confetti, celebrate } from '../core/fx.js?v=6';
-import { openAuth, openUsernameSetup, openBanned } from '../home/authui.js?v=6';
-import { initGame } from './shell.js?v=6';
-import { createScene, multFor, timeFor, heat } from './crash-scene.js?v=6';
+/* Crash istemcisi: tur olaylarını dinler, çarpanı sunucu saatiyle hesaplar, yan yana iki bahis paneli yönetir. */
+import { h, icon, qs, qsa, fmtNum, fmtShort, fmtMult, floor2, floorSafe, prefersReducedMotion } from '../core/dom.js?v=7';
+import { state, on, setInGame } from '../core/store.js?v=7';
+import { onSocket, request, onStatus } from '../core/socket.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
+import { toast, avatar } from '../core/ui.js?v=7';
+import { sound } from '../core/sound.js?v=7';
+import { confetti, celebrate } from '../core/fx.js?v=7';
+import { introDone } from './intro.js?v=7';
+import { initGame } from './shell.js?v=7';
+import { createScene, multFor, timeFor, heat } from './crash-scene.js?v=7';
 
 const G = {
   online: false, phase: 'idle', roundId: '', countdownEndsAt: 0, countdownMs: 5000, startedAt: 0, speed: 1, maxMultiplier: 100, crashPoint: 0, capped: false,
@@ -17,7 +17,8 @@ const G = {
 };
 const panels = [];
 const session = { items: [], net: 0 }; // bu ziyarette oynanan bahisler
-let scene; let raf = 0; let sideTab = 'round'; let lastBeep = 0;
+const MILES = [2, 3, 5, 10, 20, 50, 100, 200, 500, 1000];
+let scene; let raf = 0; let sideTab = 'round'; let lastBeep = 0; let mile = 0;
 
 const fmtX = (n) => `${String(n).replace('.', ',')}x`;
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmtNum(Math.abs(n))}`;
@@ -53,14 +54,13 @@ function paintPhase() {
   const stage = qs('#crStage');
   stage.dataset.phase = phase;
   stage.classList.toggle('is-capped', phase === 'crashed' && G.capped);
-  if (phase !== 'running') { tint = ''; stage.style.removeProperty('--heat'); } // renk stil dosyasındaki duruma döner
-  qs('#crCountbar').hidden = phase !== 'betting';
+  if (phase !== 'running') { tint = ''; stage.style.removeProperty('--heat'); sound.engine(null); } // renk stil dosyasındaki duruma döner
   const texts = {
-    offline: ['Bağlantı bekleniyor', ''],
+    offline: ['Bağlantı bekleniyor', 'Açık bahislerin sunucuda sürüyor'],
     idle: ['Bağlanılıyor', ''],
-    betting: ['Bahisler açık', 'saniye sonra tur başlıyor'],
+    betting: ['Bahisler açık', 'Kalkışa hazırlanıyor'],
     running: ['Tur devam ediyor', ''],
-    crashed: G.capped ? ['En yüksek çarpan', `Açık bahisler ${fmtX(G.maxMultiplier)}'ten kapatıldı`] : ['Patladı', 'Yeni tur birazdan'],
+    crashed: G.capped ? ['En yüksek çarpan', `Açık bahisler ${fmtX(G.maxMultiplier)}'ten kapatıldı`] : ['Patladı!', 'Yeni tur birazdan'],
     paused: ['Crash durduruldu', 'Kısa süre sonra yeniden başlayacak.']
   }[phase];
   setText(qs('#crPhase'), texts[0]);
@@ -68,7 +68,17 @@ function paintPhase() {
   if (phase === 'offline' || phase === 'idle') setText(qs('#crMult'), '…');
   if (phase === 'paused') setText(qs('#crMult'), 'Ara');
   if (phase === 'crashed') setText(qs('#crMult'), fmtMult(G.crashPoint));
-  setText(qs('#crLive'), phase === 'crashed' ? `${texts[0]}: ${fmtMult(G.crashPoint)}` : phase === 'betting' || phase === 'running' || phase === 'paused' ? texts[0] : '');
+  setText(qs('#crLive'), phase === 'crashed' ? `${texts[0]} ${fmtMult(G.crashPoint)}` : phase === 'betting' || phase === 'running' || phase === 'paused' ? texts[0] : '');
+}
+
+/** 2x, 3x, 5x, 10x… geçilince: ışık halkası, kısa ses ve çarpanda vuruş. */
+function passMile(m) {
+  const next = MILES.filter((x) => x <= m).length;
+  if (next <= mile) { mile = next; return; }
+  mile = next;
+  scene.pulse(m);
+  sound.play('mile');
+  if (!prefersReducedMotion()) qs('#crMult').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.16)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
 }
 
 function paintReadout() {
@@ -76,14 +86,15 @@ function paintReadout() {
   if (G.phase === 'running') {
     const m = liveMult();
     setText(qs('#crMult'), fmtMult(m));
-    setText(qs('#crSub'), G.playersCount ? `${G.playersCount} oyuncu masada` : '');
+    passMile(m);
+    sound.engine(m);
     // Büyük ışık katmanları her karede yeniden boyanmasın diye renk basamaklı değişir (saniyede yaklaşık bir)
     const next = heat(Math.exp(Math.round(Math.log(m) * 20) / 20)).join(' ');
     if (next !== tint) { tint = next; qs('#crStage').style.setProperty('--heat', next); }
   } else if (G.phase === 'betting') {
     const left = Math.max(0, G.countdownEndsAt - serverNow());
     setText(qs('#crMult'), (left / 1000).toFixed(1).replace('.', ','));
-    qs('#crCountbar').firstElementChild.style.setProperty('--p', Math.min(1, left / Math.max(1, G.countdownMs)).toFixed(3));
+    qs('#crDial').style.setProperty('--p', Math.min(1, left / Math.max(1, G.countdownMs)).toFixed(3));
     // bahsi olan oyuncuya son üç saniyede kısa ses
     const sec = Math.ceil(left / 1000);
     if (sec !== lastBeep) { lastBeep = sec; if (sec >= 1 && sec <= 3 && (G.myBets[1] || G.myBets[2])) sound.play('count'); }
@@ -99,7 +110,7 @@ function loop(now) {
   raf = 0;
   paintReadout();
   drawScene(now);
-  if (G.phase === 'running') for (const p of panels) paintLive(p);
+  if (G.online && G.phase === 'running') for (const p of panels) paintLive(p);
   if (G.online && (G.phase === 'running' || G.phase === 'betting' || scene.busy)) raf = requestAnimationFrame(loop);
 }
 function kick() { if (!raf) raf = requestAnimationFrame(loop); }
@@ -107,27 +118,52 @@ function kick() { if (!raf) raf = requestAnimationFrame(loop); }
 /* ------------------------------ Geçmiş ve oyuncular ------------------------------ */
 function chipClass(p, capped) { return capped ? 'is-max' : p >= 10 ? 'is-high' : p >= 2 ? 'is-mid' : 'is-low'; }
 const histChip = (r, extra = '') => h('span', { class: `cr-chip ${chipClass(r.point, r.capped)} ${extra}`.trim(), title: `Tur ${String(r.roundId || '').slice(-6).toUpperCase()}` }, fmtMult(r.point));
-function paintHistory() {
-  qs('#crHistory').replaceChildren(h('span', { class: 'mini-label cr-history-label' }, 'Son turlar'), ...G.history.slice(0, 30).map((r) => histChip(r)));
-}
+function paintHistory() { qs('#crHistory').replaceChildren(...G.history.slice(0, 30).map((r) => histChip(r))); }
 function pushHistory(r) {
   G.history = [r, ...G.history].slice(0, 50);
   const box = qs('#crHistory');
   box.querySelector('.is-new')?.classList.remove('is-new');
-  box.querySelector('.mini-label')?.after(histChip(r, 'is-new'));
+  box.prepend(histChip(r, 'is-new'));
   const chips = box.querySelectorAll('.cr-chip');
   if (chips.length > 30) chips[chips.length - 1].remove();
   box.scrollTo({ left: 0, behavior: 'smooth' });
+  if (!qs('#crHistPop').hidden) paintHistPop();
+}
+
+/** Geçmiş penceresi: son turların özeti ve çarpanları. */
+function paintHistPop() {
+  const list = G.history.slice(0, 50); const n = list.length;
+  if (!n) { qs('#crHistPop').replaceChildren(h('div', { class: 'empty' }, icon('history'), h('span', {}, 'Henüz tur oynanmadı.'))); return; }
+  const share = (fn) => Math.round((list.filter(fn).length / n) * 100);
+  const stat = (label, value) => h('div', { class: 'cr-stat' }, h('b', {}, value), h('span', {}, label));
+  qs('#crHistPop').replaceChildren(
+    h('div', { class: 'cr-histpop-head' }, h('strong', {}, `Son ${n} tur`), h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => toggleHistory(false) } }, icon('x'))),
+    h('div', { class: 'cr-stats' }, stat('2x altı', `%${share((r) => r.point < 2)}`), stat('2x ve üstü', `%${share((r) => r.point >= 2)}`), stat('10x ve üstü', `%${share((r) => r.point >= 10)}`), stat('En yüksek', fmtMult(Math.max(...list.map((r) => r.point))))),
+    h('div', { class: 'cr-histgrid' }, list.map((r) => histChip(r))));
+}
+let histOff = null;
+function toggleHistory(open) {
+  const pop = qs('#crHistPop'); const btn = qs('#crHistBtn');
+  if (open === !pop.hidden) return;
+  btn.setAttribute('aria-expanded', String(open));
+  pop.hidden = !open;
+  histOff?.(); histOff = null;
+  if (!open) return;
+  paintHistPop();
+  const away = (e) => { if (!e.target.closest('.cr-bar')) toggleHistory(false); };
+  const esc = (e) => { if (e.key === 'Escape') { toggleHistory(false); btn.focus(); } };
+  document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc);
+  histOff = () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc); };
 }
 
 /** Oyuncu satırları anahtarla güncellenir: her olayda liste baştan kurulmaz, kaydırma ve görseller yerinde kalır. */
 const rows = new Map();
 function playerRow(p) {
-  const res = h('span', { class: 'cr-row-res' });
+  const mult = h('span', { class: 'cr-row-mult' }); const res = h('span', { class: 'cr-row-res' });
   const el = h('div', { class: `cr-row ${p.uid === state.profile?.uid ? 'is-mine' : ''}`.trim() },
-    avatar({ avatar: p.avatar, frame: p.frame, size: 34 }),
-    h('span', { class: 'cr-row-name' }, h('strong', {}, p.username + (p.slot === 2 ? ' (2)' : '')), h('span', {}, `${fmtNum(p.amount)} MC`)), res);
-  return { el, res, sig: '' };
+    h('span', { class: 'cr-row-who' }, avatar({ avatar: p.avatar, frame: p.frame, size: 28 }), h('strong', {}, p.username)),
+    h('span', { class: 'cr-row-bet' }, fmtNum(p.amount)), mult, res);
+  return { el, mult, res, sig: '' };
 }
 function paintPlayers(body) {
   const me = state.profile?.uid;
@@ -147,8 +183,8 @@ function paintPlayers(body) {
       r.el.classList.toggle('is-cashed', p.status === 'cashed');
       r.el.classList.toggle('is-lost', lost);
       r.el.classList.toggle('is-flash', fresh && p.status === 'cashed');
-      if (p.status === 'cashed') r.res.replaceChildren(`+${fmtNum(p.payout)}`, h('small', {}, fmtMult(p.cashedAt)));
-      else r.res.replaceChildren(lost ? `−${fmtNum(p.amount)}` : h('i', { class: 'cr-wait', 'aria-label': 'Oyunda' }));
+      r.mult.replaceChildren(p.status === 'cashed' ? h('b', { class: `cr-chip ${chipClass(p.cashedAt)}` }, fmtMult(p.cashedAt)) : lost ? '—' : h('i', { class: 'cr-wait', 'aria-label': 'Oyunda' }));
+      r.res.textContent = p.status === 'cashed' ? fmtNum(p.payout) : lost ? '0' : '';
     }
     const at = prev ? prev.nextSibling : body.firstChild;
     if (at !== r.el) body.insertBefore(r.el, at);
@@ -157,48 +193,54 @@ function paintPlayers(body) {
   for (const [key, r] of rows) if (!keys.has(key)) { r.el.remove(); rows.delete(key); }
 }
 
-function historyView() {
-  const list = G.history.slice(0, 50);
-  if (!list.length) return [h('div', { class: 'empty' }, icon('history'), h('span', {}, 'Henüz tur oynanmadı.'))];
-  const n = list.length;
-  const share = (fn) => Math.round((list.filter(fn).length / n) * 100);
-  const best = Math.max(...list.map((r) => r.point));
-  const stat = (label, value) => h('div', { class: 'cr-stat' }, h('b', {}, value), h('span', {}, label));
-  return [
-    h('div', { class: 'cr-stats', 'aria-label': `Son ${n} turun özeti` }, stat('2x altı', `%${share((r) => r.point < 2)}`), stat('2x ve üstü', `%${share((r) => r.point >= 2)}`), stat('En yüksek', fmtMult(best))),
-    ...list.slice(0, 30).map((r) => h('div', { class: 'cr-hist-row' }, h('span', { class: 'faint' }, `Tur ${String(r.roundId || '').slice(-6).toUpperCase()}`), histChip(r)))
-  ];
-}
-
 function mineView() {
   if (!session.items.length) return [h('div', { class: 'empty' }, icon('ticket'), h('strong', {}, 'Bu oturumda bahsin yok'), h('span', {}, 'Oynadığın bahisler ve sonuçları burada listelenir.'))];
   return [
     h('div', { class: `cr-net ${session.net > 0 ? 'is-win' : session.net < 0 ? 'is-loss' : ''}`.trim() }, h('span', {}, 'Bu oturumdaki sonucun'), h('b', {}, `${signed(session.net)} MC`)),
-    ...session.items.map((b) => h('div', { class: 'cr-hist-row' },
-      h('span', { class: 'cr-mine-info' }, h('strong', {}, `${fmtNum(b.amount)} MC`), h('span', { class: 'faint' }, b.won ? `${fmtMult(b.mult)} ile çıkıldı` : `${fmtMult(b.mult)} olunca patladı`)),
-      h('span', { class: `cr-row-res ${b.won ? 'is-win' : 'is-loss'}` }, signed(b.net))))
+    h('div', { class: 'cr-thead' }, h('span', {}, 'Tur'), h('span', {}, 'Bahis'), h('span', {}, 'Çarpan'), h('span', {}, 'Sonuç')),
+    ...session.items.map((b) => h('div', { class: `cr-row ${b.won ? 'is-cashed' : 'is-lost'}` },
+      h('span', { class: 'cr-row-who' }, h('strong', {}, b.won ? 'Çıkış alındı' : 'Patladı')), h('span', { class: 'cr-row-bet' }, fmtNum(b.amount)),
+      h('span', { class: 'cr-row-mult' }, h('b', { class: `cr-chip ${chipClass(b.mult)}` }, fmtMult(b.mult))), h('span', { class: 'cr-row-res' }, signed(b.net))))
   ];
+}
+
+/** Turun özeti: sahnedeki kutu ve listenin üstü. Çubuk, çıkış alan bahislerin oranı. */
+function paintTotals() {
+  const t = G.totals;
+  setText(qs('#crPotPlayers'), String(G.playersCount)); setText(qs('#crPotTotal'), `${fmtNum(t.amount)} MC`);
+  setText(qs('#crSumBets'), fmtNum(t.bets)); setText(qs('#crSumTotal'), `${fmtNum(t.amount)} MC`); setText(qs('#crSumPaid'), `${fmtNum(t.paid)} MC`);
+  const done = G.players.filter((p) => p.status === 'cashed').length;
+  qs('#crSumBar').style.setProperty('--p', G.players.length ? (done / G.players.length).toFixed(3) : 0);
 }
 
 function paintSide() {
   const body = qs('#crSide');
-  setText(qs('#crTotals'), G.totals.bets ? `${G.playersCount} oyuncu, ${fmtNum(G.totals.amount)} MC` : 'Bahis yok');
-  if (sideTab !== 'round') { rows.clear(); body.replaceChildren(...(sideTab === 'mine' ? mineView() : historyView())); return; }
+  paintTotals();
+  qs('#crSum').hidden = sideTab !== 'round';
+  if (sideTab !== 'round') { rows.clear(); body.replaceChildren(...mineView()); return; }
   if (!G.players.length) {
     rows.clear();
     body.replaceChildren(h('div', { class: 'empty' }, icon('users'), h('span', {}, G.phase === 'betting' ? 'İlk bahsi sen yap.' : 'Bu turda bahis yok.')));
     return;
   }
-  if (body.querySelector('.empty, .cr-stats, .cr-net')) { rows.clear(); body.replaceChildren(); }
-  paintPlayers(body);
+  let list = body.querySelector('.cr-rows');
+  if (!list) {
+    rows.clear();
+    list = h('div', { class: 'cr-rows' });
+    body.replaceChildren(h('div', { class: 'cr-thead' }, h('span', {}, 'Oyuncu'), h('span', {}, 'Bahis'), h('span', {}, 'Çarpan'), h('span', {}, 'Kazanç')), list);
+  }
+  paintPlayers(list);
 }
 
-function popLabel(text, mine) {
+/** Sahnedeki kazanç etiketi: kendi çıkışın ortada büyük, diğer oyuncularınki sağ üstte sırayla. */
+function popLabel(nodes, mine) {
   const box = qs('#crFloat');
-  const el = h('span', { class: `cr-pop ${mine ? '' : 'is-other'}`.trim(), style: { top: `${18 + Math.random() * 40}%` } }, text);
-  box.append(el);
-  if (box.children.length > 5) box.firstElementChild.remove();
-  setTimeout(() => el.remove(), 2700);
+  const el = h('span', { class: `cr-pop ${mine ? '' : 'is-other'}`.trim() }, nodes);
+  if (mine) box.querySelectorAll('.cr-pop:not(.is-other)').forEach((x) => x.classList.add('is-old'));
+  box.prepend(el);
+  const others = box.querySelectorAll('.cr-pop.is-other');
+  if (others.length > 4) others[others.length - 1].remove();
+  setTimeout(() => el.remove(), mine ? 2900 : 2500);
 }
 
 /* ------------------------------ Bahis panelleri ------------------------------ */
@@ -211,9 +253,17 @@ function savePrefs(p) {
 const clampAmount = (v) => Math.min(G.limits.maxBet, Math.max(G.limits.minBet, Math.trunc(Number(v) || G.limits.minBet)));
 const clampAuto = (v) => Math.min(G.maxMultiplier, Math.max(1.01, Math.round((Number(String(v).replace(',', '.')) || 2) * 100) / 100));
 
+/** 1000 → 1B, 2500 → 2,5B, 1000000 → 1M: pulun üstüne sığacak kısa tutar. */
+/** Yönetimdeki sınırlara uyan üç pul değeri (10–5.000 aralığında 100, 500, 1.000). */
+function chipValues() {
+  const { minBet, maxBet } = G.limits;
+  const all = [5, 10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000, 500000].filter((v) => v >= minBet && v < maxBet);
+  return all.slice(-3);
+}
+
 function buildPanel(slot) {
   const prefs = loadPrefs(slot);
-  const p = { slot, amount: clampAmount(prefs.amount || (slot === 1 ? 100 : 50)), autoOn: prefs.autoOn ?? slot === 2, autoValue: clampAuto(prefs.autoValue || 2), repeat: !!prefs.repeat, queued: false, busy: false, cashing: 0 };
+  const p = { slot, amount: clampAmount(prefs.amount || (slot === 1 ? 100 : 50)), autoOn: prefs.autoOn ?? slot === 2, autoValue: clampAuto(prefs.autoValue || 2), repeat: !!prefs.repeat, queued: false, busy: false, cashing: 0, chip: { v: 0, at: 0 } };
   p.amountInput = h('input', { type: 'number', inputmode: 'numeric', min: G.limits.minBet, max: G.limits.maxBet, value: p.amount, 'aria-label': `Bahis ${slot} tutarı` });
   p.setAmount = (v) => { p.amount = clampAmount(v); p.amountInput.value = p.amount; savePrefs(p); paintPanel(p); };
   p.amountInput.addEventListener('change', () => p.setAmount(p.amountInput.value));
@@ -228,118 +278,116 @@ function buildPanel(slot) {
     savePrefs(p); paintPanel(p);
   };
   p.autoSwitch.addEventListener('change', () => { p.autoOn = p.autoSwitch.checked; savePrefs(p); paintPanel(p); });
-  p.autoInput.addEventListener('change', () => p.setAuto(p.autoInput.value));
+  p.autoInput.addEventListener('change', () => p.setAuto(p.autoInput.value, true));
   p.autoInput.addEventListener('focus', () => p.autoInput.select());
-  p.repeatInput = h('input', { type: 'checkbox', checked: p.repeat });
+  p.repeatInput = h('input', { type: 'checkbox', checked: p.repeat, 'aria-label': `Bahis ${slot} her turda tekrarla` });
   p.setRepeat = (on) => { p.repeat = !!on; p.repeatInput.checked = p.repeat; savePrefs(p); };
   p.repeatInput.addEventListener('change', () => {
     p.setRepeat(p.repeatInput.checked);
     if (p.repeat && !G.myBets[slot] && G.phase === 'betting' && loggedIn() && !p.busy) placeBet(p);
   });
-  p.status = h('span', { class: 'chip' }, 'Hazır');
+  p.status = h('span', { class: 'bet-status' }, `Bahis ${slot}`);
   p.main = h('b'); p.sub = h('small');
-  p.action = h('button', { class: 'btn btn-gold bet-action', type: 'button', on: { click: () => act(p) } }, p.main, p.sub);
+  p.action = h('button', { class: 'btn bet-action', type: 'button', on: { click: () => act(p) } }, p.main, p.sub);
   p.hint = h('p', { class: 'bet-hint' });
-  p.quick = [
-    h('button', { type: 'button', on: { click: () => p.setAmount(p.amount / 2) } }, '½'),
-    h('button', { type: 'button', on: { click: () => p.setAmount(p.amount * 2) } }, '2x'),
-    h('button', { type: 'button', on: { click: () => p.setAmount(G.limits.minBet) } }, 'Min'),
-    h('button', { type: 'button', on: { click: () => p.setAmount(Math.min(G.limits.maxBet, state.profile?.balance || G.limits.maxBet)) } }, 'Maks')
-  ];
   p.stepBtns = [
-    h('button', { type: 'button', 'aria-label': 'Azalt', on: { click: () => step(-1) } }, '−'),
-    h('button', { type: 'button', 'aria-label': 'Artır', on: { click: () => step(1) } }, '+')
+    h('button', { type: 'button', 'aria-label': 'Azalt', on: { click: () => step(-1) } }, icon('minus')),
+    h('button', { type: 'button', 'aria-label': 'Artır', on: { click: () => step(1) } }, icon('plus'))
   ];
-  p.autoQuick = [1.5, 2, 3, 5].map((v) => h('button', { type: 'button', data: { v: String(v) }, on: { click: () => p.setAuto(v, true) } }, fmtX(v)));
-  p.el = h('div', { class: 'bet', data: { slot: String(slot) } },
-    h('div', { class: 'bet-head' }, h('span', { class: 'bet-title' }, `Bahis ${slot}`), p.status),
-    h('div', { class: 'bet-grid' },
-      h('div', { class: 'bet-col' },
-        h('span', { class: 'bet-label' }, 'Tutar (MC)'),
-        h('div', { class: 'amount' }, p.stepBtns[0], p.amountInput, p.stepBtns[1]),
-        h('div', { class: 'quick' }, p.quick)),
-      h('div', { class: 'bet-col' },
-        h('label', { class: 'auto-row' }, h('span', { class: 'bet-label' }, 'Otomatik çıkış'), h('span', { class: 'switch' }, p.autoSwitch, h('span'))),
-        h('div', { class: 'auto-input' }, p.autoInput, h('span', {}, 'x')),
-        h('div', { class: 'quick' }, p.autoQuick))),
-    p.action,
-    h('div', { class: 'bet-foot' }, h('label', {}, p.repeatInput, 'Her turda tekrarla'), p.hint));
+  // Pul: dokununca tutarı koyar, aynı pula art arda dokununca üstüne ekler
+  const drop = (v) => { const now = Date.now(); const again = p.chip.v === v && now - p.chip.at < 2500; p.chip = { v, at: now }; p.setAmount(again ? p.amount + v : v); sound.play('click'); };
+  p.chips = h('div', { class: 'bet-chips' });
+  p.paintChips = () => {
+    const values = chipValues(); const key = values.join();
+    if (p.chips.dataset.key === key) return;
+    p.chips.dataset.key = key;
+    p.chips.replaceChildren(
+      ...values.map((v, i) => h('button', { class: `cchip is-c${i + 1}`, type: 'button', 'aria-label': `${fmtNum(v)} MC koy`, on: { click: () => drop(v) } }, h('span', {}, fmtShort(v)))),
+      h('button', { class: 'cchip is-max', type: 'button', 'aria-label': 'En yüksek bahis', on: { click: () => { p.setAmount(Math.min(G.limits.maxBet, state.profile?.balance || G.limits.maxBet)); sound.play('click'); } } }, h('span', {}, 'Maks')));
+  };
+  p.paintChips();
+  p.mul = h('div', { class: 'bet-mul' },
+    h('button', { type: 'button', 'aria-label': 'Bahsi yarıya indir', on: { click: () => p.setAmount(p.amount / 2) } }, '½'),
+    h('button', { type: 'button', 'aria-label': 'Bahsi ikiye katla', on: { click: () => p.setAmount(p.amount * 2) } }, '2x'));
+  p.el = h('div', { class: 'bet', data: { slot: String(slot) } }, h('div', { class: 'bet-in' },
+    h('div', { class: 'bet-head' }, p.status, h('label', { class: 'bet-repeat' }, h('span', {}, 'Oto bahis'), h('span', { class: 'switch is-mini' }, p.repeatInput, h('span')))),
+    h('div', { class: 'bet-amount' }, h('div', { class: 'amount' }, p.stepBtns[0], p.amountInput, p.stepBtns[1]), p.chips, p.mul),
+    h('div', { class: 'bet-auto' },
+      h('label', { class: 'auto-row' }, h('span', { class: 'switch is-mini' }, p.autoSwitch, h('span')), h('span', { class: 'auto-label' }, 'Oto çıkış')),
+      h('div', { class: 'auto-input' }, p.autoInput, h('span', {}, 'x'))),
+    p.action, p.hint));
   panels.push(p);
   return p.el;
 }
 
 function setAction(p, cls, main, sub, disabled = false) {
-  const className = `btn bet-action ${cls}`;
+  const className = `btn bet-action ${cls}`.trim();
   if (p.action.className !== className) p.action.className = className;
   setText(p.main, main); setText(p.sub, sub);
   p.sub.hidden = !sub;
   p.action.disabled = disabled;
 }
-function setStatus(p, text, cls = '') { setText(p.status, text); const c = `chip ${cls}`.trim(); if (p.status.className !== c) p.status.className = c; }
+/** Panel başlığı: sonuç varken kazanç ya da kayıp, yoksa panelin adı. */
+function setStatus(p, text = '', cls = '') { setText(p.status, text || `Bahis ${p.slot}`); const c = `bet-status ${cls}`.trim(); if (p.status.className !== c) p.status.className = c; }
 
 /** Tur sürerken her karede yalnızca "Çıkış al" düğmesinin çarpanı ve tutarı yenilenir. */
 function paintLive(p) {
   const bet = G.myBets[p.slot];
   if (!bet || bet.status !== 'active' || p.cashing) return;
   const m = liveMult();
-  setText(p.main, `Çıkış al ${fmtMult(Math.min(m, capFor(bet.amount)))}`);
-  setText(p.sub, `+${fmtNum(payoutAt(bet, m))} MC`);
+  setText(p.main, 'Çıkış al');
+  setText(p.sub, `${fmtNum(payoutAt(bet, m))} MC`);
 }
 
+/** Panelin alt satırı: [yazı, kazanç sınırı uyarısı mı]. Uyarı en dar ekranda da gösterilir. */
 function hintText(p) {
   const bet = G.myBets[p.slot];
   const amount = bet ? bet.amount : p.amount;
   const auto = bet ? bet.autoCashout || 0 : p.autoOn ? p.autoValue : 0;
   const cap = capFor(amount);
-  if (cap < G.maxMultiplier && (!auto || cap <= auto)) return `Kazanç sınırı ${fmtNum(G.limits.maxWinPerBet)} MC: bu bahis ${fmtMult(cap)} olunca kapanır.`;
-  if (auto) return `${fmtMult(auto)} olursa ${fmtNum(floorSafe(amount * auto))} MC alırsın.`;
-  return `${fmtNum(G.limits.minBet)} – ${fmtNum(G.limits.maxBet)} MC`;
+  if (cap < G.maxMultiplier && (!auto || cap <= auto)) return [`Kazanç sınırı: ${fmtMult(cap)} olunca kapanır`, true];
+  if (auto) return [`${fmtMult(auto)} olursa ${fmtNum(floorSafe(amount * auto))} MC`, false];
+  return [`En az ${fmtNum(G.limits.minBet)}, en çok ${fmtNum(G.limits.maxBet)} MC`, false];
 }
 
 function paintPanel(p) {
   const bet = G.myBets[p.slot];
-  const live = !!bet && bet.status === 'active' && G.phase === 'running';
+  const live = !!bet && bet.status === 'active' && G.phase === 'running' && G.online;
   p.el.classList.toggle('is-live', live);
   p.el.classList.toggle('is-placed', !!bet && G.phase === 'betting');
   p.el.classList.toggle('is-won', bet?.status === 'cashed');
   p.el.classList.toggle('is-lost', !!bet && G.phase === 'crashed' && bet.status !== 'cashed');
   const lock = p.busy || (!!bet && bet.status !== 'cashed' && G.phase !== 'crashed');
-  for (const el of [p.amountInput, p.autoSwitch, ...p.quick, ...p.stepBtns]) el.disabled = lock;
-  p.autoInput.disabled = lock || !p.autoOn;
-  for (const b of p.autoQuick) { b.disabled = lock || Number(b.dataset.v) > G.maxMultiplier; b.classList.toggle('is-on', p.autoOn && Number(b.dataset.v) === p.autoValue); }
-  setText(p.hint, hintText(p));
+  for (const el of [p.amountInput, p.autoSwitch, ...p.chips.children, ...p.mul.children, ...p.stepBtns, p.autoInput]) el.disabled = lock;
+  p.el.classList.toggle('is-auto', p.autoOn);
+  const [hint, warn] = hintText(p);
+  setText(p.hint, hint); p.hint.classList.toggle('is-cap', warn);
 
-  const s = state.auth.status;
-  if (s === 'loading') { setAction(p, 'btn-gold', 'Hesabın yükleniyor', '', true); setStatus(p, 'Bekle'); return; }
-  if (s === 'banned') { setAction(p, 'btn-line', 'Hesabın askıda', 'Ayrıntı için dokun'); setStatus(p, 'Kapalı', 'chip-red'); return; }
-  if (s === 'needsProfile') { setAction(p, 'btn-gold', 'Kullanıcı adını seç', 'Son adım, sonra oynayabilirsin'); setStatus(p, 'Son adım', 'chip-gold'); return; }
-  if (!loggedIn()) { setAction(p, 'btn-gold', 'Giriş yap ve oyna', 'Ücretsiz MC ile başla'); setStatus(p, 'Misafir'); return; }
-  if (!G.online) { setAction(p, 'btn-line', 'Bağlantı bekleniyor', '', true); setStatus(p, 'Çevrimdışı'); return; }
-  if (G.phase === 'paused' || G.phase === 'idle') { setAction(p, 'btn-line', G.phase === 'idle' ? 'Bağlanılıyor' : 'Crash durduruldu', '', true); setStatus(p, 'Beklemede'); return; }
+  setStatus(p);
+  if (!loggedIn()) { setAction(p, 'is-idle', 'Hesabın yükleniyor', '', true); return; } // misafir bu sayfada kalmaz, girişe yönlendirilir
+  if (!G.online) { setAction(p, 'is-idle', 'Bağlantı bekleniyor', '', true); return; }
+  if (G.phase === 'paused' || G.phase === 'idle') { setAction(p, 'is-idle', G.phase === 'idle' ? 'Bağlanılıyor' : 'Crash durduruldu', '', true); return; }
   if (live) {
-    if (p.cashing) setAction(p, 'is-cashout', `Çıkış alınıyor ${fmtMult(p.cashing)}`, '', true);
+    if (p.cashing) setAction(p, 'is-cashout', 'Çıkış alınıyor', fmtMult(p.cashing), true);
     else { setAction(p, 'is-cashout', '', ' '); paintLive(p); }
-    setStatus(p, bet.autoCashout ? `Otomatik ${fmtMult(bet.autoCashout)}` : 'Oyunda', 'chip-mint');
+    setStatus(p, bet.autoCashout ? `Oto ${fmtMult(bet.autoCashout)}` : 'Oyunda', 'is-live');
     return;
   }
   if (G.phase === 'betting') {
-    if (bet) { setAction(p, 'btn-line', 'Bahsi iptal et', `${fmtNum(bet.amount)} MC${bet.autoCashout ? `, otomatik ${fmtMult(bet.autoCashout)}` : ''}`, p.busy); setStatus(p, 'Bahis alındı', 'chip-mint'); }
-    else { setAction(p, 'btn-gold', p.busy ? 'Bahis yapılıyor' : 'Bahis yap', `${fmtNum(p.amount)} MC`, p.busy); setStatus(p, 'Hazır'); }
+    if (bet) { setAction(p, 'is-cancel', 'Bahsi iptal et', `${fmtNum(bet.amount)} MC yatırıldı`, p.busy); setStatus(p, 'Alındı', 'is-live'); }
+    else setAction(p, 'is-bet', p.busy ? 'Bahis yapılıyor' : 'Bahis yap', `${fmtNum(p.amount)} MC`, p.busy);
     return;
   }
   // Çıkış alındı: yanlışlıkla ikinci dokunuş sonraki tura bahis açmasın diye düğme kısa süre sonucu gösterir
+  if (bet?.status === 'cashed') setStatus(p, `+${fmtNum(bet.payout)}`, 'is-win');
+  else if (bet && G.phase === 'crashed') setStatus(p, `−${fmtNum(bet.amount)}`, 'is-loss');
   if (bet?.status === 'cashed' && performance.now() - bet.cashedTs < 1300) {
-    setAction(p, 'btn-line is-result', `+${fmtNum(bet.payout)} MC`, `${fmtMult(bet.cashedAt)} ile çıktın`, true);
-    setStatus(p, 'Kazandın', 'chip-gold');
+    setAction(p, 'is-result', `+${fmtNum(bet.payout)} MC`, `${fmtMult(bet.cashedAt)} ile çıktın`, true);
     return;
   }
   // tur sürüyor ya da bitti: sonraki tura sıra
-  if (p.queued) setAction(p, 'btn-line is-queued', 'Sıradaki tur için hazır', 'Vazgeçmek için dokun', p.busy);
-  else setAction(p, 'btn-gold', 'Sonraki tura bahis yap', `${fmtNum(p.amount)} MC`, p.busy);
-  if (bet?.status === 'cashed') setStatus(p, `Kazandın +${fmtNum(bet.payout)}`, 'chip-gold');
-  else if (bet && G.phase === 'crashed') setStatus(p, `Kaybettin −${fmtNum(bet.amount)}`, 'chip-red');
-  else if (p.queued) setStatus(p, 'Sırada', 'chip-gold');
-  else setStatus(p, G.phase === 'crashed' ? 'Tur bitti' : 'Tur sürüyor');
+  if (p.queued) setAction(p, 'is-cancel is-queued', 'Sırada, vazgeç', 'Sonraki tur bekleniyor', p.busy);
+  else setAction(p, 'is-bet is-next', 'Bahis yap', `Sonraki tur, ${fmtNum(p.amount)} MC`, p.busy);
 }
 
 function paintPanels() {
@@ -364,7 +412,7 @@ function settleMine(slot, multiplier, payout, mode) {
   if (p) p.cashing = 0;
   record(bet, true, multiplier);
   scene.mark(multiplier, fmtMult(multiplier), true);
-  popLabel(`+${fmtNum(payout)} MC  ${fmtMult(multiplier)}${mode === 'auto' ? ' (otomatik)' : ''}`, true);
+  popLabel([h('small', {}, mode === 'auto' ? 'Oto çıkış' : 'Çıkış alındı', ' ', fmtMult(multiplier)), h('b', {}, `+${fmtNum(payout)} MC`)], true);
   if (multiplier >= 10 || multiplier >= G.maxMultiplier) { sound.play('win'); celebrate(); }
   else { sound.play('cashout'); if (multiplier >= 2) confetti({ el: p?.action, count: 46, power: 0.8 }); }
   paintPanels();
@@ -405,12 +453,7 @@ async function cashOut(p, bet) {
 }
 
 async function act(p) {
-  const s = state.auth.status;
-  if (s === 'loading') return;
-  if (s === 'needsProfile') { openUsernameSetup(); return; }
-  if (s === 'banned') { openBanned(); return; }
-  if (!loggedIn()) { openAuth('login'); return; }
-  if (p.busy || p.cashing || !G.online || p.action.disabled) return;
+  if (!loggedIn() || p.busy || p.cashing || !G.online || p.action.disabled) return;
   const bet = G.myBets[p.slot];
   if (G.phase === 'betting') { if (bet) await cancelBet(p); else await placeBet(p); return; }
   if (G.phase === 'running' && bet?.status === 'active') { await cashOut(p, bet); return; }
@@ -426,6 +469,7 @@ function applyLimits(limits, maxMultiplier) {
   if (maxMultiplier) G.maxMultiplier = maxMultiplier;
   for (const p of panels) {
     p.amountInput.min = G.limits.minBet; p.amountInput.max = G.limits.maxBet;
+    p.paintChips();
     if (document.activeElement !== p.amountInput) { p.amount = clampAmount(p.amount); p.amountInput.value = p.amount; }
     if (p.autoValue > G.maxMultiplier) { p.autoValue = clampAuto(p.autoValue); p.autoInput.value = p.autoValue.toFixed(2).replace('.', ','); }
   }
@@ -441,7 +485,7 @@ function applyState(s) {
   for (const b of s.myBets || []) G.myBets[b.slot] = { ...b, cashedTs: 0 };
   scene.reset();
   for (const b of s.myBets || []) if (b.status === 'cashed') scene.mark(b.cashedAt, fmtMult(b.cashedAt), true);
-  tint = '';
+  tint = ''; mile = G.phase === 'running' ? MILES.filter((x) => x <= liveMult()).length : 0;
   paintPhase(); paintHistory(); paintSide(); paintPanels(); kick();
 }
 
@@ -449,7 +493,7 @@ let subRetry = 0;
 async function subscribe() {
   clearTimeout(subRetry);
   const res = await request('crash:subscribe');
-  if (res.ok) { G.online = true; applyState(res.state); } else subRetry = setTimeout(subscribe, 4000);
+  if (res.ok) { G.online = true; applyState(res.state); introDone('state'); } else subRetry = setTimeout(subscribe, 4000);
 }
 
 function wireSocket() {
@@ -464,7 +508,7 @@ function wireSocket() {
     Object.assign(G, { phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs || Math.max(1000, d.countdownEndsAt - serverNow()), crashPoint: 0, capped: false, players: [], playersCount: 0, totals: { bets: 0, amount: 0, paid: 0 }, myBets: { 1: null, 2: null } });
     applyLimits(d.limits, d.maxMultiplier);
     for (const p of panels) p.cashing = 0;
-    scene.reset(); lastBeep = 0; tint = '';
+    scene.reset(); lastBeep = 0; tint = ''; mile = 0;
     paintPhase(); paintSide(); paintPanels(); kick();
     if (loggedIn()) for (const p of panels) if ((p.queued || p.repeat) && !p.busy) { p.queued = false; placeBet(p); }
   });
@@ -479,7 +523,7 @@ function wireSocket() {
   });
   onSocket('crash:crash', (d) => {
     Object.assign(G, { phase: 'crashed', crashPoint: d.point, capped: !!d.capped });
-    if (!d.capped) { scene.explode(); sound.play('crash'); }
+    if (d.capped) scene.flyAway(); else { scene.explode(); sound.play('crash'); }
     let lost = false;
     for (const p of panels) {
       const b = G.myBets[p.slot];
@@ -492,13 +536,14 @@ function wireSocket() {
   onSocket('crash:players', (d) => {
     if (d.roundId && d.roundId !== G.roundId) return;
     G.players = d.players; G.playersCount = d.playersCount; G.totals = d.totals;
-    if (sideTab === 'round') paintSide(); else setText(qs('#crTotals'), G.totals.bets ? `${G.playersCount} oyuncu, ${fmtNum(G.totals.amount)} MC` : 'Bahis yok');
+    if (sideTab === 'round') paintSide(); else paintTotals();
   });
   onSocket('crash:cashout', (d) => {
     if (d.roundId && d.roundId !== G.roundId) return;
     if (d.uid === state.profile?.uid) { settleMine(d.slot, d.multiplier, d.payout, d.mode); return; }
     scene.mark(d.multiplier, '', false);
-    if (d.payout >= 1000) popLabel(`${d.username} ${fmtMult(d.multiplier)}`, false);
+    const who = G.players.find((x) => x.uid === d.uid);
+    popLabel([avatar({ avatar: who?.avatar, frame: 0, size: 20 }), h('span', {}, d.username), h('b', {}, fmtMult(d.multiplier))], false);
   });
   onSocket('crash:paused', () => {
     Object.assign(G, { phase: 'paused', players: [], playersCount: 0, totals: { bets: 0, amount: 0, paid: 0 }, myBets: { 1: null, 2: null } });
@@ -530,12 +575,14 @@ async function main() {
     e.preventDefault();
     act(panels[0]);
   });
+  qs('#crHistBtn').addEventListener('click', () => toggleHistory(qs('#crHistPop').hidden));
+  qs('#crPot').addEventListener('click', () => { tabs[0].click(); qs('#crSidePanel').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' }); });
   paintPhase(); paintPanels();
   wireSocket();
   kick();
   let who = null;
   on('balance', () => paintPanels());
-  // Misafirler turu izleyebilir; hesap değişince kendi bahislerimiz sunucudan yeniden alınır
+  // Hesap değişince kendi bahislerimiz sunucudan yeniden alınır
   await initGame({ page: 'crash', rules, onReady: () => {
     const uid = state.profile?.uid || '';
     if (!uid) for (const p of panels) { p.queued = false; p.cashing = 0; }

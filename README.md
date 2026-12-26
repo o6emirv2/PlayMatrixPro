@@ -5,13 +5,17 @@ Tek bir Node.js sunucusu hem web sayfalarını hem de API + gerçek zamanlı (So
 veriler Firebase (Firestore + Authentication) üzerinde tutulur. Firestore veritabanı yoksa sunucu onu kendisi
 oluşturmayı dener; oluşturamazsa verileri Firebase Realtime Database'de kalıcı olarak tutar (bkz. *Veri deposu*).
 
-Arayüz (v3, "Gece Arenası") bir mobil uygulama gibi çalışır: üstte uygulama çubuğu, mobilde alt sekme çubuğu,
+Arayüz (v5) bir mobil uygulama gibi çalışır: üstte uygulama çubuğu, mobilde alt sekme çubuğu,
 masaüstünde yan menü, aşağı kaydırarak kapatılan alt sayfalar (giriş, kayıt, şifremi unuttum, kullanıcı adımı unuttum,
 profil, bildirimler), kaydırarak kapatılan bildirim baloncukları ve ipuçları. Ses ve titreşim yalnızca oyuncu
-sayfayla etkileşime geçtikten sonra çalışır (tarayıcı uyarısı oluşmaz).
+sayfayla etkileşime geçtikten sonra çalışır (tarayıcı uyarısı oluşmaz). Sayfalarda çift dokunma/kıstırma ile
+yakınlaştırma ve basılı tutarak metin seçme kapalıdır; yazı alanlarında ve kopyalanabilir kodlarda seçim çalışır.
 
 - **Ana sayfa:** giriş yapan oyuncuya kişisel karşılama ve "bugün" şeridi (seviye, çark, haftalık sıra), canlı Crash önizlemesi, masalar, günlük çark, haftalık yarış, promosyon kodu, sıralama, **canlı akış** (büyük Crash çıkışları, masa galibiyetleri, seviye atlamaları; oyuncu profilinden kapatılabilir), profil, Sosyal Merkez, bildirimler, destek. Ana ekrana yüklenebilir (PWA) ve çevrimdışı sayfası vardır.
-- **Oyunlar:** Crash (en fazla 100x), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişilik, tek deste, bot + PvP).
+- **Oyunlar:** Crash (en fazla 100x, yan yana iki bahis paneli), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişilik, tek deste, bot + PvP).
+  - **Giriş zorunlu:** hesaba girmeden oyuna geçilmez; giriş ekranı kendiliğinden açılır, girişten sonra seçilen oyun (ya da davet edilen oda) açılır.
+  - **İntro:** her oyunun kendi açılış sahnesi vardır. Çubuk gerçek adımlara bağlıdır: dosyalar, ayarlar, hesap, soket, oyunun sunucudaki durumu, görseller.
+  - **Satranç ve Pişti akışı:** İntro → Lobi (oda kur, açık odalar, kodla katıl) → Oda (kod, davet, rakip bekleme) → Oyun (tam ekran, yalnızca tahta ya da masa).
 - **Yönetim paneli:** `/admin/` — 3 adımlı giriş, canlı metrik grafikleri (çevrimiçi, bahis hacmi, Crash kasa neti, bellek, olay döngüsü), komut paleti (`Ctrl/⌘ K`), klavye kısayolları (`?`), CSV dışa aktarma (kullanıcılar, hesap hareketleri, denetim kaydı), kullanıcılar, bakiye, seviye, yaptırımlar, Crash kontrol merkezi, bot zorlukları, ödüller, çark, promosyon kodları, ana sayfa içeriği, renk teması, sohbet moderasyonu, destek, duyurular, bakım modu, denetim kaydı.
 
 ## Hızlı başlangıç (yerel)
@@ -159,9 +163,17 @@ server/games              crash, chess (motor + yapay zekâ işçisi), pisti (mo
 server/realtime           soket kimliği, odalar, canlı istatistik
 shared                    istemci ve sunucunun ortak kullandığı katalog ve satranç motoru
 assets                    CSS, JS modülleri, yazı tipleri, ikonlar, görseller (tamamı yerel)
+assets/js/games           oyun istemcileri; ortak parçalar: intro.js, shell.js, tables.js (lobi/oda/oyun), cards.js
+assets/img/{games,tables,cards}  3B oyun görselleri, tahta/masa dokuları, iskambil resimleri
 games/{crash,chess,pisti} oyun sayfaları
 admin/                    yönetim paneli
 legal/                    kullanım koşulları, gizlilik (KVKK), sorumlu oyun
 firebase/                 güvenlik kuralları ve dizinler
 scripts                   testler, sözdizimi denetimi, şifre özeti aracı
 ```
+
+## Görsellerin kaynağı
+
+- 3B oyun görselleri (roket, satranç taşları, fişler, kupa, çark, ikonlar) ile tahta ve masa dokuları bu proje için üretilmiştir.
+- İskambil kâğıtlarındaki vale, kız ve papaz çizimleri Byron Knoll'un kamu malı *Vector Playing Cards* çalışmasından uyarlanmıştır
+  (<https://github.com/notpeter/Vector-Playing-Cards>). Sayı kartları, kart arkası ve satrancın klasik taş çizimleri projeye özeldir.

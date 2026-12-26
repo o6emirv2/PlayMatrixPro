@@ -1,7 +1,7 @@
 /* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman textContent ile basılır (XSS koruması). */
 
 /* ?v=: simge seti değişince önbellekteki eski sprite yerine yenisi alınsın (servis çalışanı simgeleri önbellekten verir) */
-const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=6`;
+const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=7`;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** h('div', { class, on: { click }, data: {...}, attrs }, ...children) */
@@ -47,6 +47,8 @@ export function replace(el, ...children) { clear(el); return append(el, children
 
 /* ---------- Biçimlendirme (tr-TR) ---------- */
 const nf = new Intl.NumberFormat('tr-TR');
+/** 1000 → 1B, 2500 → 2,5B, 1000000 → 1M: pulun üstüne sığacak kısa tutar. */
+export const fmtShort = (v) => { const t = (n) => String(Math.round(n * 100) / 100).replace('.', ','); return v >= 1e6 ? `${t(v / 1e6)}M` : v >= 1000 ? `${t(v / 1000)}B` : String(v); };
 export const fmtNum = (n) => nf.format(Math.trunc(Number(n) || 0));
 export const fmtMC = (n) => `${fmtNum(n)} MC`;
 export function mc(n, cls = '') { return h('span', { class: `mc ${cls}`.trim() }, fmtNum(n)); }
