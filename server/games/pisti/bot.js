@@ -1,16 +1,16 @@
 'use strict';
 /**
- * Pişti botu — dürüst oynar: rakibin elini ve destenin sırasını görmez.
+ * Pişti botu — dürüst oynar: başkasının elini ve destenin sırasını görmez.
  * Yalnızca kendi elini, yerdeki açık kartı ve "hatırladığı" oynanmış kartları kullanır.
  *   mistakePct : bu olasılıkla rastgele kart atar (insan hatası)
  *   memoryPct  : oynanan her kartı bu olasılıkla hatırlar (oyun boyunca tutarlı)
- * Karar: alabiliyorsa yerdeki kartların değerini ve pişti fırsatını tartar; alamıyorsa rakibin bir
- * sonraki elde yeri alma ve pişti yapma olasılığını hesaplayıp beklenen kaybı en aza indiren kartı atar.
+ * Karar: alabiliyorsa yerdeki kartların değerini ve pişti fırsatını tartar; alamıyorsa sıradaki rakibin
+ * yeri alma ve pişti yapma olasılığını hesaplayıp beklenen kaybı en aza indiren kartı atar.
  */
-const { rank, cardPoints, other } = require('./engine');
+const { HAND, rank, cardPoints, nextOf } = require('./engine');
 
 const MAJORITY_WEIGHT = 0.12;
-const HIDDEN_CARD_VALUE = 0.32; // kapalı bir kartın ortalama puan beklentisi (16 puan / ~50 kart)
+const HIDDEN_CARD_VALUE = 0.32; // kapalı bir kartın ortalama puan beklentisi (deste başına yaklaşık 16 puan / 50 kart)
 
 function fnv(str) {
   let h = 0x811c9dc5;
@@ -40,20 +40,20 @@ function chooseCard(game, uid, params = {}, seed = '') {
   if (Math.random() < mistake) return hand[Math.floor(Math.random() * hand.length)];
   const memory = Math.min(100, Math.max(0, Number(params.memoryPct ?? 100))) / 100;
 
-  const pile = game.pile;
+  const { pile, seen, decks } = game;
   const top = pile[pile.length - 1] || null;
-  const visiblePile = pile.slice(game.hidden);
-  // Hatırlanan kartlar: elindekiler + açık en üst kart + belleğinden geçenler
-  const known = new Set(hand);
-  if (top) known.add(top);
-  for (const c of game.seen) if (memory >= 1 || (fnv(`${seed}:${c}`) / 4294967296) < memory) known.add(c);
-  const unknownCount = 52 - known.size;
-  const countUnknown = (r) => { let n = 4; for (const c of known) if (rank(c) === r) n -= 1; return Math.max(0, n); };
-  const opp = other(game, uid);
-  const oppCards = game.hands[opp].length || (game.deck.length ? 4 : 0);
-  const lastCardOfGame = game.deck.length === 0 && game.hands[opp].length === 0 && hand.length === 1;
+  // Bilinen kartlar rütbe rütbe sayılır (çift destede aynı kart iki kez bulunur): elindekiler, yerin açık en üst kartı, belleğinden geçenler
+  const known = {};
+  let knownCount = 0;
+  const learn = (c) => { known[rank(c)] = (known[rank(c)] || 0) + 1; knownCount += 1; };
+  hand.forEach(learn);
+  seen.forEach((c, i) => { if ((top && i === seen.length - 1) || memory >= 1 || fnv(`${seed}:${uid}:${i}`) / 4294967296 < memory) learn(c); });
+  const unknownCount = 52 * decks - knownCount;
+  const countUnknown = (r) => 4 * decks - (known[r] || 0);
+  const rivalCards = game.hands[nextOf(game, uid)].length || (game.deck.length ? HAND : 0);
   const jacksOut = countUnknown('J');
-  const pileVal = pileValue(visiblePile) + game.hidden * HIDDEN_CARD_VALUE;
+  const perCard = MAJORITY_WEIGHT / decks;
+  const pileVal = pileValue(pile.slice(game.hidden)) + game.hidden * HIDDEN_CARD_VALUE;
 
   let best = null;
   for (const c of hand) {
@@ -61,25 +61,21 @@ function chooseCard(game, uid, params = {}, seed = '') {
     const r = rank(c);
     const captures = top && (r === rank(top) || r === 'J');
     if (captures) {
-      score = pileVal + cardPoints(c) + (pile.length + 1) * MAJORITY_WEIGHT;
+      score = pileVal + cardPoints(c) + (pile.length + 1) * perCard;
       if (pile.length === 1 && r === rank(top)) score += r === 'J' ? 20 : 10;
       // valeyi küçük bir yığın için harcamak gelecekteki esnekliği yok eder
       if (r === 'J' && rank(top) !== 'J') score -= pile.length <= 2 && pileVal < 1.5 ? 2.6 : 1.1;
-    } else if (lastCardOfGame) {
-      score = -(cardPoints(c) * 0.5);
     } else {
-      const after = pile.length + 1;
-      const value = pileVal + cardPoints(c) + after * MAJORITY_WEIGHT;
       const sameOut = countUnknown(r);
       if (!top) {
-        // boş yere atılan kart: rakip aynı rütbeyle pişti yapabilir
-        const pSame = pAny(unknownCount, sameOut, oppCards);
-        const pJack = r === 'J' ? 0 : pAny(unknownCount, jacksOut, oppCards);
+        // boş yere atılan kart: sıradaki rakip aynı rütbeyle pişti yapabilir
+        const pSame = pAny(unknownCount, sameOut, rivalCards);
+        const pJack = r === 'J' ? 0 : pAny(unknownCount, jacksOut, rivalCards);
         const pisti = r === 'J' ? 20 : 10;
-        score = -(pSame * (pisti + cardPoints(c) + MAJORITY_WEIGHT) + (1 - pSame) * pJack * (cardPoints(c) + MAJORITY_WEIGHT));
+        score = -(pSame * (pisti + cardPoints(c) + perCard) + (1 - pSame) * pJack * (cardPoints(c) + perCard));
       } else {
         const danger = r === 'J' ? jacksOut : sameOut + jacksOut;
-        score = -(pAny(unknownCount, danger, oppCards) * value);
+        score = -(pAny(unknownCount, danger, rivalCards) * (pileVal + cardPoints(c) + (pile.length + 1) * perCard));
       }
       // değerli kartları ve valeleri elde tutmak tercih edilir
       score -= cardPoints(c) * 0.25 + (r === 'J' ? 1.4 : 0);
@@ -90,4 +86,4 @@ function chooseCard(game, uid, params = {}, seed = '') {
   return best.c;
 }
 
-module.exports = { chooseCard, pAny };
+module.exports = { chooseCard };

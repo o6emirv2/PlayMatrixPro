@@ -27,7 +27,8 @@ async function verifyToken(token) {
     tokenCache.set(token, decoded);
     return decoded;
   } catch (error) {
-    if (error.status === 503) throw error;
+    // Google'ın imza anahtarları indirilemediyse belirteç geçersiz sayılmaz; oyuncunun oturumu kapanmamalı
+    if (/fetching public keys/i.test(String(error.message))) throw fail(503, 'SERVICE_UNAVAILABLE');
     return null;
   }
 }
@@ -36,11 +37,6 @@ async function attach(req) {
   if (req.auth !== undefined) return req.auth;
   req.auth = await verifyToken(bearer(req));
   return req.auth;
-}
-
-async function optionalAuth(req, _res, next) {
-  await attach(req).catch(() => { req.auth = null; });
-  next();
 }
 
 async function requireAuth(req, _res, next) {
@@ -73,7 +69,7 @@ async function requireUser(req, res, next) {
   const user = await users.getUser(decoded.uid);
   if (!user) throw fail(403, 'PROFILE_REQUIRED');
   checkUserStatus(user, decoded);
-  if (decoded.email_verified && !user.emailVerified) users.syncEmailVerified(decoded.uid, true).catch(() => null);
+  if (decoded.email_verified && !user.emailVerified) users.markEmailVerified(decoded.uid).catch(() => null);
   users.touchLastSeen(decoded.uid);
   req.uid = decoded.uid;
   req.user = user;
@@ -91,4 +87,4 @@ async function requireAdmin(req, _res, next) {
   next();
 }
 
-module.exports = { verifyToken, optionalAuth, requireAuth, requireUser, requireAdmin, checkUserStatus, sessionRevoked, bearer };
+module.exports = { verifyToken, requireAuth, requireUser, requireAdmin, sessionRevoked };

@@ -1,20 +1,24 @@
 'use strict';
 /**
- * İki kişilik masa altyapısı (Satranç ve Pişti ortak).
+ * Masa altyapısı (Satranç ve Pişti ortak): 2 ya da 4 koltuklu masalar.
  *
  * Masa türleri:
  *   - public  : lobide listelenir, herkes katılabilir (hızlı eşleşme de buradan yapılır)
  *   - private : yalnızca 6 haneli kodla ya da arkadaş davetiyle katılınır
- *   - bot     : oyuncu bota karşı oynar (bahisli ya da antrenman)
+ *   - bot     : oyuncu botlarla oynar (bahisli ya da antrenman)
+ *
+ * Koltuklar: pos 0…size-1, oyun sırası koltuk sırasıdır. Karşılıklı oturanlar eştir (takım = pos % 2).
+ * Oda dolunca oyun başlar; 4 kişilik odada oda sahibi boş koltuklara bot oturtabilir (bkz. fillPlan).
  *
  * Para akışı: bahis masaya otururken emanete alınır (economy.placeStake). Oyun bitince tek seferde
  * sonuçlandırılır (economy.settleStake). İptal / iptal edilen oyun / sunucu kapanışı → tam iade.
+ * Kazanan takımdaki her oyuncu 2 × bahis × (1 − kesinti) alır. table.bot doluysa rakip evdir: bahis × botun çarpanı.
  * Sunucu çökse bile açık emanetler açılışta iade edilir.
  *
- * Bağlantı kopması: oyun sırasında 60 sn içinde dönmeyen oyuncu hükmen kaybeder; bekleyen masada ev sahibi
- * 60 sn içinde dönmezse masa kapanır ve bahis iade edilir.
+ * Ayrılma: pes eden ya da kopup 60 sn içinde dönmeyen oyuncu bahsini kaybeder. Takımında başka oyuncu varsa yerini
+ * bot alır ve oyun sürer, yoksa karşı takım kazanır. Bekleyen odadan kalkan ya da 60 sn dönmeyen oyuncuya bahsi iade edilir.
  *
- * Adil oyun: aynı iki oyuncu arasındaki günlük ilk 5 maç seviye/haftalık sıralamaya sayılır, sonrakiler sayılmaz.
+ * Adil oyun: aynı oyuncular arasındaki günlük ilk 5 maç seviye/haftalık sıralamaya sayılır, sonrakiler sayılmaz.
  */
 const crypto = require('crypto');
 const { fail } = require('../../lib/errors');
@@ -25,6 +29,7 @@ const { createLimiter } = require('../../lib/ttlMap');
 const economy = require('../../services/economy');
 const users = require('../../services/users');
 const social = require('../../services/social');
+const notifications = require('../../services/notifications');
 const botStats = require('../../services/botStats');
 const feed = require('../../services/feed');
 const { configService } = require('../../services/configService');
@@ -33,11 +38,10 @@ const realtime = require('../../realtime/socket');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomCode = (n) => { const b = crypto.randomBytes(n); let s = ''; for (let i = 0; i < n; i += 1) s += CODE_CHARS[b[i] % 32]; return s; };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const T = {
   waitTtl: 10 * 60000,
-  hostGrace: 60000,
+  waitGrace: 60000,
   playGrace: 60000,
   rematch: 30000,
   purge: 120000
@@ -45,11 +49,22 @@ const T = {
 const PAIR_DAILY_LIMIT = 5;
 const EMOTES = ['Merhaba', 'İyi şanslar', 'Güzel hamle', 'Hay aksi', 'Tebrikler', 'İyi oyundu', 'Teşekkürler', 'Rövanş?'];
 const ABORT_REASONS = new Set(['aborted', 'server', 'admin', 'maintenance']);
+const OUT_TEXT = {
+  resign: 'Oyundan ayrıldın',
+  abandon: 'Bağlantın 60 saniye kopuk kaldığı için oyundan düştün',
+  timeout: 'Süren üst üste 3 kez dolduğu için oyundan düştün'
+};
 
 /** Masanın kendisinden kaynaklanan (kullanıcıdan değil) hatalar: hızlı eşleşmede sıradaki masaya geçilir. */
 const tableError = (status, code, message) => Object.assign(fail(status, code, message), { tableLevel: true });
 
-const lite = (p) => (p ? { uid: p.uid, username: p.username, avatar: p.avatar, frame: p.frame, level: p.level, isBot: !!p.isBot } : null);
+/** Dört kişilik masada botlar adıyla ve avatarıyla ayırt edilir (koltuk sırasıyla). */
+const BOT_NAMES = ['Deniz', 'Ada', 'Kaan', 'Defne'];
+const BOT_AVATARS = ['e11', 'e13', 'e04', 'e03'];
+
+const teamOf = (p) => p.pos % 2;
+const lite = (p) => ({ uid: p.uid, username: p.username, avatar: p.avatar, frame: p.frame, level: p.level, isBot: !!p.bot, tier: p.bot?.tier });
+const cleanCode = (code) => String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
 
 class TableManager {
   /**
@@ -75,13 +90,16 @@ class TableManager {
     this.io = null;
     this.lobbyTimer = null;
     this.lobbyDirty = false;
+    this.closing = false;
     this.emoteLimiter = createLimiter({ windowMs: 12000, max: 4 });
     this.opLimiter = createLimiter({ windowMs: 60000, max: 30 });
   }
 
   /* ----------------------------- Alt sınıf kancaları ----------------------------- */
-  /** Oyun durumunu kurar (renk/sıra belirleme, dağıtım…). */
-  setup(_table) { throw new Error('setup uygulanmalı'); }
+  /** Oyuncunun seçtiği masa boyu ve oyuna özel masa seçenekleri. */
+  shape(_input) { return { size: 2 }; }
+  /** Oyun durumunu kurar. order: oynama sırasıyla oyuncular. */
+  setup(_table, _order) { throw new Error('setup uygulanmalı'); }
   /** Oyun başladıktan hemen sonra (zamanlayıcılar, botun ilk hamlesi). */
   onStart(_table) {}
   /** Oyuna özel görünüm (kişiye özel olabilir). */
@@ -91,29 +109,28 @@ class TableManager {
   /** Oyun biterken (durum değişmeden hemen önce) oyuna özel değerleri sabitler (ör. saatler). */
   freeze(_table) {}
   /** Oyuncu ilk hamlesini yapmadan çıkarsa iade edilebilir mi? */
-  canAbort(_table, _uid) { return false; }
-  /** Admin listesi için kısa oyun özeti. */
-  summary(_table) { return {}; }
+  canAbort(_table) { return false; }
+  /** Ayrılan oyuncunun yerini bot aldı; sıra ondaysa bot oynar. */
+  onTakeover(_table, _player) {}
+  /** Yönetici listesi için oyunun geldiği yer (ör. "12. hamle"). */
+  progress(_table) { return ''; }
   /** Sonuç sebebinin okunur adı. */
   reasonLabel(reason) {
     return ({ resign: 'Pes etti', abandon: 'Oyunu terk etti', timeout: 'Süre doldu', aborted: 'İptal', server: 'Sunucu bakımı', admin: 'Yönetici kapattı', maintenance: 'Bakım' })[reason] || reason;
   }
   /** Alt sınıfın soket olaylarını eklemesi için. */
-  registerSocket(_socket, _handler) {}
+  registerSocket(_socket, _handler, _uid) {}
 
   /* ----------------------------- Yardımcılar ----------------------------- */
   cfg() { return configService.get().games[this.game]; }
-  available() {
-    const c = configService.get();
-    return !!(c.games[this.game].enabled && !c.maintenance.site && !c.maintenance.games[this.game]);
-  }
+  available(c = configService.get()) { return c.games[this.game].enabled && !c.maintenance.site && !c.maintenance.games[this.game]; }
   ensureAvailable() { if (!this.available()) throw fail(403, 'MAINTENANCE', `${this.title} şu an bakımda.`); }
 
   userRoom(uid) { return `${this.game}:u:${uid}`; }
   emitTo(uid, event, payload) { if (this.io) this.io.to(this.userRoom(uid)).emit(`${this.game}:${event}`, payload); }
-  humans(table) { return table.players.filter((p) => !p.isBot); }
+  humans(table) { return table.players.filter((p) => !p.bot); }
   playerOf(table, uid) { return table.players.find((p) => p.uid === uid) || null; }
-  opponentOf(table, uid) { return table.players.find((p) => p.uid !== uid) || null; }
+  rivalsOf(table, player) { return table.players.filter((p) => teamOf(p) !== teamOf(player)); }
   isConnected(uid) { return (this.sockets.get(uid)?.size || 0) > 0; }
   activeTableOf(uid) {
     const id = this.byUser.get(uid);
@@ -127,9 +144,22 @@ class TableManager {
     return user;
   }
 
-  seatFrom(user) {
-    const p = users.publicProfile(user);
-    return { uid: p.uid, username: p.username, avatar: p.avatar, frame: p.frame, level: p.level, isBot: false, stakeId: null, staked: false, settled: false, graceUntil: 0 };
+  seatFrom(user, pos) {
+    const { uid, username, avatar, frame, level } = users.publicProfile(user);
+    return { uid, username, avatar, frame, level, pos, bot: null, stakeId: null, staked: false, graceUntil: 0 };
+  }
+
+  /** bot: configService.resolveBot sonucu (kademe, güç, çarpan). */
+  botSeat(table, pos, bot) {
+    const four = table.size > 2;
+    return { uid: `bot_${table.id}_${pos}`, username: four ? `${BOT_NAMES[pos]} Bot` : `${bot.label} Bot`, avatar: four ? BOT_AVATARS[pos] : this.botAvatar, frame: 0, level: 0, pos, bot, graceUntil: 0 };
+  }
+
+  /** Boş koltuklar, oda sahibinin karşısından başlayarak. Bahsi yazılmakta olan oyuncunun koltuğu dolu sayılır. */
+  freeSeats(table) {
+    const taken = new Set([...table.players.map((p) => p.pos), ...table.holds.values()]);
+    const host = table.players[0].pos;
+    return (table.size > 2 ? [2, 1, 3] : [1]).map((k) => (host + k) % table.size).filter((pos) => !taken.has(pos));
   }
 
   validBet(input) {
@@ -140,7 +170,7 @@ class TableManager {
   assertFree(uid) {
     const t = this.activeTableOf(uid);
     if (!t) return;
-    if (t.status === 'finished' || t.status === 'cancelled') { this.detach(t, uid); return; }
+    if (t.status === 'finished' || t.status === 'cancelled') { this.quit(t, uid); return; }
     throw fail(409, 'CONFLICT', t.status === 'waiting' ? 'Zaten açık bir odan var.' : 'Devam eden bir oyunun var.');
   }
 
@@ -151,15 +181,15 @@ class TableManager {
     try { return await fn(); } finally { this.busy.delete(uid); }
   }
 
-  newTable({ visibility, bet, practice = false, bot = null }) {
+  newTable({ visibility, bet, shape, practice = false, bot = null, lastStarter = null }) {
     let id; do { id = randomCode(10); } while (this.tables.has(id));
     let code; do { code = randomCode(6); } while (this.byCode.has(code));
     return {
-      id, code, game: this.game, visibility, bet, practice, bot,
+      id, code, visibility, bet, practice, bot, ...shape,
       rakePct: this.cfg().rakePct,
-      status: 'waiting', createdAt: Date.now(), startedAt: 0, endedAt: 0,
-      players: [], state: null, result: null, rematch: null, cancelReason: '',
-      timers: {}, seq: 0, joining: null, swapFrom: null
+      status: 'waiting', createdAt: Date.now(), startedAt: 0, endedAt: 0, waitUntil: 0,
+      players: [], holds: new Map(), state: null, result: null, rematch: null, cancelReason: '',
+      timers: {}, seq: 0, starter: 0, lastStarter, counted: null
     };
   }
 
@@ -169,8 +199,14 @@ class TableManager {
     for (const p of this.humans(table)) this.byUser.set(p.uid, table.id);
   }
 
-  detach(table, uid) {
-    if (this.byUser.get(uid) === table.id) this.byUser.delete(uid);
+  isAt(table, uid) { return this.byUser.get(uid) === table.id; }
+  detach(table, uid) { if (this.isAt(table, uid)) this.byUser.delete(uid); }
+  clearGrace(uid) { clearTimeout(this.graceTimers.get(uid)); this.graceTimers.delete(uid); }
+
+  /** Bitmiş masadan kalkar; bekleyen rövanş teklifi rakibe kapanmış görünür. */
+  quit(table, uid) {
+    if (table.rematch && !table.rematch.declined) { table.rematch.declined = uid; this.push(table); }
+    this.detach(table, uid);
   }
 
   prizeFor(table) {
@@ -181,33 +217,26 @@ class TableManager {
 
   /* ----------------------------- Para ----------------------------- */
   async stake(table, player) {
-    if (table.practice || player.isBot) return;
-    player.stakeId = `${this.game}_${table.id}_${player.uid}`;
+    if (table.practice || player.bot) return;
+    player.stakeId = `${this.game}_${table.id}_${randomCode(6)}`; // odadan kalkıp yeniden oturan oyuncunun iki bahsi karışmasın
     await economy.placeStake({ uid: player.uid, amount: table.bet, game: this.game, ref: table.id, stakeId: player.stakeId });
     player.staked = true;
   }
 
-  async settle(table, player, payout, outcome, { countWager = true, extra = {} } = {}, attempt = 0) {
-    if (!player.staked || player.settled) return null;
-    try {
-      const res = await economy.settleStake({ uid: player.uid, stakeId: player.stakeId, payout, outcome, game: this.game, countWager: countWager && outcome !== 'refund', extra });
-      player.settled = true;
-      return res;
-    } catch (error) {
-      if (attempt < 4) {
-        await sleep(400 * 2 ** attempt);
-        return this.settle(table, player, payout, outcome, { countWager, extra }, attempt + 1);
-      }
-      this.log.error('Masa sonuçlandırılamadı (açılışta iade edilecek)', { uid: player.uid, table: table.id, outcome, error });
-      return null;
-    }
+  async settle(player, payout, outcome, { countWager = true, extra = {} } = {}) {
+    if (!player.staked) return;
+    await economy.settleReliably({ uid: player.uid, stakeId: player.stakeId, payout, outcome, game: this.game, countWager: countWager && outcome !== 'refund', extra }, this.closing ? { attempts: 2 } : {});
+  }
+
+  /** Maç seviyeye ve haftalık sıralamaya sayılır mı? Karar masa boyunca değişmez. */
+  counts(table) {
+    if (table.counted === null) table.counted = !!table.bot || this.countPair(table);
+    return table.counted;
   }
 
   countPair(table) {
-    const ids = this.humans(table).map((p) => p.uid).sort();
-    if (ids.length < 2) return true;
     const day = dayKey();
-    const key = `${day}|${ids[0]}--${ids[1]}`;
+    const key = `${day}|${this.humans(table).map((p) => p.uid).sort().join('--')}`;
     const n = this.pairs.get(key) || 0;
     if (this.pairs.size > 20000) for (const k of this.pairs.keys()) if (!k.startsWith(day)) this.pairs.delete(k);
     if (n >= PAIR_DAILY_LIMIT) return false;
@@ -225,16 +254,16 @@ class TableManager {
       bet: table.bet,
       practice: table.practice,
       prize: this.prizeFor(table),
-      rakePct: table.bot ? 0 : table.rakePct,
       status: table.status,
-      cancelReason: table.cancelReason || '',
+      cancelReason: table.cancelReason,
       seq: table.seq,
-      createdAt: table.createdAt,
       startedAt: table.startedAt,
-      endedAt: table.endedAt,
-      waitUntil: table.status === 'waiting' ? table.createdAt + T.waitTtl : 0,
-      bot: table.bot ? { tier: table.bot.tier, label: table.bot.label, payout: table.bot.payout, scaled: !!table.bot.scaled } : null,
-      players: table.players.map((p) => ({ ...lite(p), seat: p.seat, connected: p.isBot || this.isConnected(p.uid), graceUntil: p.graceUntil || 0 })),
+      waitUntil: table.status === 'waiting' ? table.waitUntil : 0,
+      size: table.size,
+      decks: table.decks,
+      bot: table.bot ? { tier: table.bot.tier, payout: table.bot.payout } : null,
+      fill: this.fillView(table),
+      players: table.players.map((p) => ({ ...lite(p), pos: p.pos, seat: p.seat, left: p.left, connected: !!p.bot || this.isConnected(p.uid), graceUntil: p.graceUntil })),
       you: me ? me.uid : null,
       result: table.result ? this.resultFor(table, uid) : null,
       rematch: table.rematch ? { until: table.rematch.until, requested: [...table.rematch.requested], declined: table.rematch.declined || null } : null,
@@ -248,25 +277,25 @@ class TableManager {
     const mine = r.outcomes[uid] || null;
     return {
       winner: r.winner, draw: r.draw, reason: r.reason, reasonLabel: this.reasonLabel(r.reason), aborted: r.aborted,
-      outcome: mine ? mine.outcome : null, payout: mine ? mine.payout : 0, counted: mine ? mine.counted : false,
-      settled: !!r.settled, extra: r.extra || null
+      outcome: mine ? mine.outcome : null, payout: mine ? mine.payout : 0, counted: mine ? mine.counted : false
     };
   }
 
   push(table) {
     table.seq += 1;
-    for (const p of this.humans(table)) this.emitTo(p.uid, 'table', this.viewFor(table, p.uid));
+    for (const p of this.humans(table)) if (this.isAt(table, p.uid)) this.emitTo(p.uid, 'table', this.viewFor(table, p.uid));
   }
 
+  /** Lobiden girilebilen odalar: açık, boş koltuğu olan ve sahibi çevrimiçi. */
+  openTables() {
+    return [...this.tables.values()].filter((t) => t.status === 'waiting' && t.visibility === 'public' && this.freeSeats(t).length && this.isConnected(t.players[0].uid));
+  }
+
+  /** Odaya girmeden önce gösterilen özet. */
+  roomInfo(t) { return { bet: t.bet, prize: this.prizeFor(t), size: t.size, decks: t.decks, seated: t.players.length, host: lite(t.players[0]) }; }
+
   lobby() {
-    const out = [];
-    for (const t of this.tables.values()) {
-      if (t.status !== 'waiting' || t.visibility !== 'public' || t.joining) continue;
-      const host = t.players[0];
-      if (!host || !this.isConnected(host.uid)) continue;
-      out.push({ id: t.id, bet: t.bet, createdAt: t.createdAt, host: lite(host) });
-    }
-    return out.sort((a, b) => b.createdAt - a.createdAt).slice(0, 60);
+    return this.openTables().sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map((t) => ({ id: t.id, ...this.roomInfo(t) }));
   }
 
   live() {
@@ -298,16 +327,16 @@ class TableManager {
       const bet = this.validBet(input.bet);
       const inviteUid = input.invite ? V.uid(input.invite) : '';
       const visibility = input.visibility === 'private' || inviteUid ? 'private' : 'public';
-      const table = this.newTable({ visibility, bet });
-      const host = this.seatFrom(user);
+      const table = this.newTable({ visibility, bet, shape: this.shape(input) });
+      const host = this.seatFrom(user, 0);
       table.players.push(host);
       await this.stake(table, host);
       this.register(table);
-      table.timers.wait = setTimeout(() => this.cancel(table, 'expired').catch((error) => this.log.error('Masa kapatılamadı', error)), T.waitTtl);
-      table.timers.wait.unref?.();
+      this.checkPresence(table);
+      this.armWait(table);
       let inviteError = null;
       if (inviteUid) {
-        try { await social.sendInvite(uid, { targetUid: inviteUid, game: this.game, roomCode: table.code, bet }); }
+        try { await this.sendInvite(table, uid, inviteUid); }
         catch (error) { inviteError = error.message || 'Davet gönderilemedi.'; }
       }
       this.touchLobby();
@@ -316,17 +345,23 @@ class TableManager {
     });
   }
 
+  /** Oda bu süre içinde dolmazsa kapanır; masaya oturan her oyuncu süreyi baştan başlatır. */
+  armWait(table) {
+    clearTimeout(table.timers.wait);
+    table.waitUntil = Date.now() + T.waitTtl;
+    table.timers.wait = setTimeout(() => this.cancel(table, 'expired').catch((error) => this.log.error('Masa kapatılamadı', error)), T.waitTtl);
+    table.timers.wait.unref?.();
+  }
+
   findJoinable({ id, code } = {}) {
     let table = null;
-    if (code) {
-      const c = String(code).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
-      table = this.tables.get(this.byCode.get(c)) || null;
-    } else if (id) {
+    if (code) table = this.tables.get(this.byCode.get(cleanCode(code))) || null;
+    else if (id) {
       table = this.tables.get(String(id)) || null;
       if (table && table.visibility !== 'public') table = null;
     }
     if (!table || table.visibility === 'bot') throw tableError(404, 'NOT_FOUND', 'Oda bulunamadı.');
-    if (table.status !== 'waiting') throw tableError(409, 'CONFLICT', 'Bu oda doldu ya da kapandı.');
+    if (table.status !== 'waiting' || !this.freeSeats(table).length) throw tableError(409, 'CONFLICT', 'Bu oda doldu ya da kapandı.');
     return table;
   }
 
@@ -334,23 +369,26 @@ class TableManager {
     this.ensureAvailable();
     return this.withUserLock(uid, async () => {
       this.assertFree(uid);
-      const table = this.findJoinable(input);
-      const host = table.players[0];
-      if (host.uid === uid) throw fail(409, 'CONFLICT', 'Kendi odana katılamazsın.');
-      if (table.joining) throw tableError(409, 'CONFLICT', 'Bu odaya şu an başka bir oyuncu giriyor.');
       const user = await this.profileFor(uid);
-      const hostUser = await users.getUser(host.uid);
-      if (social.isBlockedBetween(user, hostUser)) throw tableError(403, 'FORBIDDEN', 'Bu odaya katılamazsın.');
-      table.joining = uid;
-      const guest = this.seatFrom(user);
-      try { await this.stake(table, guest); } finally { table.joining = null; }
+      const { players } = this.findJoinable(input);
+      for (const p of players.slice()) if (social.isBlockedBetween(user, await users.getUser(p.uid))) throw tableError(403, 'FORBIDDEN', 'Bu odaya katılamazsın.');
+      const table = this.findJoinable(input); // profiller okunurken son koltuk dolmuş olabilir
+      const guest = this.seatFrom(user, this.freeSeats(table)[0]);
+      table.holds.set(uid, guest.pos);
+      try { await this.stake(table, guest); } finally { table.holds.delete(uid); }
       if (table.status !== 'waiting') {
-        await this.settle(table, guest, table.bet, 'refund');
+        await this.settle(guest, table.bet, 'refund');
         throw tableError(409, 'CONFLICT', 'Oda sen girerken kapandı. Bahsin iade edildi.');
       }
       table.players.push(guest);
       this.byUser.set(uid, table.id);
-      this.start(table);
+      if (table.players.length === table.size) this.start(table);
+      else {
+        this.armWait(table);
+        if (!this.isConnected(uid)) this.onDisconnect(uid);
+        this.touchLobby();
+        this.push(table);
+      }
       return { table: this.viewFor(table, uid) };
     });
   }
@@ -358,13 +396,11 @@ class TableManager {
   async quick(uid, input = {}) {
     this.ensureAvailable();
     const bet = this.validBet(input.bet);
-    const me = await this.profileFor(uid);
-    const candidates = [...this.tables.values()]
-      .filter((t) => t.status === 'waiting' && t.visibility === 'public' && t.bet === bet && !t.joining && t.players[0] && t.players[0].uid !== uid && this.isConnected(t.players[0].uid))
-      .sort((a, b) => a.createdAt - b.createdAt);
+    const shape = this.shape(input);
+    const candidates = this.openTables()
+      .filter((t) => t.bet === bet && Object.keys(shape).every((k) => t[k] === shape[k]))
+      .sort((a, b) => b.players.length - a.players.length || a.createdAt - b.createdAt);
     for (const t of candidates) {
-      const hostUser = await users.getUser(t.players[0].uid);
-      if (social.isBlockedBetween(me, hostUser)) continue;
       try {
         const res = await this.join(uid, { id: t.id });
         return { ...res, matched: true };
@@ -372,7 +408,7 @@ class TableManager {
         if (!error.tableLevel) throw error;
       }
     }
-    const res = await this.create(uid, { bet, visibility: 'public' });
+    const res = await this.create(uid, { ...shape, bet, visibility: 'public' });
     return { ...res, matched: false };
   }
 
@@ -387,10 +423,10 @@ class TableManager {
       const bet = practice ? 0 : this.validBet(input.bet);
       const level = users.publicProfile(user).level;
       const bot = configService.resolveBot(this.game, { requested: String(input.tier || ''), playerLevel: level, practice });
-      const table = this.newTable({ visibility: 'bot', bet, practice, bot });
-      const human = this.seatFrom(user);
-      const botSeat = { uid: `bot_${table.id}`, username: `${bot.label} Bot`, avatar: this.botAvatar, frame: 0, level: 0, isBot: true, tier: bot.tier, graceUntil: 0 };
-      table.players.push(human, botSeat);
+      const table = this.newTable({ visibility: 'bot', bet, shape: this.shape(input), practice, bot });
+      const human = this.seatFrom(user, 0);
+      table.players.push(human);
+      this.seatBots(table, bot);
       await this.stake(table, human);
       this.register(table);
       this.start(table);
@@ -398,19 +434,63 @@ class TableManager {
     });
   }
 
+  seatBots(table, bot) { for (const pos of this.freeSeats(table)) table.players.push(this.botSeat(table, pos, bot)); }
+
+  /**
+   * 4 kişilik odada boş koltuklara bot oturtulabilir mi? Bahisler iki durumda dengelidir: takımlarda eşit sayıda
+   * oyuncu varsa oyuncular birbirine karşı oynar; bütün oyuncular aynı takımdaysa rakip evdir (house).
+   */
+  fillPlan(table) {
+    if (table.status !== 'waiting' || table.size < 4 || !this.cfg().botEnabled) return null;
+    const [a, b] = [0, 1].map((team) => table.players.filter((p) => teamOf(p) === team).length);
+    if (a !== b && a && b) return null;
+    return { house: a !== b, bot: configService.resolveBot(this.game, { playerLevel: Math.max(...table.players.map((p) => p.level)) }) };
+  }
+
+  /** Oda ekranına: botlarla başlanırsa kazananın alacağı tutar. */
+  fillView(table) {
+    const plan = this.fillPlan(table);
+    return plan && { house: plan.house, prize: this.prizeFor({ ...table, bot: plan.house ? plan.bot : null }) };
+  }
+
+  fill(uid) {
+    this.ensureAvailable();
+    const t = this.activeTableOf(uid);
+    if (t?.status !== 'waiting' || t.players[0].uid !== uid) throw fail(409, 'CONFLICT', 'Bunu yalnızca oda sahibi yapabilir.');
+    if (t.holds.size) throw fail(409, 'CONFLICT', 'Bir oyuncu masaya oturuyor, birazdan tekrar dene.');
+    const plan = this.fillPlan(t);
+    if (!plan) throw fail(409, 'CONFLICT', 'Botlarla başlamak için takımlardaki oyuncu sayısı eşit olmalı ya da hepiniz aynı takımda oturmalısınız.');
+    if (plan.house) t.bot = plan.bot;
+    this.seatBots(t, plan.bot);
+    this.start(t);
+  }
+
+  /** Bekleme odasında boş bir koltuğa geçer: eş ve rakip böyle seçilir. */
+  changeSeat(uid, input = {}) {
+    const t = this.activeTableOf(uid);
+    if (t?.status !== 'waiting') throw fail(409, 'CONFLICT', 'Bekleyen bir odada değilsin.');
+    const pos = V.int(input.pos, { min: 0, max: t.size - 1, field: 'Koltuk' });
+    if (!this.freeSeats(t).includes(pos)) throw fail(409, 'CONFLICT', 'Bu koltuk dolu.');
+    this.playerOf(t, uid).pos = pos;
+    this.push(t);
+  }
+
   start(table) {
     clearTimeout(table.timers.wait);
     table.status = 'playing';
     table.startedAt = Date.now();
     this.stats.started += 1;
-    this.setup(table);
-    // Kanca önce çalışır: ilk görünümde hamle süresi ve "bot düşünüyor" bilgisi hazır olur
+    table.starter = table.lastStarter === null ? crypto.randomInt(table.size) : (table.lastStarter + 1) % table.size; // rövanşta sıradaki koltuk başlar
+    const turnOf = (p) => (p.pos - table.starter + table.size) % table.size;
+    this.setup(table, table.players.slice().sort((a, b) => turnOf(a) - turnOf(b)));
+    // Kanca önce çalışır: ilk görünümde hamle süresi hazır olur
     try { this.onStart(table); } catch (error) { this.log.error('Oyun başlatma kancası hatası', error); }
     this.touchLobby();
     this.push(table);
+    this.checkPresence(table);
   }
 
-  async cancel(table, reason = 'cancelled') {
+  async cancel(table, reason) {
     if (table.status !== 'waiting') return;
     table.status = 'cancelled';
     table.cancelReason = reason;
@@ -418,53 +498,76 @@ class TableManager {
     clearTimeout(table.timers.wait);
     this.byCode.delete(table.code);
     this.touchLobby();
-    const host = table.players[0];
-    if (host) {
-      clearTimeout(this.graceTimers.get(host.uid));
-      this.graceTimers.delete(host.uid);
-      await this.settle(table, host, table.bet, 'refund');
-      this.emitTo(host.uid, 'table', this.viewFor(table, host.uid));
-      this.detach(table, host.uid);
-    }
+    for (const p of table.players) this.clearGrace(p.uid);
+    await Promise.all(table.players.map((p) => this.settle(p, table.bet, 'refund')));
+    this.push(table);
+    for (const p of table.players) this.detach(table, p.uid);
     this.tables.delete(table.id);
+  }
+
+  /** Bekleme odasından kalkar, bahsi iade edilir. Oda sahibi kalkarsa oda sıradaki oyuncuya geçer; kimse kalmazsa kapanır. */
+  async standUp(table, uid, reason) {
+    if (table.players.length === 1) { await this.cancel(table, reason); return; }
+    const p = this.playerOf(table, uid);
+    const hosted = table.players[0] === p;
+    table.players.splice(table.players.indexOf(p), 1);
+    this.detach(table, uid);
+    this.clearGrace(uid);
+    if (hosted) this.emitTo(table.players[0].uid, 'notice', { tone: 'info', text: 'Oda sahibi ayrıldı, oda artık senin.' });
+    this.touchLobby();
+    this.push(table);
+    await this.settle(p, table.bet, 'refund');
   }
 
   async leave(uid) {
     const t = this.activeTableOf(uid);
-    if (!t) return { left: true };
-    if (t.status === 'waiting') { await this.cancel(t, 'left'); return { left: true }; }
-    if (t.status === 'playing') {
-      await this.resign(uid);
-      if (t.rematch && !t.rematch.declined) { t.rematch.declined = uid; this.push(t); }
-      this.detach(t, uid);
-      return { left: true };
-    }
-    if (t.rematch && !t.rematch.declined) { t.rematch.declined = uid; this.push(t); }
-    this.detach(t, uid);
-    return { left: true };
+    if (!t) return;
+    if (t.status === 'waiting') { await this.standUp(t, uid, 'left'); return; }
+    const done = t.status === 'playing' ? this.resign(uid) : null; // sonuç hemen işlenir, yalnızca para yazımı beklenir
+    this.quit(t, uid);
+    await done;
   }
 
   async resign(uid) {
     const t = this.activeTableOf(uid);
     if (!t || t.status !== 'playing') throw fail(409, 'CONFLICT', 'Devam eden bir oyunun yok.');
-    if (this.canAbort(t, uid)) { await this.finish(t, { reason: 'aborted' }); return { aborted: true }; }
-    const opp = this.opponentOf(t, uid);
-    await this.finish(t, { winner: opp.uid, reason: 'resign' });
-    return { aborted: false };
+    await this.withdraw(t, uid, 'resign');
+  }
+
+  /** Oyuncu oyundan çekilir: ilk hamleler yapılmadıysa oyun iptal olur, yoksa oyuncu bahsini kaybeder. */
+  async withdraw(table, uid, reason) {
+    if (this.canAbort(table)) { await this.finish(table, { reason: 'aborted' }); return; }
+    const p = this.playerOf(table, uid);
+    if (!this.humans(table).some((x) => x !== p && teamOf(x) === teamOf(p))) { await this.finish(table, { winner: this.rivalsOf(table, p)[0].uid, reason }); return; }
+    // Takımında başka oyuncu var: yerini bot alır, oyun sürer
+    const outcome = { outcome: 'loss', payout: 0, counted: this.counts(table) };
+    p.bot = configService.resolveBot(this.game, { playerLevel: p.level });
+    p.left = true;
+    p.graceUntil = 0;
+    this.clearGrace(uid);
+    this.detach(table, uid);
+    const text = `${OUT_TEXT[reason]}. Yerini bot aldı, ${table.bet.toLocaleString('tr-TR')} MC bahsini kaybettin.`;
+    if (this.isConnected(uid)) this.emitTo(uid, 'out', { text });
+    else notifications.push(uid, { type: 'game', title: this.title, body: text }).catch((error) => this.log.warn('Ayrılma bildirimi gönderilemedi', error));
+    this.onTakeover(table, p);
+    this.push(table);
+    await this.payOut(table, p, outcome, reason);
+  }
+
+  sendInvite(table, uid, targetUid) {
+    return social.sendInvite(uid, { targetUid, game: this.game, title: this.title, roomCode: table.code, bet: table.bet, size: table.size });
   }
 
   async invite(uid, input = {}) {
     const t = this.activeTableOf(uid);
-    if (!t || t.status !== 'waiting' || t.players[0].uid !== uid) throw fail(409, 'CONFLICT', 'Davet göndermek için açık bir odan olmalı.');
-    await social.sendInvite(uid, { targetUid: V.uid(input.targetUid), game: this.game, roomCode: t.code, bet: t.bet });
-    return { sent: true };
+    if (t?.status !== 'waiting') throw fail(409, 'CONFLICT', 'Davet göndermek için açık bir odan olmalı.');
+    await this.sendInvite(t, uid, V.uid(input.targetUid));
   }
 
   peek(input = {}) {
-    const c = String(input.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
-    const t = this.tables.get(this.byCode.get(c));
-    if (!t || t.visibility === 'bot') throw fail(404, 'NOT_FOUND', 'Bu kodla bir oda bulunamadı.');
-    return { id: t.id, code: t.code, bet: t.bet, prize: this.prizeFor(t), status: t.status, visibility: t.visibility, host: lite(t.players[0]) };
+    const t = this.tables.get(this.byCode.get(cleanCode(input.code)));
+    if (!t) throw fail(404, 'NOT_FOUND', 'Bu kodla bir oda bulunamadı.');
+    return { status: t.status, ...this.roomInfo(t) };
   }
 
   emote(uid, input = {}) {
@@ -472,102 +575,85 @@ class TableManager {
     if (!t || (t.status !== 'playing' && t.status !== 'finished')) throw fail(409, 'CONFLICT', 'Masada değilsin.');
     const idx = V.int(input.id, { min: 0, max: EMOTES.length - 1, field: 'Mesaj' });
     if (!this.emoteLimiter(uid)) throw fail(429, 'RATE_LIMITED', 'Biraz yavaşla.');
-    for (const p of this.humans(t)) this.emitTo(p.uid, 'emote', { from: uid, id: idx, text: EMOTES[idx] });
-    if (t.bot && [0, 1, 4, 5, 6].includes(idx) && Math.random() < 0.7) {
-      const reply = { 0: 0, 1: 1, 4: 6, 5: 5, 6: 0 }[idx];
-      const botUid = this.opponentOf(t, uid).uid;
-      setTimeout(() => this.emitTo(uid, 'emote', { from: botUid, id: reply, text: EMOTES[reply] }), 900 + Math.random() * 900).unref?.();
+    const say = (from, id) => { for (const p of this.humans(t)) if (this.isAt(t, p.uid)) this.emitTo(p.uid, 'emote', { from, id, text: EMOTES[id] }); };
+    say(uid, idx);
+    const bots = t.players.filter((p) => p.bot && !p.left);
+    const reply = { 0: 0, 1: 1, 4: 6, 5: 5, 6: 0 }[idx];
+    if (bots.length && reply !== undefined && Math.random() < 0.7) {
+      const bot = bots[crypto.randomInt(bots.length)];
+      setTimeout(() => say(bot.uid, reply), 900 + Math.random() * 900).unref?.();
     }
-    return {};
   }
 
   async rematch(uid) {
     const t = this.activeTableOf(uid);
     if (!t || t.status !== 'finished' || !t.rematch || t.rematch.declined || Date.now() > t.rematch.until) throw fail(409, 'CONFLICT', 'Rövanş için süre doldu.');
-    const opp = this.opponentOf(t, uid);
+    const humans = this.humans(t);
     t.rematch.requested.add(uid);
-    if (!t.rematch.requested.has(opp.uid) || t.rematch.starting) { this.push(t); return { waiting: true }; }
+    if (t.rematch.starting || !humans.every((p) => t.rematch.requested.has(p.uid))) { this.push(t); return { waiting: true }; }
     t.rematch.starting = true;
+    const next = this.newTable({ visibility: 'private', bet: t.bet, shape: { size: t.size, decks: t.decks }, bot: t.bot, lastStarter: t.starter });
+    let broke = '';
     try {
       this.ensureAvailable();
-      const next = this.newTable({ visibility: 'private', bet: t.bet });
-      next.swapFrom = t.state ? this.swapInfo(t) : null;
-      const order = [opp.uid, uid];
-      for (const id of order) {
-        if (this.activeTableOf(id) && this.activeTableOf(id) !== t) throw fail(409, 'CONFLICT', 'Oyunculardan biri başka bir oyunda.');
-        next.players.push(this.seatFrom(await this.profileFor(id)));
-      }
-      const staked = [];
-      try {
-        for (const p of next.players) { await this.stake(next, p); staked.push(p); }
-      } catch (error) {
-        for (const p of staked) await this.settle(next, p, next.bet, 'refund');
-        throw error;
-      }
-      clearTimeout(t.timers.purge);
-      this.tables.delete(t.id);
-      this.byCode.delete(t.code);
-      this.register(next);
-      this.start(next);
-      return { table: this.viewFor(next, uid) };
+      this.shape(t); // masa boyu bu arada yönetimden kapatıldıysa rövanş başlamaz
+      if (humans.length < t.size && !this.cfg().botEnabled) throw fail(403, 'FORBIDDEN', 'Bota karşı bahisli oyun şu an kapalı.');
+      for (const p of t.players) next.players.push(p.bot ? this.botSeat(next, p.pos, p.bot) : this.seatFrom(await this.profileFor(p.uid), p.pos));
+      for (const p of next.players) await this.stake(next, p).catch((error) => { if (error.code === 'INSUFFICIENT_BALANCE') broke = p.uid; throw error; });
+      // Bahisler yazılırken masadan kalkan ya da başka oda açan varsa rövanş başlamaz
+      if (t.rematch.declined || !humans.every((p) => this.isAt(t, p.uid))) throw fail(409, 'CONFLICT', 'Masadan kalkan oyuncu olduğu için rövanş başlamadı.');
     } catch (error) {
-      t.rematch.declined = 'system';
-      t.rematch.error = error.code === 'INSUFFICIENT_BALANCE' ? 'Bakiyesi yetmeyen oyuncu olduğu için rövanş başlamadı.' : (error.message || 'Rövanş başlatılamadı.');
+      if (!error.status) this.log.error('Rövanş başlatılamadı', error);
+      await Promise.all(next.players.map((p) => this.settle(p, next.bet, 'refund')));
+      t.rematch.declined = t.rematch.declined || 'system';
       this.push(t);
-      for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: t.rematch.error });
-      throw error;
+      const reason = (viewer) => (broke ? `${broke === viewer ? 'Bakiyen' : 'Bir oyuncunun bakiyesi'} yetmediği için rövanş başlamadı.` : ['CONFLICT', 'MAINTENANCE', 'FORBIDDEN'].includes(error.code) ? error.message : 'Rövanş başlatılamadı.');
+      for (const p of humans) if (p.uid !== uid && this.isAt(t, p.uid)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: reason(p.uid) });
+      throw fail(409, 'CONFLICT', reason(uid)); // isteği gönderen oyuncu nedeni bu yanıtta görür
     }
+    clearTimeout(t.timers.purge);
+    this.tables.delete(t.id);
+    this.byCode.delete(t.code);
+    this.register(next);
+    this.start(next);
+    return { table: this.viewFor(next, uid) };
   }
 
-  /** Rövanşta renk/sıra değişimi için alt sınıf doldurur. */
-  swapInfo(_table) { return null; }
-
   /* ----------------------------- Bitiş ----------------------------- */
-  /**
-   * @param {object} o  { winner: uid|null, draw: bool, reason, extra }
-   */
-  async finish(table, { winner = null, draw = false, reason, extra = null }) {
+  /** Bir oyuncunun bahsini sonuçlandırır; salon ve bot istatistiklerine, büyük kazançta ana sayfa akışına işler. */
+  async payOut(table, p, { outcome, payout, counted }, reason) {
+    const aborted = outcome === 'refund' || outcome === 'aborted';
+    if (table.bot) botStats.record(this.game, table.bot.tier, { result: aborted ? 'aborted' : outcome, bet: table.bet, payout, practice: table.practice });
+    if (table.practice) return;
+    if (!aborted) { this.stats.wagered += table.bet; this.stats.paid += payout; }
+    await this.settle(p, payout, outcome, { countWager: counted, extra: { opponent: this.rivalsOf(table, p).map((x) => x.username).join(' ve '), note: this.reasonLabel(reason) } });
+    if (outcome === 'win') feed.tableWin({ game: this.game, uid: p.uid, payout, bot: table.bot ? table.bot.label : '' });
+  }
+
+  /** Oyunu bitirir, bahisleri sonuçlandırır. winner: kazanan takımdan bir uid (yoksa null), reason: reasonLabel anahtarı. */
+  async finish(table, { winner = null, draw = false, reason }) {
     if (table.status !== 'playing') return;
+    const humans = this.humans(table);
     try { this.freeze(table); } catch (error) { this.log.warn('Oyun durumu dondurulamadı', error); }
     table.status = 'finished';
     table.endedAt = Date.now();
     this.clearGameTimers(table);
-    for (const p of this.humans(table)) { clearTimeout(this.graceTimers.get(p.uid)); this.graceTimers.delete(p.uid); p.graceUntil = 0; }
+    for (const p of humans) { this.clearGrace(p.uid); p.graceUntil = 0; }
     const aborted = ABORT_REASONS.has(reason);
-    const humans = this.humans(table);
-    const counted = !aborted && !table.practice && (table.bot ? true : this.countPair(table));
+    const counted = !aborted && !table.practice && this.counts(table);
     const prize = this.prizeFor(table);
+    const winners = winner ? teamOf(this.playerOf(table, winner)) : null;
     const outcomes = {};
     for (const p of humans) {
-      let outcome; let payout;
-      if (table.practice) { outcome = aborted ? 'aborted' : draw ? 'draw' : winner === p.uid ? 'win' : 'loss'; payout = 0; }
-      else if (aborted) { outcome = 'refund'; payout = table.bet; }
-      else if (draw) { outcome = 'draw'; payout = table.bet; }
-      else if (winner === p.uid) { outcome = 'win'; payout = prize; }
-      else { outcome = 'loss'; payout = 0; }
-      outcomes[p.uid] = { outcome, payout, counted: counted && outcome !== 'refund' };
+      const outcome = aborted ? (table.practice ? 'aborted' : 'refund') : draw ? 'draw' : teamOf(p) === winners ? 'win' : 'loss';
+      const payout = table.practice || outcome === 'loss' ? 0 : outcome === 'win' ? prize : table.bet;
+      outcomes[p.uid] = { outcome, payout, counted };
     }
-    table.result = { winner: aborted ? null : winner, draw: !aborted && draw, reason, aborted, outcomes, settled: false, extra };
+    table.result = { winner: aborted ? null : winner, draw: !aborted && draw, reason, aborted, outcomes };
     this.push(table);
     if (aborted) this.stats.aborted += 1; else this.stats.finished += 1;
-    await Promise.all(humans.map((p) => {
-      const o = outcomes[p.uid];
-      if (table.practice) return null;
-      const opp = this.opponentOf(table, p.uid);
-      if (!aborted) { this.stats.wagered += table.bet; this.stats.paid += o.payout; }
-      return this.settle(table, p, o.payout, o.outcome, { countWager: o.counted, extra: { opponent: opp ? opp.username : '', note: this.reasonLabel(reason) } });
-    }));
-    table.result.settled = true;
-    if (!aborted && !draw && !table.practice && winner) {
-      const w = humans.find((p) => p.uid === winner);
-      if (w) feed.tableWin({ game: this.game, uid: w.uid, payout: outcomes[w.uid]?.payout || 0, bot: table.bot ? table.bot.label : '' });
-    }
-    if (table.bot) {
-      const human = humans[0];
-      const o = human ? outcomes[human.uid] : null;
-      botStats.record(this.game, table.bot.tier, { result: aborted ? 'aborted' : o?.outcome, bet: table.bet, payout: o?.payout || 0, practice: table.practice });
-    }
-    if (!aborted && !table.bot && humans.length === 2 && humans.every((p) => this.byUser.get(p.uid) === table.id && this.isConnected(p.uid))) {
+    await Promise.all(humans.map((p) => this.payOut(table, p, outcomes[p.uid], reason)));
+    if (!aborted && humans.length > 1 && !table.players.some((p) => p.left) && humans.every((p) => this.isAt(table, p.uid) && this.isConnected(p.uid))) {
       table.rematch = { until: Date.now() + T.rematch, requested: new Set(), declined: null, starting: false };
     }
     this.touchLobby();
@@ -600,28 +686,25 @@ class TableManager {
     if (set.size === 0) { this.sockets.delete(uid); this.onDisconnect(uid); }
   }
 
+  /** Bahis yazılırken bağlantısı kopan oyuncunun bekleme süresini başlatır. */
+  checkPresence(table) { for (const p of this.humans(table)) if (!this.isConnected(p.uid)) this.onDisconnect(p.uid); }
+
   onDisconnect(uid) {
     const t = this.activeTableOf(uid);
     if (!t) return;
-    const p = this.playerOf(t, uid);
-    if (!p) return;
-    clearTimeout(this.graceTimers.get(uid));
-    if (t.status === 'waiting') {
-      p.graceUntil = Date.now() + T.hostGrace;
-      const timer = setTimeout(() => { this.graceTimers.delete(uid); if (!this.isConnected(uid)) this.cancel(t, 'host_left').catch((error) => this.log.error('Masa kapatılamadı', error)); }, T.hostGrace);
-      timer.unref?.();
-      this.graceTimers.set(uid, timer);
-      this.touchLobby();
-    } else if (t.status === 'playing') {
-      p.graceUntil = Date.now() + T.playGrace;
+    this.clearGrace(uid);
+    if (t.status === 'waiting' || t.status === 'playing') {
+      const wait = t.status === 'waiting' ? T.waitGrace : T.playGrace;
+      this.playerOf(t, uid).graceUntil = Date.now() + wait;
       const timer = setTimeout(() => {
         this.graceTimers.delete(uid);
-        if (this.isConnected(uid) || t.status !== 'playing') return;
-        const done = this.canAbort(t, uid) ? this.finish(t, { reason: 'aborted' }) : this.finish(t, { winner: this.opponentOf(t, uid).uid, reason: 'abandon' });
-        done.catch((error) => this.log.error('Terk sonrası sonuçlandırma hatası', error));
-      }, T.playGrace);
+        if (this.isConnected(uid) || !this.isAt(t, uid)) return;
+        const done = t.status === 'waiting' ? this.standUp(t, uid, 'host_left') : t.status === 'playing' ? this.withdraw(t, uid, 'abandon') : null;
+        done?.catch((error) => this.log.error('Kopan oyuncu masadan alınamadı', error));
+      }, wait);
       timer.unref?.();
       this.graceTimers.set(uid, timer);
+      if (t.status === 'waiting') this.touchLobby();
       this.push(t);
     } else if (t.rematch && !t.rematch.declined) {
       t.rematch.declined = uid;
@@ -630,12 +713,10 @@ class TableManager {
   }
 
   onReconnect(uid) {
-    clearTimeout(this.graceTimers.get(uid));
-    this.graceTimers.delete(uid);
+    this.clearGrace(uid);
     const t = this.activeTableOf(uid);
     if (!t) return;
-    const p = this.playerOf(t, uid);
-    if (p) p.graceUntil = 0;
+    this.playerOf(t, uid).graceUntil = 0;
     if (t.status === 'waiting') this.touchLobby();
     if (t.status === 'waiting' || t.status === 'playing') this.push(t);
   }
@@ -643,12 +724,10 @@ class TableManager {
   /* ----------------------------- Admin ----------------------------- */
   adminList() {
     return [...this.tables.values()].map((t) => ({
-      id: t.id, code: t.visibility === 'bot' ? null : t.code, status: t.status, visibility: t.visibility, bet: t.bet, practice: t.practice,
-      bot: t.bot ? { tier: t.bot.tier, label: t.bot.label, payout: t.bot.payout } : null,
-      players: t.players.map((p) => ({ ...lite(p), connected: p.isBot || this.isConnected(p.uid) })),
-      createdAt: t.createdAt, startedAt: t.startedAt, endedAt: t.endedAt,
-      result: t.result ? { winner: t.result.winner, draw: t.result.draw, reason: t.result.reason } : null,
-      ...this.summary(t)
+      id: t.id, code: t.visibility === 'bot' ? null : t.code, status: t.status, visibility: t.visibility, bet: t.bet, practice: t.practice, size: t.size, decks: t.decks,
+      players: t.players.map((p) => ({ ...lite(p), connected: !!p.bot || this.isConnected(p.uid) })),
+      createdAt: t.createdAt, startedAt: t.startedAt,
+      detail: t.result ? this.reasonLabel(t.result.reason) : t.state ? this.progress(t) : ''
     })).sort((a, b) => (b.startedAt || b.createdAt) - (a.startedAt || a.createdAt));
   }
 
@@ -656,29 +735,28 @@ class TableManager {
     return { ...this.stats, live: this.live() };
   }
 
-  async adminClose(id, reason = 'admin') {
+  async adminClose(id) {
     const t = this.tables.get(String(id));
     if (!t) throw fail(404, 'NOT_FOUND', 'Oda bulunamadı.');
-    if (t.status === 'waiting') await this.cancel(t, reason);
-    else if (t.status === 'playing') await this.finish(t, { reason });
-    else this.purge(t);
-    for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: 'Oda yönetici tarafından kapatıldı. Bahsin iade edildi.' });
-    return { closed: true };
+    if (t.status === 'waiting') { await this.cancel(t, 'admin'); return; } // oda ekranı nedeni kendisi gösterir
+    if (t.status !== 'playing') { this.purge(t); return; }
+    await this.finish(t, { reason: 'admin' });
+    for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: `Oda yönetici tarafından kapatıldı.${t.practice ? '' : ' Bahsin iade edildi.'}` });
   }
 
   /** Bakım açıldığında bekleyen masaları kapatır; süren oyunlar bitmeye bırakılır. */
-  async closeWaiting(reason = 'maintenance') {
+  async closeWaiting() {
     const list = [...this.tables.values()].filter((t) => t.status === 'waiting');
-    await Promise.allSettled(list.map((t) => this.cancel(t, reason)));
-    return list.length;
+    await Promise.allSettled(list.map((t) => this.cancel(t, 'maintenance')));
   }
 
   async shutdown() {
+    this.closing = true;
     const tasks = [];
     for (const t of this.tables.values()) {
       if (t.status === 'waiting') tasks.push(this.cancel(t, 'server'));
       else if (t.status === 'playing') {
-        for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: 'Sunucu bakıma alınıyor. Oyunun iptal edildi ve bahsin iade edildi.' });
+        for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: `Sunucu bakıma alınıyor. Oyunun iptal edildi${t.practice ? '' : ' ve bahsin iade edildi'}.` });
         tasks.push(this.finish(t, { reason: 'server' }));
       }
     }
@@ -690,7 +768,7 @@ class TableManager {
   init(io) {
     this.io = io;
     const g = this.game;
-    realtime.onConnection((socket, _io, { handler }) => {
+    realtime.onConnection((socket, handler) => {
       const uid = socket.data.uid || null;
       let tracked = false;
       socket.on(`${g}:hello`, handler(async () => {
@@ -710,17 +788,14 @@ class TableManager {
       socket.on(`${g}:rematch`, handler(async () => this.rematch(uid)));
       socket.on(`${g}:invite`, handler(async (d) => this.invite(uid, d)));
       socket.on(`${g}:emote`, handler(async (d) => this.emote(uid, d)));
-      socket.on(`${g}:state`, handler(async () => { const t = this.activeTableOf(uid); return { table: t ? this.viewFor(t, uid) : null }; }));
       this.registerSocket(socket, handler, uid);
       socket.on('disconnect', () => { if (uid && tracked) this.socketLeft(uid, socket.id); });
     });
     liveStats.register(g, () => this.live());
     configService.on('change', (next, prev) => {
-      const was = prev.games[g].enabled && !prev.maintenance.site && !prev.maintenance.games[g];
-      const is = next.games[g].enabled && !next.maintenance.site && !next.maintenance.games[g];
-      if (was && !is) this.closeWaiting('maintenance').catch((error) => this.log.error('Bekleyen masalar kapatılamadı', error));
+      if (this.available(prev) && !this.available(next)) this.closeWaiting().catch((error) => this.log.error('Bekleyen masalar kapatılamadı', error));
     });
   }
 }
 
-module.exports = { TableManager, EMOTES, TIMINGS: T, PAIR_DAILY_LIMIT, randomCode };
+module.exports = { TableManager, TIMINGS: T };

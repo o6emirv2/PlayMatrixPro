@@ -1,19 +1,20 @@
 /* PlayMatrix Yönetim Paneli: 3 adımlı giriş, kabuk (menü, üst çubuk), bölüm yönlendirme ve canlı olaylar. */
-import { h, icon, qs, qsa, replace, withLoading } from '../core/dom.js?v=7';
-import { boot } from '../core/app.js?v=7';
-import * as auth from '../core/auth.js?v=7';
-import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=7';
-import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=7';
-import { toast, avatar, confirmDialog, errorState } from '../core/ui.js?v=7';
-import { openAuth } from '../home/authui.js?v=7';
-import { A, loadConfig, discardDrafts, page, card, duration, setAvatarRenderer } from './kit.js?v=7';
-import { initPalette, openPalette, MOD } from './palette.js?v=7';
-import { renderDashboard } from './dashboard.js?v=7';
-import { renderUsers, renderUser } from './users.js?v=7';
-import { renderCrash, renderTableGame, renderBots } from './games.js?v=7';
-import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=7';
-import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=7';
-import { renderHome, renderMaintenance, renderAudit } from './settings.js?v=7';
+import { h, icon, qs, qsa, replace, withLoading } from '../core/dom.js?v=8';
+import { boot, signOut } from '../core/app.js?v=8';
+import { currentAuth, onAuth } from '../core/auth.js?v=8';
+import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { onSocket, request, onStatus } from '../core/socket.js?v=8';
+import { toast, confirmDialog, errorState } from '../core/ui.js?v=8';
+import { openAuth } from '../home/authui.js?v=8';
+import { A, loadConfig, discardDrafts, page, card, duration } from './kit.js?v=8';
+import { initPalette, openPalette, MOD } from './palette.js?v=8';
+import { renderDashboard } from './dashboard.js?v=8';
+import { renderUsers, renderUser } from './users.js?v=8';
+import { renderCrash, renderTableGame, renderBots } from './games.js?v=8';
+import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=8';
+import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=8';
+import { renderHome, renderMaintenance, renderAudit } from './settings.js?v=8';
 
 const SESSION_KEY = 'pm_admin_session';
 const root = qs('#adminRoot');
@@ -23,9 +24,8 @@ let sessionTimer = 0;
 let badgeTimer = 0;
 let shellWired = false;
 
-try { const raw = sessionStorage.getItem(SESSION_KEY); if (raw) ({ token: session, expiresAt: sessionExpires } = JSON.parse(raw)); } catch (_) { session = null; }
+try { ({ token: session, expiresAt: sessionExpires } = JSON.parse(sessionStorage.getItem(SESSION_KEY)) || { token: null, expiresAt: 0 }); } catch (_) { session = null; }
 setAdminSessionProvider(() => session);
-setAvatarRenderer((p, size, online) => avatar({ avatar: p.avatar, frame: p.frame, size, online }));
 
 /** Menü: [grup, bölümler]. tone: bölümün rengi (core.css data-tone). */
 const NAV = [
@@ -90,7 +90,7 @@ async function renderGate(message = '') {
   document.body.classList.remove('is-shell', 'nav-open');
   document.title = 'Yönetim — PlayMatrix';
   const note = message ? h('p', { class: 'ad-gate-msg' }, message) : null;
-  const a = auth.currentAuth();
+  const a = currentAuth();
   if (!a.signedIn) {
     gate('Yönetici girişi', 'Önce yönetici olarak tanımlı PlayMatrix hesabınla giriş yap. Ardından panel şifresi ve güvenlik PIN\'i istenir.', note,
       h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: () => openAuth('login') } }, icon('log-in'), 'Hesabınla giriş yap'),
@@ -104,8 +104,8 @@ async function renderGate(message = '') {
   }
   if (mine !== gateSeq) return;
   if (!status.isAdmin) {
-    gate('Yetkin yok', `${a.email || 'Bu hesap'} yönetici olarak tanımlı değil. Yönetici hesabıyla giriş yapmalısın.`,
-      h('button', { class: 'btn btn-line btn-block', type: 'button', on: { click: (e) => withLoading(e.currentTarget, async () => { await auth.logout(); renderGate(); }) } }, icon('log-out'), 'Çıkış yap ve başka hesapla gir'));
+    gate('Yetkin yok', `${a.email} yönetici olarak tanımlı değil. Yönetici hesabıyla giriş yapmalısın.`,
+      h('button', { class: 'btn btn-line btn-block', type: 'button', on: { click: (e) => withLoading(e.currentTarget, signOut) } }, icon('log-out'), 'Çıkış yap ve başka hesapla gir'));
     return;
   }
   if (session && status.session) { enterShell(); return; }
@@ -142,7 +142,7 @@ function identify(a, firstTicket, message) {
   } } },
   h('label', { class: 'ad-field' }, h('span', { class: 'ad-label' }, 'Panel şifresi'), h('span', { class: 'input-group' }, pass, eye)),
   h('button', { class: 'btn btn-gold btn-block', type: 'submit' }, 'Devam et', icon('arrow-right')));
-  gate('Kimliğini doğrula', `${a.email || ''} hesabıyla giriş yapıldı.`, steps, err, form);
+  gate('Kimliğini doğrula', `${a.email} hesabıyla giriş yapıldı.`, steps, err, form);
   pass.focus();
 
   function pinStep() {
@@ -190,7 +190,7 @@ function identify(a, firstTicket, message) {
 const badge = (id) => h('i', { class: 'ad-badge', data: { badge: id }, hidden: true });
 function enterShell() {
   document.body.classList.add('is-shell');
-  const who = auth.currentAuth().email || 'Yönetici';
+  const who = currentAuth().email;
   const timer = h('span', { class: 'ad-session num', title: 'Oturumun bitmesine kalan süre' });
   const nav = h('nav', { class: 'ad-nav', 'aria-label': 'Yönetim menüsü' }, h('span', { class: 'ad-nav-ind', 'aria-hidden': 'true' }),
     NAV.map(([group, items]) => h('div', { class: 'ad-nav-group' },
@@ -232,16 +232,16 @@ function enterShell() {
     window.addEventListener('resize', () => paintNav());
   }
   const tick = () => {
-    const left = Math.max(0, Math.floor((sessionExpires - Date.now()) / 1000));
-    timer.textContent = sessionExpires ? `Oturum ${duration(left)}` : '';
+    const left = Math.max(0, Math.floor((sessionExpires - serverNow()) / 1000));
+    timer.textContent = `Oturum ${duration(left)}`;
     timer.classList.toggle('is-low', left < 600);
-    if (sessionExpires && left <= 0) endSession('Oturum süresi doldu.');
+    if (!left) endSession('Oturum süresi doldu.');
   };
   clearInterval(sessionTimer);
   sessionTimer = setInterval(tick, 15000);
   tick();
   joinAdminRoom();
-  current = { hash: '', refresh: null };
+  current = { hash: '', id: 'dashboard', refresh: null };
   route();
   refreshBadges();
   clearInterval(badgeTimer);
@@ -251,21 +251,23 @@ function enterShell() {
 /* ---------------- Canlı bağlantı ---------------- */
 function joinAdminRoom() { return request('admin:join', { session }); }
 let socketStatus = 'idle';
-const LIVE_TEXT = { online: 'Canlı', connecting: 'Bağlanıyor', offline: 'Bağlantı yok', idle: 'Bağlanıyor' };
+const LIVE_TEXT = { online: 'Canlı', offline: 'Bağlantı yok', banned: 'Bağlantı yok' };
 function paintLive() {
   const el = qs('.ad-live');
   if (!el) return;
   el.classList.toggle('is-on', socketStatus === 'online');
   el.classList.toggle('is-off', socketStatus === 'offline');
-  el.firstChild.textContent = LIVE_TEXT[socketStatus] || LIVE_TEXT.idle;
+  el.firstChild.textContent = LIVE_TEXT[socketStatus] || 'Bağlanıyor';
   el.title = socketStatus === 'online' ? 'Canlı veri bağlantısı açık' : 'Canlı veri bağlantısı kapalı; bölümler yenilenince güncellenir';
 }
-onStatus((s) => { socketStatus = s; paintLive(); if (s === 'online' && session) joinAdminRoom(); });
+let configStale = false;
+onStatus((s) => { socketStatus = s; paintLive(); if (s === 'online' && session) { configStale = true; joinAdminRoom(); } });
+onSocket('config', () => { configStale = true; }); // ayar başka bir cihazdan da değişmiş olabilir
 onSocket('admin:event', (e) => {
   if (!session) return;
   const go = (id, label) => [{ label, primary: true, onClick: () => { location.hash = `#/${id}`; } }];
   if (e.type === 'report') toast({ title: 'Yeni şikâyet', body: 'Bir oyuncu şikâyet gönderdi.', tone: 'info', icon: 'flag', timeout: 8000, actions: go('chat', 'İncele') });
-  if (e.type === 'ticket') toast({ title: 'Yeni destek talebi', body: e.subject || '', tone: 'info', icon: 'headset', timeout: 8000, actions: go(e.id ? `support/${e.id}` : 'support', 'Aç') });
+  if (e.type === 'ticket') toast({ title: e.reply ? 'Destek talebine yanıt geldi' : 'Yeni destek talebi', body: e.subject, tone: 'info', icon: 'headset', timeout: 8000, actions: go(`support/${e.id}`, 'Aç') });
   refreshBadges();
   for (const fn of [...A.listeners]) fn(e);
 });
@@ -278,8 +280,7 @@ async function logout() {
   const ok = await confirmDialog({ title: 'Panelden çık', body: 'Yönetici oturumun kapatılacak. Tekrar girişte şifre ve PIN istenir.', confirmText: 'Çıkış yap' });
   if (!ok) return;
   discardDrafts();
-  const done = api.post('/api/admin/auth/logout').catch(() => null);
-  await done;
+  await api.post('/api/admin/auth/logout').catch(() => null);
   saveSession(null, 0);
   renderGate();
 }
@@ -305,32 +306,39 @@ const ROUTES = {
 };
 
 let seq = 0;            // her geçişte artar; geç gelen eski bölüm yanıtı yenisinin üstüne yazılmaz
-let current = { hash: '', refresh: null };
-let cleanup = [];
+let current = { hash: '', id: 'dashboard', refresh: null }; // açık bölüm
+const cleanup = [];
 let asking = false;
 
 function leaveSection() {
   seq += 1;
-  for (const fn of cleanup.splice(0)) { try { fn(); } catch (_) { /* yoksay */ } }
+  for (const fn of cleanup.splice(0)) { try { fn(); } catch (error) { console.error('[bölüm kapanışı]', error); } }
   A.listeners.clear();
 }
 
-function paintNav(id = current.hash.split('/')[0] || 'dashboard') {
+function paintNav() {
+  const { id } = current;
   for (const el of qsa('.ad-nav-link, .ad-tab[data-route]')) { const on = el.dataset.route === id; el.classList.toggle('is-active', on); if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); }
-  const link = qs(`.ad-nav-link[data-route="${id}"]`);
-  const ind = qs('.ad-nav-ind');
-  if (!link || !ind) return;
+  const nav = qs('.ad-nav');
+  if (!nav) return;
+  const link = qs(`[data-route="${id}"]`, nav);
+  const ind = qs('.ad-nav-ind', nav);
   ind.dataset.tone = link.dataset.tone;
   ind.style.setProperty('--y', `${link.offsetTop}px`);
   ind.style.setProperty('--h', `${link.offsetHeight}px`);
   ind.classList.add('is-on');
-  if (link.offsetTop < link.parentElement.parentElement.scrollTop || link.offsetTop + link.offsetHeight > link.parentElement.parentElement.scrollTop + link.parentElement.parentElement.clientHeight) link.scrollIntoView({ block: 'nearest' });
+  if (link.offsetTop < nav.scrollTop || link.offsetTop + link.offsetHeight > nav.scrollTop + nav.clientHeight) link.scrollIntoView({ block: 'nearest' });
 }
 
 const skeleton = () => h('div', { class: 'ad-page ad-skel', 'aria-busy': 'true' }, h('span', { class: 'sr-only' }, 'Yükleniyor'),
   h('span', { class: 'skel is-title' }),
   h('div', { class: 'ad-grid ad-grid-4' }, Array.from({ length: 4 }, () => h('span', { class: 'skel is-tile' }))),
   h('div', { class: 'ad-grid ad-grid-2' }, h('span', { class: 'skel is-card' }), h('span', { class: 'skel is-card' })));
+
+async function freshConfig() {
+  configStale = false;
+  try { await loadConfig(); } catch (error) { configStale = true; throw error; }
+}
 
 const hashNow = () => location.hash.replace(/^#\/?/, '') || 'dashboard';
 
@@ -349,13 +357,11 @@ async function route({ quiet = false } = {}) {
   const id = ROUTES[name] ? name : 'dashboard';
   leaveSection();
   const mine = seq;
-  current = { hash, refresh: null };
+  current = { hash, id, refresh: null };
   A.section = SECTIONS[id];
-  paintNav(id);
-  const title = qs('.ad-topbar-title');
-  if (title) title.textContent = A.section.label;
-  const crumb = qs('.ad-crumbs-root');
-  if (crumb) crumb.textContent = A.section.group;
+  paintNav();
+  qs('.ad-topbar-title').textContent = A.section.label;
+  qs('.ad-crumbs-root').textContent = A.section.group;
   document.title = `${A.section.label} — PlayMatrix Yönetim`;
   const main = qs('#adMain');
   if (!quiet) replace(main, skeleton());
@@ -376,7 +382,7 @@ async function route({ quiet = false } = {}) {
     }
   };
   try {
-    if (!A.config) await loadConfig();
+    if (!A.config || (configStale && !A.dirty.size)) await freshConfig();
     const view = await ROUTES[id](ctx);
     if (!alive()) return;
     if (quiet) view.classList.add('is-quiet');
@@ -391,10 +397,10 @@ async function route({ quiet = false } = {}) {
 /** Üst çubuktaki yenile düğmesi: bölümün kendi yenilemesi varsa onu, yoksa sessiz yeniden çizimi çalıştırır. */
 async function refresh() {
   const btn = qs('.ad-refresh-btn');
-  btn?.classList.add('is-spinning');
+  btn.classList.add('is-spinning');
   const started = Date.now();
   try { await (current.refresh ? current.refresh() : route({ quiet: true })); } finally {
-    setTimeout(() => btn?.classList.remove('is-spinning'), Math.max(0, 600 - (Date.now() - started)));
+    setTimeout(() => btn.classList.remove('is-spinning'), Math.max(0, 600 - (Date.now() - started)));
   }
 }
 window.addEventListener('hashchange', () => route());
@@ -403,12 +409,10 @@ window.addEventListener('beforeunload', (e) => { if (session && A.dirty.size) { 
 /* ------------------------------ Başlat ------------------------------ */
 (async () => {
   try { await boot({ page: 'admin' }); } catch (error) { gate('Panel açılamadı', '', errorState(error, () => location.reload())); return; }
-  connectSocket({ page: 'admin' }).catch(() => null);
-  await auth.whenReady();
-  let lastUid = auth.currentAuth().uid || null;
-  auth.onAuth((a) => {
-    if ((a.uid || null) === lastUid) return;
-    lastUid = a.uid || null;
+  let lastUid = currentAuth().uid;
+  onAuth((a) => {
+    if (a.uid === lastUid) return;
+    lastUid = a.uid;
     saveSession(null, 0);
     renderGate();
   });

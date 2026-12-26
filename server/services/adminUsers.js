@@ -1,9 +1,10 @@
 'use strict';
 /**
  * Yönetici kullanıcı işlemleri: arama, ayrıntı, profil düzenleme, seviye, yasaklama, susturma,
- * oturum kapatma, e-posta doğrulama ve hesap silme. Her işlem denetim kaydına yazılır (route katmanında).
+ * oturum kapatma, e-posta doğrulama ve hesap silme. Denetim kaydını yol katmanı yazar.
  */
 const fb = require('../config/firebase');
+const log = require('../lib/logger').child('adminUsers');
 const V = require('../lib/validate');
 const { fail } = require('../lib/errors');
 const catalog = require('../../shared/catalog');
@@ -12,12 +13,15 @@ const levels = require('./levels');
 const economy = require('./economy');
 const rewards = require('./rewards');
 const support = require('./support');
+const social = require('./social');
+const notifications = require('./notifications');
 const realtime = require('../realtime/socket');
 const { presence } = require('./presence');
 
-const db = () => fb.get().db;
 const auth = () => fb.get().auth;
-const usersCol = () => db().collection('users');
+const usersCol = () => fb.get().db.collection('users');
+/** Firebase'de giriş kaydı kalmamış hesapta işlem yarıda kesilmesin. */
+const ignoreMissing = (error) => { if (error.code !== 'auth/user-not-found') throw error; };
 
 function summaryOf(u) {
   const p = levels.progressOf(u.totalWagered);
@@ -40,13 +44,7 @@ function summaryOf(u) {
   };
 }
 
-const SORTS = {
-  recent: ['createdAt', 'desc'],
-  balance: ['balance', 'desc'],
-  level: ['totalWagered', 'desc'],
-  active: ['lastSeenAt', 'desc']
-};
-
+const FIELD = { recent: 'createdAt', balance: 'balance', level: 'totalWagered', active: 'lastSeenAt' };
 const ORDER = {
   recent: (a, b) => b.createdAt - a.createdAt,
   balance: (a, b) => b.balance - a.balance,
@@ -55,40 +53,28 @@ const ORDER = {
 };
 const KEEP = { banned: (u) => u.banned, online: (u) => u.online, muted: (u) => u.muted, unverified: (u) => !u.emailVerified };
 
-/** Arama: UID, tam e-posta ya da kullanıcı adı başlangıcı. Boş aramada sıralı liste. Süzgeç ve sıralama aramayla birlikte çalışır. */
-async function list({ q = '', sort = 'recent', filter = '', limit = 50 } = {}) {
-  const n = Math.min(500, Math.max(1, Math.trunc(Number(limit) || 50)));
-  const finish = (rows) => rows.filter(KEEP[filter] || (() => true)).sort(ORDER[sort] || ORDER.recent);
-  const query = V.cleanText(String(q || ''), 120).trim();
-  const out = new Map();
+/** Arama: UID, tam e-posta ya da kullanıcı adı başlangıcı; boşsa bütün oyuncular. */
+async function find(query, { sort, filter, limit }) {
+  const read = async (q) => (await q.limit(limit).get()).docs.map((d) => ({ ...d.data(), uid: d.id }));
+  if (query.indexOf('@') > 0) return read(usersCol().where('email', '==', query.toLowerCase()));
   if (query) {
-    if (V.isUid(query)) {
-      const snap = await usersCol().doc(query).get();
-      if (snap.exists) out.set(snap.id, { ...snap.data(), uid: snap.id });
-    }
-    if (query.includes('@')) {
-      const snap = await usersCol().where('email', '==', query.toLowerCase()).limit(10).get();
-      for (const d of snap.docs) out.set(d.id, { ...d.data(), uid: d.id });
-    }
-    const lower = V.lowerTr(query).replace(/^@/, '');
-    if (lower.length >= 1 && !query.includes('@')) {
-      const snap = await usersCol().where('usernameLower', '>=', lower).where('usernameLower', '<=', `${lower}`).limit(n).get();
-      for (const d of snap.docs) out.set(d.id, { ...d.data(), uid: d.id });
-    }
-    return finish([...out.values()].map(summaryOf));
+    const [byId, byName] = await Promise.all([V.isUid(query) ? users.getUser(query, { fresh: true }) : null, users.findByName(query, limit)]);
+    return byId ? [byId, ...byName.filter((u) => u.uid !== byId.uid)] : byName;
   }
-  const WHERE = { banned: ['status.banned', '==', true], muted: ['status.mutedUntil', '>', Date.now()], unverified: ['emailVerified', '==', false] };
-  if (WHERE[filter]) {
-    const snap = await usersCol().where(...WHERE[filter]).limit(n).get();
-    return finish(snap.docs.map((d) => summaryOf({ ...d.data(), uid: d.id })));
-  }
-  if (filter === 'online') {
-    const docs = await users.getMany(presence.onlineUids().slice(0, n));
-    return finish([...docs.values()].map(summaryOf));
-  }
-  const [field, dir] = SORTS[sort] || SORTS.recent;
-  const snap = await usersCol().orderBy(field, dir).limit(n).get();
-  return snap.docs.map((d) => summaryOf({ ...d.data(), uid: d.id }));
+  if (filter === 'online') return [...(await users.getMany(presence.onlineUids().slice(0, limit))).values()];
+  if (filter === 'banned') return read(usersCol().where('status.banned', '==', true));
+  if (filter === 'muted') return read(usersCol().where('status.mutedUntil', '>', Date.now()));
+  if (filter === 'unverified') return read(usersCol().where('emailVerified', '==', false));
+  return read(usersCol().orderBy(FIELD[sort], 'desc'));
+}
+
+/** Süzgeç ve sıralama aramayla birlikte çalışır. */
+async function list(input) {
+  const sort = V.oneOf(input.sort, Object.keys(ORDER), { fallback: 'recent' });
+  const filter = V.oneOf(input.filter, Object.keys(KEEP), { fallback: '' });
+  const limit = Math.min(500, Math.max(1, Math.trunc(Number(input.limit) || 50)));
+  const rows = await find(V.cleanText(input.q, 120), { sort, filter, limit });
+  return rows.map(summaryOf).filter(KEEP[filter] || (() => true)).sort(ORDER[sort]);
 }
 
 /** Kullanıcı kaydı; yoksa 404. Yazma işlemleri olmayan belgeyi güncellemeye kalkmasın diye hepsi bundan geçer. */
@@ -99,19 +85,8 @@ async function mustGet(uid) {
 }
 
 async function authInfo(uid) {
-  const a = auth();
-  if (!a || typeof a.getUser !== 'function') return null;
-  try {
-    const r = await a.getUser(uid);
-    return {
-      email: r.email || '',
-      emailVerified: !!r.emailVerified,
-      disabled: !!r.disabled,
-      providers: (r.providerData || []).map((p) => p.providerId),
-      createdAt: r.metadata?.creationTime ? Date.parse(r.metadata.creationTime) : 0,
-      lastSignInAt: r.metadata?.lastSignInTime ? Date.parse(r.metadata.lastSignInTime) : 0
-    };
-  } catch (_) { return null; }
+  const r = await auth().getUser(uid).catch(() => null);
+  return r && { providers: (r.providerData || []).map((p) => p.providerId), lastSignInAt: Date.parse(r.metadata?.lastSignInTime) || 0 };
 }
 
 async function detail(uid) {
@@ -134,50 +109,29 @@ async function detail(uid) {
     auth: authData,
     ledger,
     tickets: tickets.slice(0, 10),
-    online: presence.isOnline(uid),
     activity: presence.info(uid).activityLabel
   };
 }
 
-async function updateProfile(uid, patch = {}) {
+async function updateProfile(uid, patch) {
   const user = await mustGet(uid);
   const changes = {};
-  if (patch.username !== undefined && patch.username !== user.username) {
-    const { username, usernameLower } = V.username(patch.username);
-    const ref = usersCol().doc(uid);
-    const nameRef = db().collection('usernames').doc(usernameLower);
-    await db().runTransaction(async (tx) => {
-      const nameSnap = await tx.get(nameRef);
-      if (nameSnap.exists && nameSnap.data().uid !== uid) throw fail(409, 'USERNAME_TAKEN');
-      tx.set(nameRef, { uid, username, at: Date.now() });
-      if (user.usernameLower && user.usernameLower !== usernameLower) tx.delete(db().collection('usernames').doc(user.usernameLower));
-      tx.update(ref, { username, usernameLower, updatedAt: Date.now() });
-    });
-    changes.username = username;
-  }
-  const rest = {};
-  if (patch.fullName !== undefined) rest.fullName = V.cleanText(patch.fullName, 60);
   if (patch.avatar !== undefined) {
     if (!catalog.isAvatar(patch.avatar)) throw fail(400, 'VALIDATION', 'Geçersiz avatar.');
-    rest.avatar = patch.avatar;
+    changes.avatar = patch.avatar;
   }
-  if (patch.frame !== undefined) {
-    const f = V.int(patch.frame, { min: 0, max: catalog.FRAMES.length, field: 'Çerçeve' });
-    rest.frame = f;
-  }
-  if (patch.resetUsernameChanges) rest.usernameChanges = 0;
-  if (Object.keys(rest).length) {
-    rest.updatedAt = Date.now();
-    await usersCol().doc(uid).update(rest);
-  }
+  if (patch.fullName !== undefined) changes.fullName = V.cleanText(patch.fullName, 60);
+  if (patch.resetUsernameChanges) changes.usernameChanges = 0;
+  const renamed = patch.username !== undefined && patch.username !== user.username;
+  if (renamed) await users.changeUsername(uid, patch.username, { free: true });
+  if (Object.keys(changes).length) await usersCol().doc(uid).update({ ...changes, updatedAt: Date.now() });
   users.invalidate(uid);
   realtime.emitToUser(uid, 'profile:changed', {});
-  return { ...changes, ...rest };
+  return renamed ? { ...changes, username: patch.username } : changes;
 }
 
 async function setLevel(uid, level) {
-  const L = V.int(level, { min: 1, max: 1000, field: 'Seviye' });
-  const target = levels.wageredForLevel(L);
+  const target = levels.wageredForLevel(V.int(level, { min: 1, max: 1000, field: 'Seviye' }));
   const user = await mustGet(uid);
   const previousLevel = levels.levelFromWagered(user.totalWagered);
   const next = levels.levelFromWagered(target);
@@ -188,81 +142,79 @@ async function setLevel(uid, level) {
   return { level: next, previousLevel, totalWagered: target };
 }
 
-async function revokeSessions(uid, reason = 'REVOKED') {
+/** Bütün cihazlardaki oturumu kapatır. reason: açık sayfalara gönderilen kapanış kodu. */
+async function revokeSessions(uid, reason) {
   await mustGet(uid);
   const now = Date.now();
   await usersCol().doc(uid).update({ 'status.sessionsRevokedAt': now, updatedAt: now });
   users.invalidate(uid);
-  const a = auth();
-  if (a && typeof a.revokeRefreshTokens === 'function') await a.revokeRefreshTokens(uid).catch(() => null);
   realtime.disconnectUser(uid, reason);
-  return { sessionsRevokedAt: now };
+  await auth().revokeRefreshTokens(uid).catch(ignoreMissing);
 }
 
-async function setBan(uid, { banned, reason = '', hours = 0 } = {}) {
-  const user = await mustGet(uid);
+async function setBan(uid, { banned, reason = '', hours = 0 }) {
+  await mustGet(uid);
   const on = V.bool(banned);
   const h = V.num(hours || 0, { min: 0, max: 24 * 3650, field: 'Süre' });
-  const patch = {
-    'status.banned': on,
-    'status.banReason': on ? V.cleanText(reason, 200) : '',
-    'status.banUntil': on && h > 0 ? Date.now() + h * 3600000 : 0,
-    updatedAt: Date.now()
-  };
-  await usersCol().doc(uid).update(patch);
+  const banReason = on ? V.cleanText(reason, 200) : '';
+  const banUntil = on && h > 0 ? Date.now() + h * 3600000 : 0;
+  await usersCol().doc(uid).update({ 'status.banned': on, 'status.banReason': banReason, 'status.banUntil': banUntil, updatedAt: Date.now() });
   users.invalidate(uid);
-  if (on) await revokeSessions(uid, 'ACCOUNT_BANNED');
-  return { banned: on, banUntil: patch['status.banUntil'], banReason: patch['status.banReason'] };
+  // Yasak bu noktada geçerlidir; Firebase yanıt vermese de işlem başarısız sayılmaz
+  if (on) await revokeSessions(uid, 'ACCOUNT_BANNED').catch((error) => log.warn('Yasaklanan hesabın Firebase oturumu kapatılamadı', error));
+  return { banned: on, banUntil, banReason };
 }
 
-async function setMute(uid, { minutes = 0, reason = '' } = {}) {
+async function setMute(uid, { minutes = 0, reason = '' }) {
   const m = V.num(minutes || 0, { min: 0, max: 60 * 24 * 365, field: 'Süre' });
   await mustGet(uid);
-  const until = m > 0 ? Date.now() + m * 60000 : 0;
-  await usersCol().doc(uid).update({ 'status.mutedUntil': until, 'status.muteReason': until ? V.cleanText(reason, 200) : '', updatedAt: Date.now() });
+  const mutedUntil = m > 0 ? Date.now() + m * 60000 : 0;
+  const muteReason = mutedUntil ? V.cleanText(reason, 200) : '';
+  await usersCol().doc(uid).update({ 'status.mutedUntil': mutedUntil, 'status.muteReason': muteReason, updatedAt: Date.now() });
   users.invalidate(uid);
   realtime.emitToUser(uid, 'profile:changed', {});
-  return { mutedUntil: until };
+  if (mutedUntil) {
+    const until = new Date(mutedUntil).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
+    notifications.push(uid, { type: 'system', title: 'Sohbet kısıtlaması', body: `Sohbete yazman ${until} tarihine kadar kısıtlandı.${muteReason ? ` Sebep: ${muteReason}` : ''}` }).catch(() => null);
+  }
+  return { mutedUntil, reason: muteReason };
 }
 
 async function verifyEmail(uid) {
   await mustGet(uid);
-  const a = auth();
-  if (a && typeof a.updateUser === 'function') await a.updateUser(uid, { emailVerified: true });
-  await users.syncEmailVerified(uid, true);
+  await auth().updateUser(uid, { emailVerified: true });
+  await users.markEmailVerified(uid);
   let bonus = null;
   try { bonus = await rewards.claimEmailBonus(uid); } catch (error) { bonus = { error: error.code || 'BONUS_FAILED' }; }
   realtime.emitToUser(uid, 'profile:changed', {});
   return { emailVerified: true, bonus };
 }
 
+/** Önce giriş kaydı silinir: Firebase yanıt vermezse hiçbir şey eksilmez ve işlem yeniden denenebilir. */
 async function remove(uid, confirmName) {
   const user = await mustGet(uid);
   if (String(confirmName || '') !== user.username) throw fail(400, 'VALIDATION', 'Onay için kullanıcı adını birebir yazmalısın.');
   if (user.hasOpenStakes) throw fail(409, 'CONFLICT', 'Kullanıcının süren bir bahsi var. Oyun bitince tekrar dene.');
+  await auth().deleteUser(uid).catch(ignoreMissing);
   realtime.disconnectUser(uid, 'ACCOUNT_DELETED');
-  const batch = db().batch();
+  await Promise.all([social.removeAllFriends(uid), notifications.clearAll(uid)]);
+  const batch = fb.get().db.batch();
   batch.delete(usersCol().doc(uid));
-  if (user.usernameLower) batch.delete(db().collection('usernames').doc(user.usernameLower));
+  if (user.usernameLower) batch.delete(fb.get().db.collection('usernames').doc(user.usernameLower));
   await batch.commit();
   users.invalidate(uid);
-  const a = auth();
-  if (a && typeof a.deleteUser === 'function') await a.deleteUser(uid).catch(() => null);
-  return { deleted: true, username: user.username };
+  return { username: user.username };
 }
 
+/** Panel 15 saniyede bir yenilenir; sayımlar bir dakika bellekte tutulur. Sayılamayan değer null döner. */
+let countCache = null;
 async function counts() {
-  const col = usersCol();
-  const safe = async (q) => { try { const s = await q.count().get(); return s.data().count; } catch (_) { return null; } };
-  const dayStart = Date.now() - 24 * 3600000;
-  const weekStart = Date.now() - 7 * 24 * 3600000;
-  const [total, day, week, banned] = await Promise.all([
-    safe(col),
-    safe(col.where('createdAt', '>=', dayStart)),
-    safe(col.where('createdAt', '>=', weekStart)),
-    safe(col.where('status.banned', '==', true))
-  ]);
-  return { total, newDay: day, newWeek: week, banned };
+  if (countCache && Date.now() - countCache.at < 60000) return countCache.value;
+  const count = (q) => q.count().get().then((s) => s.data().count, () => null);
+  const since = (days) => usersCol().where('createdAt', '>=', Date.now() - days * 86400000);
+  const [total, newDay, newWeek, banned] = await Promise.all([count(usersCol()), count(since(1)), count(since(7)), count(usersCol().where('status.banned', '==', true))]);
+  countCache = { at: Date.now(), value: { total, newDay, newWeek, banned } };
+  return countCache.value;
 }
 
-module.exports = { mustGet, list, detail, updateProfile, setLevel, setBan, setMute, revokeSessions, verifyEmail, remove, counts, summaryOf };
+module.exports = { mustGet, list, detail, updateProfile, setLevel, setBan, setMute, revokeSessions, verifyEmail, remove, counts };

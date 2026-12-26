@@ -33,9 +33,6 @@ class StorePersistence {
     this.timer = null;
     this.inflight = null;
     this.failures = 0;
-    this.lastError = null;
-    this.lastFlushAt = 0;
-    this.writes = 0;
     this.detach = null;
   }
 
@@ -77,7 +74,7 @@ class StorePersistence {
 
   /** Bekleyen değişiklikleri yazar. Hata olursa değişiklikler kuyruğa geri döner ve artan aralıkla yeniden denenir. */
   async flush() {
-    if (this.inflight) await this.inflight.catch(() => null);
+    while (this.inflight) await this.inflight.catch(() => null); // bekleyen iki çağrı aynı anda yazmasın
     if (!this.dirty.size) return 0;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const paths = [...this.dirty].slice(0, BATCH_PATHS);
@@ -92,15 +89,11 @@ class StorePersistence {
     this.inflight = this.client.patch(ROOT, updates).then(() => {
       if (this.failures) this.log.info('Realtime Database yazımları yeniden başarılı', { after: this.failures });
       this.failures = 0;
-      this.lastError = null;
-      this.lastFlushAt = Date.now();
-      this.writes += paths.length;
       return paths.length;
     }, (error) => {
       for (const p of paths) this.dirty.add(p);
       this.failures += 1;
-      this.lastError = String(error?.message || error).slice(0, 200);
-      if (this.failures === 1 || this.failures % 10 === 0) this.log.warn('Realtime Database yazımı başarısız, tekrar denenecek', { attempt: this.failures, error: this.lastError });
+      if (this.failures === 1 || this.failures % 10 === 0) this.log.warn('Realtime Database yazımı başarısız, tekrar denenecek', { attempt: this.failures, error: String(error?.message || error).slice(0, 200) });
       throw error;
     }).finally(() => {
       this.inflight = null;
@@ -119,7 +112,7 @@ class StorePersistence {
   }
 
   status() {
-    return { pending: this.dirty.size, failures: this.failures, lastError: this.lastError, lastFlushAt: this.lastFlushAt, writes: this.writes };
+    return { pending: this.dirty.size, failures: this.failures };
   }
 }
 

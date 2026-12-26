@@ -1,17 +1,17 @@
-/* Satranç ve Pişti ortak istemcisi. Üç ekran: lobi (oda kurma) → oda (rakip bekleme) → oyun (yalnızca masa ya da tahta).
+/* Satranç ve Pişti ortak istemcisi. Üç ekran: lobi (oda kurma) → oda (oyuncu bekleme) → oyun (yalnızca masa ya da tahta).
    Oyun ekranında site çubuğu ve yan panel yoktur; menü, mesaj, sonuç ve rövanş masanın üstünde açılır. */
-import { h, icon, qs, fmtNum, fmtShort, countdown, params, setParam, withLoading, replace, floorSafe, append, prefersReducedMotion } from '../core/dom.js?v=7';
-import { state, on, setInGame } from '../core/store.js?v=7';
-import { onSocket, request, onStatus } from '../core/socket.js?v=7';
-import { serverNow } from '../core/config.js?v=7';
-import { toast, confirmDialog, avatar, errorState, pushLayer, openMenu, openDrawer, closeDrawer } from '../core/ui.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { refreshProfile } from '../core/app.js?v=7';
-import { animateNumber } from '../core/appshell.js?v=7';
-import { sound } from '../core/sound.js?v=7';
-import { confetti, celebrate } from '../core/fx.js?v=7';
-import { introDone, afterIntro } from './intro.js?v=7';
-import { initGame, commonMenu, paintDots } from './shell.js?v=7';
+import { h, icon, qs, fmtNum, fmtShort, countdown, params, setParam, withLoading, replace, floorSafe, prefersReducedMotion } from '../core/dom.js?v=8';
+import { state, on, setInGame } from '../core/store.js?v=8';
+import { onSocket, request, onStatus } from '../core/socket.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { toast, confirmDialog, avatar, errorState, pushLayer, openMenu, openDrawer, closeDrawer } from '../core/ui.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { refreshProfile } from '../core/app.js?v=8';
+import { animateNumber } from '../core/appshell.js?v=8';
+import { sound } from '../core/sound.js?v=8';
+import { confetti, celebrate } from '../core/fx.js?v=8';
+import { introDone, afterIntro } from './intro.js?v=8';
+import { initGame, commonMenu, paintDots } from './shell.js?v=8';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER_LABEL = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
@@ -23,94 +23,113 @@ const CANCEL_TEXT = {
   admin: 'Oda yönetici tarafından kapatıldı. Bahsin iade edildi.'
 };
 const SPLASH_MS = 1500;
-const fmtX = (n) => `${String(Math.round(Number(n || 0) * 100) / 100).replace('.', ',')}x`;
+const fmtX = (n) => `${String(Math.round(n * 100) / 100).replace('.', ',')}x`;
 const fmtRake = (n) => `%${String(n).replace('.', ',')}`;
 
 /** Kural metinlerinin yönetici ayarına bağlı ortak parçaları (bahis sınırı, masa payı, bot gücü). */
 export function ruleText(c) {
-  const b = c.bot || {};
+  const b = c.bot;
   let bot = 'Şu an bota karşı bahisli oyun kapalı.';
-  if (b.enabled !== false) {
-    if (b.mode === 'fixed') bot = `Herkes ${TIER_LABEL[b.defaultLevel] || 'aynı'} bota karşı oynar.`;
+  if (b.enabled) {
+    if (b.mode === 'fixed') bot = `Herkes ${TIER_LABEL[b.defaultLevel]} bota karşı oynar.`;
     else if (b.mode === 'choice') bot = 'Bot gücünü açık kademelerden kendin seçersin; zor bot daha yüksek çarpan öder.';
     else bot = `Bahisli bot oyunlarında botun gücünü seviyen belirler: seviyen yükseldikçe bot güçlenir.${b.allowHarder ? ' İstersen daha zor bir botu seçip daha yüksek çarpanla oynayabilirsin.' : ''}`;
   }
   return {
-    bet: c.minBet ? `Bahis en az ${fmtNum(c.minBet)}, en çok ${fmtNum(c.maxBet)} MC'dir.` : 'Bahis sınırları oda kurarken görünür.',
-    prize: `Oyuncuya karşı kazanan iki bahsin toplamını alır${c.rakePct ? `; toplamdan ${fmtRake(c.rakePct)} masa payı düşülür` : ''}. Bota karşı kazanırsan bahsin, botun kademe çarpanıyla ödenir.`,
+    bet: `Bahis en az ${fmtNum(c.minBet)}, en çok ${fmtNum(c.maxBet)} MC'dir.`,
+    prize: `Oyuncuya karşı kazanan, iki bahis tutarında ödül alır${c.rakePct ? `; ödülden ${fmtRake(c.rakePct)} masa payı düşülür` : ''}. Bota karşı kazanırsan bahsin, botun kademe çarpanıyla ödenir.`,
     bot
   };
 }
 
+/** Oyunun bitiş nedeni, oyuncunun gözünden. */
+export function reasonText(v) {
+  const { outcome, reason, reasonLabel } = v.result;
+  const text = {
+    resign: { win: 'Rakibin pes etti', loss: 'Pes ettin' },
+    abandon: { win: 'Rakibin oyundan ayrıldı', loss: 'Oyundan ayrıldın' },
+    timeout: { win: 'Rakibinin süresi doldu', loss: 'Süren doldu' }
+  }[reason];
+  if (text && outcome === 'win' && v.size > 2) return 'Rakipler oyundan ayrıldı';
+  return text?.[outcome] || reasonLabel;
+}
+
+/** Oyuncuların masadaki yeri. Ben alttayım, sıra sağımdan döner; iki kişide rakip, dört kişide eş karşımda (üstte) oturur. */
+export function seatsOf(view) {
+  const sides = view.size > 2 ? ['bottom', 'right', 'top', 'left'] : ['bottom', 'top'];
+  const mine = view.players.find((p) => p.uid === view.you).pos;
+  return Object.fromEntries(view.players.map((p) => [sides[(p.pos - mine + view.size) % view.size], p]));
+}
+
+/** Takımlar: [bizimkiler, rakipler]. İki kişilik masada herkes tek başınadır. */
+export function teamsOf(view) {
+  const { bottom, right, top, left } = seatsOf(view);
+  return view.size > 2 ? [[bottom, top], [left, right]] : [[bottom], [top]];
+}
+
 /**
+ * Masa istemcisi: lobi, oda, oyun ekranı, sonuç ve soket olayları.
  * @param {object} o
  * @param {'chess'|'pisti'} o.game
  * @param {string} o.title
- * @param {(cfg)=>Array} o.rules        Kurallar; bahis ve süre sınırları yönetici ayarından yazılır
- * @param {string} o.tagline            Lobi başlığının altındaki tek cümle
+ * @param {(cfg)=>Array} o.rules         Kurallar; bahis ve süre sınırları yönetici ayarından yazılır
+ * @param {string} o.tagline             Lobi başlığının altındaki tek cümle
  * @param {(cfg)=>string} o.settingsText Oda ayarlarının kısa özeti (ör. "10 dk + 0 sn")
- * @param {object} o.ui                 Oyuna özel arayüz: { mount(stage, ctx), update(view, ctx), unmount(), isTurn, canAbort, status(view) → [yazı, durum],
- *                                      seatExtra(player, view, ctx), strip?, tools?, dock?, menu?, details? (view, ctx), resultScore?, resultExtra?, resultDelay? }
+ * @param {object} [o.shape]             Masa seçenekleri: groups(cfg) → [{ key, label, items: [[değer, yazı]] }], note(seçim), text(masa)
+ * @param {object} o.ui                  Oyuna özel arayüz: mount(stage, ctx, view), unmount(), update(view, ctx, önceki), isTurn(oyuncu, view), canAbort(view),
+ *                                       status(view, ctx) → [yazı, durum], seatExtra(oyuncu, view), resultExtra(view), resultDelay(view);
+ *                                       isteğe bağlı: strip, dock, details ile detailsTitle, resultScore
  */
-/** Oyunun bitiş nedeni, oyuncunun gözünden. */
-export function reasonText(v) {
-  const r = v.result || {};
-  const won = r.outcome === 'win'; const lost = r.outcome === 'loss';
-  const text = {
-    resign: ['Rakibin pes etti', 'Pes ettin'],
-    abandon: ['Rakibin oyundan ayrıldı', 'Oyundan ayrıldın'],
-    timeout: ['Rakibinin süresi doldu', 'Süren doldu']
-  }[r.reason];
-  return (text && (won ? text[0] : lost ? text[1] : '')) || r.reasonLabel || 'Oyun bitti';
-}
-
 export function createTableClient(o) {
   const { game, title, ui } = o;
   const S = {
     view: null, lobby: [], live: null, emotes: [], hello: false, linked: false, helloError: null,
-    mode: 'bot', bet: 0, tier: '', practice: false, screen: '', details: null,
-    mounted: false, els: {}, pendingParams: true, resultId: '', resultHidden: false, incomingSeen: false, resultFor: '', resultAt: 0, resultTimer: 0, splashEnd: 0, setupKey: '', timers: new Set()
+    mode: 'bot', bet: 0, tier: '', practice: false, shape: {}, screen: '', room: null, details: null,
+    mounted: false, els: {}, pendingParams: true, resultId: '', resultHidden: false, incomingSeen: false, resultFor: '', resultAt: 0, resultTimer: 0, splashEnd: 0, setupKey: ''
   };
   const main = qs('#tbMain');
-  const cfg = () => state.config?.games?.[game] || null;
-  const me = () => state.profile?.uid || null;
+  const cfg = () => state.config?.games[game];
   const loggedIn = () => state.auth.status === 'ready' && !!state.profile;
+  /** Seçili masa boyu ve deste; yönetimden kapatılan seçim ilk seçeneğe döner. */
+  const shape = () => Object.fromEntries((o.shape?.groups(cfg()) || []).map(({ key, items }) => [key, (items.find(([v]) => v === S.shape[key]) || items[0])[0]]));
+  const about = (t) => (o.shape ? o.shape.text(t) : '');
   /** Oyuncuya karşı masada kazananın aldığı tutar (sunucudaki prizeFor ile aynı yuvarlama). */
-  const tablePrize = (bet) => floorSafe((2 * bet * (100 - (cfg()?.rakePct || 0))) / 100);
-  const rules = () => o.rules(cfg() || {});
-  const closed = () => { const c = cfg(); const m = state.config?.maintenance; return !!c && (!c.enabled || !!m?.games?.[game] || !!m?.site); };
+  const tablePrize = (bet) => floorSafe((2 * bet * (100 - cfg().rakePct)) / 100);
+  const rules = () => o.rules(cfg());
 
   /* ------------------------------ Yardımcılar ------------------------------ */
   async function act(event, payload = {}, { quiet = false } = {}) {
     const res = await request(`${game}:${event}`, payload, 15000);
-    if (!res.ok && !quiet) toast({ title: res.message || 'İşlem tamamlanamadı.', tone: 'error' });
+    if (!res.ok && !quiet) toast({ title: res.message, tone: 'error' });
     if (res.ok && res.table) applyView(res.table);
     return res;
   }
 
   function clampBet(v) {
-    const c = cfg();
-    if (!c) return Math.trunc(Number(v) || 0);
-    return Math.min(c.maxBet, Math.max(c.minBet, Math.trunc(Number(v) || c.minBet)));
+    const { minBet, maxBet } = cfg();
+    return Math.min(maxBet, Math.max(minBet, Math.trunc(Number(v) || minBet)));
   }
 
-  function savePrefs() { try { localStorage.setItem(`pm_${game}_prefs`, JSON.stringify({ mode: S.mode, bet: S.bet, tier: S.tier, practice: S.practice })); } catch (_) { /* yoksay */ } }
+  function savePrefs() { try { localStorage.setItem(`pm_${game}_prefs`, JSON.stringify({ mode: S.mode, bet: S.bet, tier: S.tier, practice: S.practice, shape: S.shape })); } catch (_) { /* yoksay */ } }
   function loadPrefs() {
-    try { Object.assign(S, JSON.parse(localStorage.getItem(`pm_${game}_prefs`) || '{}')); } catch (_) { /* yoksay */ }
-    if (!['bot', 'public', 'private'].includes(S.mode)) S.mode = 'bot';
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(`pm_${game}_prefs`)) || {}; } catch (_) { /* yoksay */ }
+    if (['bot', 'public', 'private'].includes(saved.mode)) S.mode = saved.mode;
+    S.bet = Math.trunc(Number(saved.bet)) || 0;
+    S.tier = String(saved.tier || '');
+    S.practice = saved.practice === true;
+    S.shape = saved.shape || {};
   }
 
   function myLevel() { return state.profile?.level || 1; }
   function baseTier() {
-    const b = cfg()?.bot; if (!b) return 'easy';
-    const t = b.levelThresholds; const L = myLevel();
+    const t = cfg().bot.levelThresholds; const L = myLevel();
     return L >= t.expert ? 'expert' : L >= t.hard ? 'hard' : L >= t.medium ? 'medium' : 'easy';
   }
   /** Seçilebilir kademeler ve varsayılan seçim. */
   function tierOptions() {
-    const b = cfg()?.bot;
-    if (!b) return { list: [], selected: '' };
-    const allowed = b.allowedLevels || [];
+    const b = cfg().bot;
+    const allowed = b.allowedLevels;
     let list;
     if (S.practice) list = TIERS.map((t) => ({ tier: t, enabled: allowed.includes(t) }));
     else if (b.mode === 'fixed') list = TIERS.map((t) => ({ tier: t, enabled: t === b.defaultLevel }));
@@ -126,7 +145,7 @@ export function createTableClient(o) {
 
   function paintPrize() {
     const el = qs('#tbPrize'); const c = cfg();
-    if (!el || !c) return;
+    if (!el) return;
     const free = S.mode === 'bot' && S.practice;
     const short = !free && loggedIn() && state.profile.balance < S.bet;
     el.classList.toggle('is-short', short);
@@ -136,19 +155,11 @@ export function createTableClient(o) {
       qs('#tbPrizeNote').textContent = note;
     };
     if (free) { put(icon('shield-check'), 'Antrenman', 'Bahissiz', 'Bakiyen değişmez, oyun seviyene sayılmaz.'); return; }
-    if (short) { put(icon('circle-alert'), 'Bakiyen yetersiz', `${fmtNum(state.profile.balance)} MC`, `Daha düşük bahis seç${c.bot?.practice ? ' ya da antrenman oyna' : ''}.`); return; }
-    const p = S.mode === 'bot' ? c.bot?.payouts?.[tierOptions().selected] || 0 : 0;
+    if (short) { put(icon('circle-alert'), 'Bakiyen yetersiz', `${fmtNum(state.profile.balance)} MC`, `Daha düşük bahis seç${c.bot.practice ? ' ya da antrenman oyna' : ''}.`); return; }
+    const p = S.mode === 'bot' ? c.bot.payouts[tierOptions().selected] || 0 : 0;
     const prize = S.mode === 'bot' ? floorSafe(S.bet * p) : tablePrize(S.bet);
     put(h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), 'Kazanırsan', `${fmtNum(prize)} MC`,
-      S.mode === 'bot' ? `Çarpan ${fmtX(p)}. Beraberlikte bahsin iade edilir.` : `${c.rakePct ? `${fmtRake(c.rakePct)} masa payı düşülür. ` : ''}Beraberlikte bahisler iade edilir.`);
-  }
-
-  function seatPlayer(view, top) {
-    const myUid = view.you;
-    const players = view.players || [];
-    const mine = players.find((p) => p.uid === myUid) || players[0];
-    const other = players.find((p) => p !== mine) || null;
-    return top ? other : mine;
+      S.mode === 'bot' ? `Çarpan ${fmtX(p)}. Beraberlikte bahsin iade edilir.` : `${shape().size > 2 ? 'Kazanan iki eşin her biri alır. ' : ''}${c.rakePct ? `${fmtRake(c.rakePct)} masa payı düşülür. ` : ''}Beraberlikte bahisler iade edilir.`);
   }
 
   /* ------------------------------ Lobi ------------------------------ */
@@ -188,8 +199,8 @@ export function createTableClient(o) {
   /** Oyuncunun bu oyundaki karnesi: kazanma oranı ve sonuç dağılımı. */
   function paintRecord() {
     const box = qs('#tbRecord'); if (!box) return;
-    const st = loggedIn() ? state.profile.statsDetail?.[game] : null;
-    box.hidden = !st || !st.played;
+    const st = loggedIn() ? state.profile.statsDetail[game] : null;
+    box.hidden = !st?.played;
     if (box.hidden) return;
     const w = st.wins || 0; const d = st.draws || 0; const l = st.losses || 0;
     const total = Math.max(1, w + d + l);
@@ -204,7 +215,7 @@ export function createTableClient(o) {
   function liveText() {
     const l = S.live;
     if (!l) return 'Odalar yükleniyor';
-    return `${fmtNum(l.openRooms || 0)} açık oda, ${fmtNum(l.playing || 0)} oyun sürüyor`;
+    return `${fmtNum(l.openRooms)} açık oda, ${fmtNum(l.playing)} oyun sürüyor`;
   }
 
   function paintSetup() {
@@ -212,13 +223,9 @@ export function createTableClient(o) {
     const c = cfg();
     S.setupKey = `${loggedIn()}|${myLevel()}`;
     if (!c) { replace(box, h('div', { class: 'skel tb-skel' })); return; }
-    if (closed()) {
-      replace(box, h('div', { class: 'empty' }, icon('wrench'), h('strong', {}, `${title} şu an bakımda`), h('p', { class: 'muted' }, 'Kısa süre içinde yeniden açılacak. Açık bahis varsa iade edildi.')));
-      return;
-    }
     if (!S.bet) S.bet = c.minBet;
     S.bet = clampBet(S.bet);
-    const botOn = c.bot?.enabled || c.bot?.practice;
+    const botOn = c.bot.enabled || c.bot.practice;
     if (!botOn && S.mode === 'bot') S.mode = 'public';
     if (S.mode === 'bot' && !c.bot.enabled) S.practice = true;
     if (S.mode === 'bot' && !c.bot.practice) S.practice = false;
@@ -231,6 +238,18 @@ export function createTableClient(o) {
       class: 'mode', type: 'button', role: 'radio', 'aria-checked': String(S.mode === m.id),
       on: { click: () => { S.mode = m.id; sound.play('click'); savePrefs(); paintSetup(); } }
     }, icon(m.ic), h('strong', {}, m.name), h('span', {}, m.sub))));
+
+    let shapeBlock = null;
+    if (o.shape) {
+      const picked = shape();
+      const pick = (key, v) => { S.shape = { ...picked, [key]: v }; sound.play('click'); savePrefs(); paintSetup(); };
+      shapeBlock = h('div', { class: 'tb-field' },
+        h('div', { class: 'tb-shape' }, o.shape.groups(c).filter((g) => g.items.length > 1).map((g) => h('div', { class: 'tb-field' },
+          h('div', { class: 'tb-field-head' }, h('span', { class: 'mini-label' }, g.label)),
+          h('div', { class: 'tabs', role: 'radiogroup', 'aria-label': g.label },
+            g.items.map(([v, text]) => h('button', { class: 'tab', type: 'button', role: 'radio', 'aria-checked': String(picked[g.key] === v), on: { click: () => pick(g.key, v) } }, text)))))),
+        h('p', { class: 'faint small tb-note' }, o.shape.note(picked)));
+    }
 
     let betBlock = null;
     if (!(S.mode === 'bot' && S.practice)) {
@@ -272,20 +291,23 @@ export function createTableClient(o) {
           class: `tb-tier is-${x.tier}`, type: 'button', disabled: !x.enabled, 'aria-pressed': String(x.tier === t.selected),
           title: x.locked ? 'Seviyen bu kademeyi geçti' : !x.enabled ? 'Bu kademe şu an kapalı' : undefined,
           on: { click: () => { S.tier = x.tier; sound.play('click'); savePrefs(); paintSetup(); } }
-        }, h('i', { class: 'tb-bars', 'aria-hidden': 'true' }), h('span', {}, TIER_LABEL[x.tier]), !S.practice ? h('small', {}, fmtX(b.payouts?.[x.tier])) : null, x.locked ? icon('lock', 'i-xs') : null))),
+        }, h('i', { class: 'tb-bars', 'aria-hidden': 'true' }), h('span', {}, TIER_LABEL[x.tier]), !S.practice ? h('small', {}, fmtX(b.payouts[x.tier])) : null, x.locked ? icon('lock', 'i-xs') : null))),
         h('p', { class: 'faint small tb-note' }, note));
     }
 
-    const roomNote = { public: 'Hızlı eşleş aynı bahisli açık bir odaya sokar; yoksa senin için oda açar.', private: 'Oda kodunu paylaştığın arkadaşın girince oyun başlar.' }[S.mode];
-    const go = (ic, text, fn, cls = 'btn-gold') => h('button', { class: `btn ${cls} btn-lg`, type: 'button', on: { click: (e) => fn(e.currentTarget) } }, icon(ic), text);
+    const roomNote = {
+      public: 'Hızlı eşleş aynı bahisli açık bir odaya sokar; yoksa senin için oda açar.',
+      private: shape().size > 2 ? 'Oda kodunu arkadaşlarınla paylaş. Masa dolunca oyun başlar.' : 'Oda kodunu paylaştığın arkadaşın girince oyun başlar.'
+    }[S.mode];
+    const go = (ic, text, fn, cls = 'btn-gold') => h('button', { class: `btn ${cls} btn-lg`, type: 'button', on: { click: (e) => withLoading(e.currentTarget, fn) } }, icon(ic), text);
     const cta = h('div', { class: 'tb-cta' },
       S.mode === 'bot' ? go('play-f', 'Oyunu başlat', startBot)
-        : S.mode === 'public' ? [go('zap', 'Hızlı eşleş', quick), go('plus', 'Oda aç', (b) => createTable(b, 'public'), 'btn-line')]
-          : go('lock', 'Özel oda kur', (b) => createTable(b, 'private')));
+        : S.mode === 'public' ? [go('zap', 'Hızlı eşleş', quick), go('plus', 'Oda aç', () => createTable('public'), 'btn-line')]
+          : go('lock', 'Özel oda kur', () => createTable('private')));
 
     replace(box,
       h('div', { class: 'tb-card-head' }, h('h2', {}, 'Oda kur'), h('span', { class: 'chip' }, icon('clock', 'i-xs'), o.settingsText(c))),
-      modeGrid, roomNote ? h('p', { class: 'faint small tb-note' }, roomNote) : null, betBlock, botBlock,
+      modeGrid, roomNote ? h('p', { class: 'faint small tb-note' }, roomNote) : null, shapeBlock, betBlock, botBlock,
       h('div', { class: 'tb-foot' }, h('div', { class: 'tb-prize', id: 'tbPrize' }), cta),
       h('p', { class: 'faint small tb-note', id: 'tbPrizeNote' }));
     paintPrize();
@@ -308,58 +330,61 @@ export function createTableClient(o) {
       return;
     }
     if (!S.lobby.length) {
-      replace(list, h('div', { class: 'empty tb-empty' }, icon('users'), h('strong', {}, 'Şu an açık oda yok'), h('p', { class: 'muted small' }, 'İlk odayı sen aç; biri girdiğinde oyun başlar.')));
+      replace(list, h('div', { class: 'empty tb-empty' }, icon('users'), h('strong', {}, 'Şu an açık oda yok'), h('p', { class: 'muted small' }, 'İlk odayı sen aç; masa dolunca oyun başlar.')));
       return;
     }
     replace(list, ...S.lobby.map((t) => {
-      const mine = t.host?.uid === me();
+      const mine = t.host.uid === state.profile?.uid;
       return h('div', { class: 'room' },
-        avatar({ avatar: t.host?.avatar, frame: t.host?.frame, size: 42 }),
-        h('div', { class: 'tb-room-meta' }, h('div', { class: 'room-name' }, t.host?.username || 'Oyuncu'), h('div', { class: 'room-sub' }, `Seviye ${t.host?.level || 1}`)),
+        avatar({ avatar: t.host.avatar, frame: t.host.frame, size: 42 }),
+        h('div', { class: 'tb-room-meta' }, h('div', { class: 'room-name' }, t.host.username), h('div', { class: 'room-sub' }, about(t) || `Seviye ${t.host.level}`), t.size > 2 ? seatDots(t) : null),
         h('div', { class: 'room-bet' }, fmtNum(t.bet), h('small', {}, ' MC')),
         h('button', { class: `btn btn-sm ${mine ? 'btn-line' : 'btn-gold'}`, type: 'button', disabled: mine, on: { click: (e) => joinTable(e.currentTarget, t) } }, mine ? 'Senin' : 'Gir'));
     }));
   }
 
+  /** Dört kişilik odada dolu koltuk sayısı. */
+  const seatDots = (t) => h('div', { class: 'tb-dots', role: 'img', 'aria-label': `${t.size} koltuktan ${t.seated} dolu` }, Array.from({ length: t.size }, (_, i) => h('i', { class: i < t.seated ? 'is-on' : '' })));
+
   async function refreshLobby() {
     const r = await request(`${game}:lobby`);
-    if (r.ok) { S.lobby = r.lobby || []; S.live = r.live || S.live; paintRooms(); }
+    if (r.ok) { S.lobby = r.lobby; S.live = r.live; paintRooms(); }
     return r;
   }
 
   /* ------------------------------ Lobi işlemleri ------------------------------ */
-  async function startBot(btn) {
-    await withLoading(btn, () => act('bot', { bet: S.bet, tier: S.tier, practice: S.practice }));
+  const startBot = () => act('bot', { ...shape(), bet: S.bet, tier: S.tier, practice: S.practice });
+  async function quick() {
+    const r = await act('quick', { ...shape(), bet: S.bet });
+    if (r.ok && !r.matched) toast({ title: 'Odan açıldı', body: r.table.size > 2 ? 'Masa dolunca oyun başlayacak.' : 'Aynı bahisle giren ilk oyuncuyla oyun başlayacak.', tone: 'info' });
   }
-  async function quick(btn) {
-    await withLoading(btn, async () => {
-      const r = await act('quick', { bet: S.bet });
-      if (r.ok && r.matched === false) toast({ title: 'Odan açıldı', body: 'Aynı bahisle giren ilk oyuncuyla oyun başlayacak.', tone: 'info' });
-    });
+  async function createTable(visibility, invite = '') {
+    const r = await act('create', { ...shape(), bet: S.bet, visibility, invite });
+    if (r.ok && r.inviteError) toast({ title: 'Davet gönderilemedi', body: r.inviteError, tone: 'error' });
+    else if (r.ok && invite) toast({ title: 'Davet gönderildi', body: 'Arkadaşın katıldığında oyun başlayacak.', tone: 'ok' });
   }
-  async function createTable(btn, visibility, invite = '') {
-    await withLoading(btn, async () => {
-      const r = await act('create', { bet: S.bet, visibility, invite: invite || undefined });
-      if (r.ok && r.inviteError) toast({ title: 'Davet gönderilemedi', body: r.inviteError, tone: 'error' });
-      else if (r.ok && invite) toast({ title: 'Davet gönderildi', body: 'Arkadaşın katıldığında oyun başlayacak.', tone: 'ok' });
+  /** Odaya girmeden önceki onay: masa, bahis, ödül ve oyunun ne zaman başlayacağı. */
+  function confirmJoin(t) {
+    const last = t.size - t.seated === 1;
+    return confirmDialog({
+      title: `${t.host.username} seni bekliyor`,
+      body: `${o.shape ? `${about(t)}. ` : ''}Bahis ${fmtNum(t.bet)} MC, ${t.size > 2 ? 'kazanan iki eşin her biri' : 'kazanan'} ${fmtNum(t.prize)} MC alır. ${last ? 'Girdiğinde bahsin emanete alınır ve oyun başlar.' : `Masada ${t.seated} oyuncu var; ${t.size} kişi olunca oyun başlar.`}`,
+      confirmText: last ? 'Gir ve başla' : 'Masaya otur'
     });
   }
   async function joinTable(btn, t) {
-    const ok = await confirmDialog({ title: 'Odaya gir', body: `${t.host?.username || 'Oyuncu'} ile ${fmtNum(t.bet)} MC bahisli oyuna başlamak üzeresin. Kazanan ${fmtNum(tablePrize(t.bet))} MC alır.`, confirmText: 'Gir ve başla' });
-    if (!ok) return;
+    if (!(await confirmJoin(t))) return;
     await withLoading(btn, async () => { const r = await act('join', { id: t.id }); if (!r.ok) refreshLobby(); });
   }
   async function joinByCode(raw) {
-    const code = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code.length < 4) { toast({ title: 'Oda kodunu kontrol et', body: 'Kod 6 karakterden oluşur.', tone: 'error' }); return; }
     const p = await request(`${game}:peek`, { code });
-    if (!p.ok) { toast({ title: p.message || 'Oda bulunamadı.', tone: 'error' }); return; }
+    if (!p.ok) { toast({ title: p.message, tone: 'error' }); return; }
     const t = p.table;
     if (t.status !== 'waiting') { toast({ title: 'Bu oda doldu ya da kapandı.', tone: 'error' }); return; }
-    if (t.host?.uid === me()) { toast({ title: 'Bu senin odan.', tone: 'info' }); return; }
-    const ok = await confirmDialog({ title: `${t.host?.username || 'Oyuncu'} seni bekliyor`, body: `${fmtNum(t.bet)} MC bahisli ${title} odası. Kazanan ${fmtNum(t.prize)} MC alır. Girdiğinde bahsin emanete alınır.`, confirmText: 'Gir ve başla' });
-    if (!ok) return;
-    await act('join', { code });
+    if (t.host.uid === state.profile?.uid) { toast({ title: 'Bu senin odan.', tone: 'info' }); return; }
+    if (await confirmJoin(t)) await act('join', { code });
   }
 
   /** Ekranı değiştirir. Oyun ekranında site çubuğu gizlenir ve sayfa kaymaz (stil, body[data-screen] değerine bakar). */
@@ -371,7 +396,50 @@ export function createTableClient(o) {
     document.body.dataset.screen = name;
   }
 
-  /* ------------------------------ Oda: rakip bekleniyor ------------------------------ */
+  /* ------------------------------ Oda: oyuncu bekleniyor ------------------------------ */
+  /** Oda masası. Koltuklar yerinde durur; dört kişilik odada oyuncu boş koltuğa dokunup oraya geçer. */
+  function roomTable(view) {
+    const four = view.size > 2;
+    const mine = view.players.find((p) => p.uid === view.you).pos;
+    const seat = (pos) => {
+      const p = view.players.find((x) => x.pos === pos);
+      const mate = (pos - mine) % 2 === 0;
+      const cls = `rm-seat ${four ? `is-p${pos} ${mate ? 'is-mate' : 'is-rival'}` : ''}`.trim();
+      if (!p) {
+        const kids = [h('span', { class: 'rm-radar', 'aria-hidden': 'true' }, icon('user-round')), h('strong', {}, 'Boş koltuk'), h('span', {}, four ? 'Buraya geç' : 'Bekleniyor')];
+        return four ? h('button', { class: `${cls} is-open`, type: 'button', on: { click: () => act('seat', { pos }) } }, kids) : h('div', { class: cls }, kids);
+      }
+      const role = !p.connected ? 'Bağlantı koptu' : !four ? `Seviye ${p.level}` : p.uid === view.you ? 'Sen' : mate ? 'Eşin' : 'Rakip';
+      return h('div', { class: cls }, avatar({ avatar: p.avatar, frame: p.frame, size: four ? 64 : 84, ring: !four }), h('strong', {}, p.username), h('span', {}, role));
+    };
+    return h('div', { class: `rm-table ${four ? 'is-four' : ''}`.trim() },
+      seat(0),
+      h('div', { class: 'rm-pot' }, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('small', {}, four ? 'Kazanan kişi başı' : 'Kazanan alır'), h('b', {}, `${fmtNum(view.prize)} MC`)),
+      seat(1), four ? [seat(2), seat(3)] : null);
+  }
+
+  /** Dört kişilik oda: eş seçimi açıklaması ve oda sahibinin botlarla başlatma düğmesi. */
+  function roomFill(view) {
+    const { fill } = view;
+    const each = fill && `Kazanan her oyuncu ${fmtNum(fill.prize)} MC alır.`;
+    const note = !cfg().bot.enabled ? '' : !fill ? 'Botlarla başlamak için takımlarda eşit sayıda oyuncu olmalı ya da hepiniz aynı takımda oturmalısınız.'
+      : fill.house ? `Boş koltuklara bot oturursa evin botlarına karşı oynanır. ${each}` : `Boş koltuklara bot oturursa her oyuncunun eşi bot olur. ${each}`;
+    const start = fill && view.players[0].uid === view.you;
+    return [
+      h('p', { class: 'small' }, 'Karşılıklı oturanlar eştir. Eşini seçmek için boş koltuğa dokun.'),
+      note ? h('p', { class: 'faint small' }, note) : null,
+      start ? h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: (e) => withLoading(e.currentTarget, () => act('fill')) } }, icon('bot'), 'Botlarla başlat') : null
+    ].filter(Boolean);
+  }
+
+  /** Oyuncu gelip gittikçe yalnızca masa ve ona bağlı düğmeler yenilenir; davet listesi yerinde kalır. */
+  function paintRoom(view) {
+    const { table, fill, close } = S.room;
+    replace(table, roomTable(view));
+    if (view.size > 2) replace(fill, ...roomFill(view));
+    replace(close, icon('door-open'), view.players.length > 1 ? 'Odadan kalk' : 'Odayı kapat');
+  }
+
   function renderRoom(view) {
     unmountPlay();
     const link = `${location.origin}/games/${game}/?join=${view.code}`;
@@ -381,29 +449,26 @@ export function createTableClient(o) {
     };
     const share = () => (navigator.share ? navigator.share({ title: `PlayMatrix ${title}`, text: `${title} odama gel: ${view.code}`, url: link }).catch(() => null) : copy(link, 'Bağlantı'));
     const timer = h('b', { class: 'num' }, countdown(view.waitUntil - serverNow()));
-    const host = view.players[0];
-    show('room', h('section', { class: 'tb-room tb-wait' },
-      h('div', { class: 'rm-table' },
-        h('div', { class: 'rm-seat' }, avatar({ avatar: host?.avatar, frame: host?.frame, size: 84, ring: true }), h('strong', {}, host?.username || 'Sen'), h('span', {}, `Seviye ${host?.level || 1}`)),
-        h('div', { class: 'rm-pot' }, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('small', {}, 'Kazanan alır'), h('b', {}, `${fmtNum(view.prize)} MC`)),
-        h('div', { class: 'rm-seat is-empty' }, h('span', { class: 'rm-radar', 'aria-hidden': 'true' }, icon('user-round')), h('strong', {}, 'Boş koltuk'), h('span', {}, 'Bekleniyor'))),
+    S.room = { table: h('div'), fill: h('div', { class: 'rm-fill', hidden: view.size === 2 }), close: h('button', { class: 'btn btn-line btn-block', type: 'button', on: { click: (e) => withLoading(e.currentTarget, backToLobby) } }) };
+    show('room', h('section', { class: 'tb-room' },
+      S.room.table,
       h('div', { class: 'panel rm-panel' },
         h('div', { class: 'rm-head' },
-          h('div', {}, h('h1', {}, view.visibility === 'public' ? 'Açık oda' : 'Özel oda'), h('p', { class: 'muted small' }, `Bahis ${fmtNum(view.bet)} MC, ${o.settingsText(cfg() || {})}`)),
+          h('div', {}, h('h1', {}, view.visibility === 'public' ? 'Açık oda' : 'Özel oda'), h('p', { class: 'muted small' }, [`Bahis ${fmtNum(view.bet)} MC`, about(view), o.settingsText(cfg())].filter(Boolean).join(', '))),
           h('span', { class: 'rm-timer' }, icon('clock', 'i-xs'), timer)),
         h('div', { class: 'code-box' },
           h('div', {}, h('span', { class: 'mini-label' }, 'Oda kodu'), h('b', {}, view.code)),
           h('div', { class: 'tb-code-actions' },
             h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => copy(view.code, 'Kod') } }, icon('copy'), 'Kopyala'),
             h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: share } }, icon('share'), 'Paylaş'))),
+        S.room.fill,
         h('div', { class: 'tb-invite-head' }, h('h2', {}, 'Arkadaşını davet et'), h('span', { class: 'faint small' }, 'Davet 2 dakika geçerli')),
         h('div', { class: 'tb-invites', id: 'tbInvites' }, h('div', { class: 'skel tb-skel-row' })),
-        h('button', { class: 'btn btn-line btn-block rm-close', type: 'button', on: { click: (e) => withLoading(e.currentTarget, () => act('leave')) } }, icon('door-open'), 'Odayı kapat'))));
+        S.room.close)));
+    paintRoom(view);
     const tick = setInterval(() => {
-      if (!document.body.contains(timer)) { clearInterval(tick); S.timers.delete(tick); return; }
-      timer.textContent = countdown(view.waitUntil - serverNow());
+      if (timer.isConnected && S.view) timer.textContent = countdown(S.view.waitUntil - serverNow()); else clearInterval(tick);
     }, 1000);
-    S.timers.add(tick);
     loadInvites();
   }
 
@@ -411,10 +476,10 @@ export function createTableClient(o) {
     const box = qs('#tbInvites'); if (!box) return;
     try {
       const r = await api.get('/api/social/friends');
-      const friends = (r.friends || []).slice(0, 30);
+      const friends = r.friends.slice(0, 30);
       if (!friends.length) { replace(box, h('p', { class: 'muted small' }, 'Henüz arkadaşın yok. Sosyal Merkez\'den ekleyebilir ya da oda kodunu paylaşabilirsin.')); return; }
       replace(box, ...friends.map((f) => h('div', { class: 'tb-invite' },
-        avatar({ avatar: f.avatar, frame: f.frame, size: 34, online: !!f.online }),
+        avatar({ avatar: f.avatar, frame: f.frame, size: 34, online: f.online }),
         h('div', { class: 'tb-room-meta' }, h('div', { class: 'room-name' }, f.username), h('div', { class: 'room-sub' }, f.online ? 'Çevrimiçi' : 'Çevrimdışı')),
         h('button', { class: 'btn btn-sm btn-line', type: 'button', on: { click: async (e) => {
           const b = e.currentTarget;
@@ -425,28 +490,25 @@ export function createTableClient(o) {
           // Davet iki dakika geçerli; sonra yeniden gönderilebilir
           setTimeout(() => { if (b.isConnected) { b.textContent = 'Yeniden davet et'; b.disabled = false; } }, 120000);
         } } }, 'Davet et'))));
-    } catch (error) { replace(box, errorState(new Error('Arkadaş listesi yüklenemedi.'), () => { replace(box, h('div', { class: 'skel tb-skel-row' })); loadInvites(); }, 'users')); }
+    } catch (_) { replace(box, errorState(new Error('Arkadaş listesi yüklenemedi.'), () => { replace(box, h('div', { class: 'skel tb-skel-row' })); loadInvites(); }, 'users')); }
   }
 
   /* ------------------------------ Oyun ------------------------------ */
   const ctx = {
-    get view() { return S.view; },
-    act, me, sound,
-    toast,
-    seatPlayer,
-    serverNow,
-    repaintSeats: () => paintSeats(),
-    repaintHud: () => paintHud(),
-    repaintStatus: () => paintStatus(),
-    resign: () => resign(),
-    leave: () => backToLobby(),
+    act,
+    repaintHud: paintHud,
+    repaintStatus: paintStatus,
+    resign,
+    leave: backToLobby,
     /** Durum yazısı: oyun, kendi yerleşiminde istediği yere taşıyabilir. */
     get statusEl() { return S.els.status; },
+    /** Koltuk kutuları: üst ve alt yerinde durur; dört kişilik masada sol ve sağ kutuyu oyun kendi yerleşimine koyar. */
+    get seats() { return S.els.seats; },
     /** Karşılaşma sahnesinin bitmesine kalan süre (ms): kartlar sahne açılınca dağıtılır. */
     splashLeft: () => Math.max(0, S.splashEnd - performance.now())
   };
 
-  function mountPlay(view) {
+  function mountPlay() {
     if (S.mounted) return;
     const menuBtn = h('button', { class: 'hud-btn', id: 'tbMenu', type: 'button', 'aria-label': 'Oyun menüsü', 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: () => playMenu(menuBtn) } }, icon('menu'), h('span', { class: 'dot gbar-dot', hidden: true }));
     const emoteBtn = h('button', { class: 'hud-btn', id: 'tbEmoteBtn', type: 'button', 'aria-label': 'Mesaj gönder', 'aria-haspopup': 'menu', on: { click: () => toggleEmotes() } }, icon('message-circle'));
@@ -454,17 +516,16 @@ export function createTableClient(o) {
     const strip = h('div', { class: 'tb-strip', id: 'tbStrip', hidden: true });
     const tools = h('div', { class: 'tb-tools', id: 'tbTools' });
     const status = h('p', { class: 'tb-status', id: 'tbStatus', role: 'status' });
-    const seatTop = h('div', { class: 'tb-seat-wrap is-top', id: 'tbSeatTop' });
-    const seatBottom = h('div', { class: 'tb-seat-wrap is-bottom', id: 'tbSeatBottom' });
+    const seats = Object.fromEntries(Object.keys(seatsOf(S.view)).map((side) => [side, h('div', { class: `tb-seat-wrap is-${side}` })]));
     const stage = h('div', { class: 'tb-stage', id: 'tbStage' });
     const dock = h('div', { class: 'tb-dock', id: 'tbDock', hidden: true });
-    const play = h('section', { class: `tb-play tb-play-${game}`, 'aria-label': `${title} oyunu` },
-      h('header', { class: 'tb-hud' }, menuBtn, pot, status, strip, tools, emoteBtn), seatTop, stage, seatBottom, dock);
+    const play = h('section', { class: `tb-play tb-play-${game} ${S.view.size > 2 ? 'is-four' : ''}`.trim(), 'aria-label': `${title} oyunu` },
+      h('header', { class: 'tb-hud' }, menuBtn, pot, status, strip, tools, emoteBtn), seats.top, stage, seats.bottom, dock);
     S.mounted = true;
-    S.els = { play, pot, strip, tools, status, stage, seatTop, seatBottom, dock, emoteBtn };
+    S.els = { play, pot, strip, tools, status, stage, seats, dock, emoteBtn };
     show('play', play);
     paintDots();
-    ui.mount(stage, ctx, view);
+    ui.mount(stage, ctx, S.view);
   }
 
   /** Oyun başlarken kısa karşılaşma sahnesi; dokunuşları engellemez. */
@@ -472,11 +533,12 @@ export function createTableClient(o) {
     let seen = ''; // sayfa yenilenince aynı oyunun karşılaşma ekranı yeniden açılmasın
     try { seen = sessionStorage.getItem('pm_vs') || ''; sessionStorage.setItem('pm_vs', view.id); } catch (_) { /* yoksay */ }
     if (seen === view.id || prefersReducedMotion() || view.status !== 'playing' || serverNow() - view.startedAt > 6000) return;
-    const side = (p, cls) => h('div', { class: `vs-side ${cls}` }, avatar({ avatar: p?.avatar, frame: p?.frame, size: 92 }), h('strong', {}, p?.username || 'Oyuncu'), h('span', {}, p?.isBot ? 'Bilgisayar' : `Seviye ${p?.level || 1}`));
+    const [ours, theirs] = teamsOf(view);
+    const face = (p) => h('div', { class: 'vs-face' }, avatar({ avatar: p.avatar, frame: p.frame, size: view.size > 2 ? 76 : 92 }), h('strong', {}, p.username), h('span', {}, p.isBot ? 'Bilgisayar' : `Seviye ${p.level}`));
     const el = h('div', { class: 'tb-versus', 'aria-hidden': 'true' },
-      side(seatPlayer(view, true), 'is-opp'),
+      h('div', { class: 'vs-side is-opp' }, theirs.map(face)),
       h('div', { class: 'vs-mid' }, h('b', {}, 'VS'), h('span', {}, view.practice ? 'Antrenman' : `${fmtNum(view.prize)} MC`)),
-      side(seatPlayer(view, false), 'is-me'));
+      h('div', { class: 'vs-side is-me' }, ours.map(face)));
     afterIntro(() => {
       if (S.view?.id !== view.id || !S.els.play) return;
       S.splashEnd = performance.now() + SPLASH_MS;
@@ -491,28 +553,35 @@ export function createTableClient(o) {
     S.mounted = false;
     emotes?.close();
     S.details?.close();
-    try { ui.unmount?.(); } catch (_) { /* yoksay */ }
+    ui.unmount();
     S.els = {};
   }
 
-  function seatEl(p, view, isTop) {
-    if (!p) return h('div', { class: 'seat tb-seat is-empty' }, h('span', { class: 'muted' }, 'Rakip bekleniyor'));
-    const turn = ui.isTurn?.(p, view);
+  /** Koltuktaki ikinci satır: bağlantı, eşlik, bot gücü ya da seviye. */
+  function seatNote(p, view, side) {
+    const four = view.size > 2;
+    if (p.left) return 'Ayrıldı, bot';
+    if (p.graceUntil && view.status === 'playing') return four ? 'Koptu' : 'Bağlantı koptu';
+    if (four && side === 'top') return 'Eşin';
+    if (p.isBot) return four ? `${TIER_LABEL[p.tier]} bot` : view.practice ? 'Antrenman' : `Çarpan ${fmtX(view.bot.payout)}`;
+    return `Seviye ${p.level}`;
+  }
+
+  function seatEl(p, view, side) {
     const offline = !p.connected && view.status === 'playing';
-    const sub = p.isBot ? (view.practice ? 'Antrenman' : `Çarpan ${fmtX(view.bot?.payout)}`) : offline && p.graceUntil ? 'Bağlantı koptu' : `Seviye ${p.level || 1}`;
-    const el = h('div', { class: `seat tb-seat ${turn ? 'is-turn' : ''} ${offline ? 'is-offline' : ''}`.trim(), data: { uid: p.uid } },
+    const sub = seatNote(p, view, side);
+    return h('div', { class: `seat tb-seat ${ui.isTurn(p, view) ? 'is-turn' : ''} ${offline ? 'is-offline' : ''}`.trim(), data: { uid: p.uid } },
       avatar({ avatar: p.avatar, frame: p.frame, size: 48 }),
       h('div', { class: 'seat-meta' },
         h('span', { class: 'seat-name' }, p.username),
         h('span', { class: `seat-sub ${offline ? 'is-warn' : ''}` }, sub, offline && p.graceUntil ? h('span', { class: 'num', data: { grace: String(p.graceUntil) } }, ` ${Math.max(0, Math.ceil((p.graceUntil - serverNow()) / 1000))} sn`) : null)),
-      h('div', { class: 'tb-seat-extra' }, ui.seatExtra?.(p, view, ctx, isTop)));
-    return el;
+      h('div', { class: 'tb-seat-extra' }, ui.seatExtra(p, view)));
   }
 
   function paintSeats() {
     const v = S.view; if (!v || !S.mounted) return;
-    for (const [wrap, top] of [[S.els.seatTop, true], [S.els.seatBottom, false]]) {
-      const el = seatEl(seatPlayer(v, top), v, top); const old = wrap.querySelector('.tb-seat');
+    for (const [side, p] of Object.entries(seatsOf(v))) {
+      const wrap = S.els.seats[side]; const el = seatEl(p, v, side); const old = wrap.querySelector('.tb-seat');
       if (old) old.replaceWith(el); else wrap.prepend(el);
     }
   }
@@ -524,23 +593,22 @@ export function createTableClient(o) {
     const key = `${v.id}|${v.prize}`;
     if (pot.dataset.key !== key) {
       pot.dataset.key = key;
-      replace(pot, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('span', {}, h('small', {}, v.practice ? 'Antrenman' : 'Ortada'), h('b', {}, v.practice ? 'Bahissiz' : `${fmtNum(v.prize)} MC`)));
+      replace(pot, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('span', {}, h('small', {}, v.practice ? 'Antrenman' : v.size > 2 ? 'Kişi başı' : 'Ortada'), h('b', {}, v.practice ? 'Bahissiz' : `${fmtNum(v.prize)} MC`)));
     }
     paintStatus();
-    const fill = (box, nodes) => { const list = [].concat(nodes || []).filter(Boolean); replace(box, ...list); box.hidden = !list.length; };
+    const fill = (box, nodes = []) => { const list = [].concat(nodes).filter(Boolean); replace(box, ...list); box.hidden = !list.length; };
     fill(strip, ui.strip?.(v, ctx));
     fill(dock, ui.dock?.(v, ctx));
     fill(tools, [
-      ...[].concat(ui.tools?.(v, ctx) || []),
       ui.details ? h('button', { class: 'hud-btn', id: 'tbDetails', type: 'button', 'aria-label': ui.detailsTitle, on: { click: openDetails } }, icon('list')) : null,
       v.status === 'finished' && S.resultHidden ? h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => { S.resultHidden = false; renderResult(v); paintHud(); } } }, icon('trophy'), 'Sonuç') : null
     ]);
     emoteBtn.disabled = !S.emotes.length;
-    if (S.details) replace(S.details.body, ...[].concat(ui.details(v, ctx)).filter(Boolean));
+    if (S.details) replace(S.details.body, ...ui.details(v));
   }
 
   function paintStatus() {
-    const v = S.view; const el = S.els?.status;
+    const v = S.view; const el = S.els.status;
     if (!v || !el) return;
     const [text, tone] = ui.status(v, ctx);
     if (el.textContent !== text) { el.setAttribute('aria-live', /\d sn$/.test(text) ? 'off' : 'polite'); el.textContent = text; } // geri sayım her saniye okunmasın
@@ -548,28 +616,28 @@ export function createTableClient(o) {
     if (el.className !== cls) el.className = cls;
   }
   function openDetails() {
-    const v = S.view; if (!v) return;
     const d = openDrawer({ title: ui.detailsTitle, className: 'tb-details', content: h('div', { class: 'tb-details-body' }), onClose: () => { S.details = null; } });
     S.details = { body: d.body.firstElementChild, close: d.close };
     paintHud();
   }
 
   function playMenu(btn) {
-    const v = S.view; if (!v) return;
+    const v = S.view;
     openMenu(btn, [
-      ...(ui.menu?.(v, ctx) || []),
       ...commonMenu(game, rules),
       'sep',
-      v.status === 'playing' ? { icon: 'flag', label: ui.canAbort?.(v) ? 'Oyunu iptal et' : 'Pes et', danger: true, onClick: resign } : { icon: 'door-open', label: 'Lobiye dön', onClick: backToLobby }
+      v.status === 'playing' ? { icon: 'flag', label: ui.canAbort(v) ? 'Oyunu iptal et' : 'Pes et', danger: true, onClick: resign } : { icon: 'door-open', label: 'Lobiye dön', onClick: backToLobby }
     ]);
   }
 
   async function resign() {
-    const v = S.view; if (!v) return;
-    const abort = ui.canAbort?.(v);
+    const v = S.view;
+    const abort = ui.canAbort(v);
+    const mate = v.size > 2 && !seatsOf(v).top.isBot;
     const ok = await confirmDialog({
       title: abort ? 'Oyun iptal edilsin mi?' : 'Pes etmek istiyor musun?',
-      body: abort ? 'İlk hamleler yapılmadığı için oyun iptal edilir ve bahisler iade edilir.' : v.practice ? 'Antrenman oyunu biter.' : `Oyunu kaybedersin ve ${fmtNum(v.bet)} MC bahsin rakibe geçer.`,
+      body: abort ? 'İlk hamleler yapılmadığı için oyun iptal edilir ve bahisler iade edilir.' : v.practice ? 'Antrenman oyunu biter.'
+        : mate ? `${fmtNum(v.bet)} MC bahsini kaybedersin. Yerini bot alır, eşin oyuna devam eder.` : `Oyunu ve ${fmtNum(v.bet)} MC bahsini kaybedersin.`,
       confirmText: abort ? 'İptal et' : 'Pes et', danger: !abort
     });
     if (ok) act('resign');
@@ -577,6 +645,10 @@ export function createTableClient(o) {
 
   async function backToLobby() {
     await act('leave', {}, { quiet: true });
+    toLobby();
+  }
+
+  function toLobby() {
     S.view = null;
     setInGame(false);
     closeResult();
@@ -605,7 +677,7 @@ export function createTableClient(o) {
   }
   async function sendEmote(id) {
     const r = await act('emote', { id }, { quiet: true });
-    if (!r.ok) toast({ title: r.message || 'Mesaj gönderilemedi.', tone: 'info', timeout: 2500 });
+    if (!r.ok) toast({ title: r.message, tone: 'info', timeout: 2500 });
   }
 
   /** Balon koltuk kutusuna eklenir: koltuk hamle geldiğinde yenilense de balon süresi dolana kadar kalır. */
@@ -624,7 +696,7 @@ export function createTableClient(o) {
 
   /** Sonuç kartı bir kez kurulur; rövanş isteği gibi sonraki güncellemeler yalnızca düğmeleri ve notu yeniler. */
   function renderResult(v) {
-    const r = v.result; if (!r) return;
+    const r = v.result;
     const fresh = S.resultId !== v.id;
     const incoming = !!v.rematch && !v.rematch.declined && v.rematch.requested.some((u) => u !== v.you);
     if (fresh) { S.resultId = v.id; S.resultHidden = false; S.incomingSeen = false; }
@@ -632,16 +704,19 @@ export function createTableClient(o) {
     if (S.resultHidden) return;
     const outcome = r.aborted ? 'aborted' : r.outcome;
     const old = qs('#tbResult');
-    if (old && old.dataset.id === v.id) { paintResultActions(old, v); return; }
-    const titleText = { win: 'Kazandın', loss: 'Kaybettin', draw: 'Berabere', refund: 'Oyun iptal edildi', aborted: 'Oyun iptal edildi' }[outcome] || 'Oyun bitti';
+    if (old?.dataset.id === v.id) { paintResultActions(old, v); return; }
+    const four = v.size > 2;
+    const titleText = { win: four ? 'Kazandınız' : 'Kazandın', loss: four ? 'Kaybettiniz' : 'Kaybettin', draw: 'Berabere', aborted: 'Oyun iptal edildi' }[outcome];
     let amount;
     if (v.practice) amount = h('p', { class: 'tb-result-amt' }, 'Antrenman oyunu');
     else if (outcome === 'win') amount = h('p', { class: 'tb-result-amt is-win', data: { value: '0' } }, '+0 MC');
     else if (outcome === 'loss') amount = h('p', { class: 'tb-result-amt is-loss' }, `−${fmtNum(v.bet)} MC`);
     else amount = h('p', { class: 'tb-result-amt' }, 'Bahsin iade edildi');
-    const extra = ui.resultExtra?.(v, ctx);
+    const extra = ui.resultExtra(v);
     const score = r.aborted ? null : ui.resultScore?.(v);
-    const face = (p) => h('span', { class: `tb-result-face ${r.winner && r.winner === p?.uid ? 'is-winner' : ''}`.trim() }, avatar({ avatar: p?.avatar, frame: p?.frame, size: 52 }), h('small', {}, p?.uid === v.you ? 'Sen' : p?.username || 'Rakip'));
+    const [ours, theirs] = teamsOf(v);
+    const faces = (team, name) => h('span', { class: `tb-result-face ${team.some((p) => p.uid === r.winner) ? 'is-winner' : ''}`.trim() },
+      h('span', { class: 'tb-result-pair' }, team.map((p) => avatar({ avatar: p.avatar, frame: p.frame, size: four ? 44 : 52 }))), h('small', {}, name));
     const emblem = { win: 'trophy', loss: 'flag', draw: 'handshake' }[outcome] || 'rotate-ccw';
     const card = h('div', { class: `tb-result-card is-${outcome}${extra?.matches('table') ? ' has-table' : ''}`, role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'tbResultTitle' },
       h('button', { class: 'icon-btn tb-result-x', type: 'button', 'aria-label': 'Sonucu gizle', title: 'Masaya bak', on: { click: () => { S.resultHidden = true; closeResult(); paintHud(); } } }, icon('x')),
@@ -649,13 +724,13 @@ export function createTableClient(o) {
       h('p', { class: 'tb-result-reason' }, reasonText(v)),
       h('h2', { class: 'tb-result-title display', id: 'tbResultTitle' }, titleText),
       amount,
-      score ? h('div', { class: 'tb-result-score' }, face(seatPlayer(v, false)), h('b', { class: 'num' }, score), face(seatPlayer(v, true))) : null,
+      score ? h('div', { class: 'tb-result-score' }, faces(ours, four ? 'Biz' : 'Sen'), h('b', { class: 'num' }, score), faces(theirs, four ? 'Rakipler' : theirs[0].username)) : null,
       h('div', { class: 'tb-result-notes' }),
-      extra || null,
+      extra,
       h('div', { class: 'tb-result-actions' }));
     closeResult();
     const layer = h('div', { class: 'tb-result', id: 'tbResult', data: { id: v.id } }, card);
-    (S.els.play || main).append(layer);
+    S.els.play.append(layer);
     paintResultActions(layer, v);
     if (outcome === 'win' && !v.practice) animateNumber(amount, r.payout, { duration: 1100, format: (n) => `+${fmtNum(n)} MC` });
     if (!fresh) return;
@@ -668,32 +743,32 @@ export function createTableClient(o) {
     const r = v.result;
     const buttons = layer.querySelector('.tb-result-actions');
     // Değişen bir şey yoksa düğmeler yeniden kurulmaz: parmak basılıyken düğme altından kaçmaz
-    const key = JSON.stringify([v.id, r.counted, v.bot?.tier, v.rematch ? [v.rematch.requested, v.rematch.declined, v.rematch.until] : null]);
+    const key = JSON.stringify(v.rematch);
     if (buttons.dataset.key === key) return;
     buttons.dataset.key = key;
     const notes = [];
-    if (!v.practice && !v.bot && !r.aborted && r.counted === false) notes.push('Aynı rakiple bugün 5 maçı geçtiğin için bu maç seviyene ve haftalık sıralamaya sayılmadı.');
+    if (!v.bot && !r.aborted && !r.counted) notes.push('Aynı oyuncularla bugün 5 maçı geçtiğin için bu maç seviyene ve haftalık sıralamaya sayılmadı.');
     replace(buttons);
-    if (v.bot) {
-      buttons.append(h('button', { class: 'btn btn-gold', type: 'button', on: { click: (e) => withLoading(e.currentTarget, () => act('bot', { bet: v.bet, tier: v.bot.tier, practice: v.practice })) } }, icon('refresh-cw'), 'Tekrar oyna'));
+    const humans = v.players.filter((p) => !p.isBot).length;
+    if (v.bot && humans === 1) {
+      buttons.append(h('button', { class: 'btn btn-gold', type: 'button', on: { click: (e) => withLoading(e.currentTarget, () => act('bot', { size: v.size, decks: v.decks, bet: v.bet, tier: v.bot.tier, practice: v.practice })) } }, icon('refresh-cw'), 'Tekrar oyna'));
     } else if (v.rematch) {
       const rm = v.rematch;
       const meReq = rm.requested.includes(v.you);
       const oppReq = rm.requested.some((u) => u !== v.you);
       const left = Math.max(0, Math.ceil((rm.until - serverNow()) / 1000));
-      const label = rm.declined ? 'Rövanş yok' : meReq ? 'Rakip bekleniyor' : oppReq ? 'Rövanşı kabul et' : 'Rövanş iste';
+      const label = rm.declined ? 'Rövanş yok' : meReq ? (humans > 2 ? `Bekleniyor (${rm.requested.length}/${humans})` : 'Yanıt bekleniyor') : oppReq ? 'Rövanşı kabul et' : 'Rövanş iste';
       buttons.append(h('button', { class: `btn ${rm.declined || meReq || left <= 0 ? 'btn-line' : 'btn-gold'} ${oppReq && !meReq ? 'is-calling' : ''}`.trim(), type: 'button', disabled: !!rm.declined || meReq || left <= 0, on: { click: (e) => withLoading(e.currentTarget, () => act('rematch')) } }, icon('swords'), label, !rm.declined && left > 0 ? h('small', { class: 'num tb-rm-left', data: { until: String(rm.until) } }, ` ${left} sn`) : null));
-      if (rm.declined && rm.declined !== v.you) notes.push(rm.declined === 'system' ? 'Rövanş başlatılamadı.' : 'Rakibin masadan ayrıldı.');
+      if (rm.declined && rm.declined !== v.you) notes.push(rm.declined === 'system' ? 'Rövanş başlatılamadı.' : `${v.players.find((p) => p.uid === rm.declined).username} masadan ayrıldı.`);
     }
     buttons.append(h('button', { class: 'btn btn-line', type: 'button', on: { click: (e) => withLoading(e.currentTarget, backToLobby) } }, icon('door-open'), 'Lobiye dön'));
-    append(replace(layer.querySelector('.tb-result-notes')), notes.map((n) => h('p', { class: 'faint small' }, n)));
+    replace(layer.querySelector('.tb-result-notes'), ...notes.map((n) => h('p', { class: 'faint small' }, n)));
   }
 
   /* ------------------------------ Görünüm yönlendirme ------------------------------ */
   function applyView(view) {
-    if (!view) return;
     const cur = S.view;
-    if (cur && cur.id === view.id && view.seq < cur.seq) return;
+    if (cur?.id === view.id && view.seq < cur.seq) return;
     if (view.status === 'cancelled') {
       S.view = null;
       setInGame(false);
@@ -703,24 +778,29 @@ export function createTableClient(o) {
       refreshLobby();
       return;
     }
-    const prevStatus = cur && cur.id === view.id ? cur.status : null;
+    const prev = cur?.id === view.id ? cur : null; // aynı masanın önceki hâli
     S.view = view;
     setInGame(view.status === 'playing');
-    if (view.status === 'waiting') { if (prevStatus !== 'waiting') renderRoom(view); return; }
-    if (!S.mounted) mountPlay(view);
-    if (!cur || cur.id !== view.id || prevStatus === 'waiting') versus(view);
-    if (prevStatus === 'waiting' || (cur && cur.id !== view.id)) { sound.play('notify'); closeResult(); }
-    ui.update(view, ctx, cur && cur.id === view.id ? cur : null);
+    if (view.status === 'waiting') {
+      if (prev?.status !== 'waiting') renderRoom(view); else paintRoom(view);
+      if (prev && view.players.length > prev.players.length) sound.play('notify');
+      return;
+    }
+    if (cur && cur.size !== view.size) unmountPlay();
+    if (!S.mounted) mountPlay();
+    if (!prev || prev.status === 'waiting') versus(view);
+    if (cur && (!prev || prev.status === 'waiting')) { sound.play('notify'); closeResult(); }
+    ui.update(view, ctx, prev);
     paintSeats();
     paintHud();
-    if (view.status === 'finished') showResult(view, cur?.id === view.id && cur.status === 'playing'); else closeResult();
+    if (view.status === 'finished') showResult(view, prev?.status === 'playing'); else closeResult();
   }
 
   /** Oyun az önce bittiyse sonuç kartı, son hamlenin animasyonu görülsün diye kısa süre bekler. */
   function showResult(view, live) {
     if (S.resultFor !== view.id) {
       S.resultFor = view.id;
-      S.resultAt = performance.now() + (live && !prefersReducedMotion() ? ui.resultDelay?.(view) || 0 : 0);
+      S.resultAt = performance.now() + (live && !prefersReducedMotion() ? ui.resultDelay(view) : 0);
     }
     clearTimeout(S.resultTimer);
     const left = S.resultAt - performance.now();
@@ -735,7 +815,7 @@ export function createTableClient(o) {
     const r = await request(`${game}:hello`);
     if (!r.ok) {
       // Bağlantı koptuysa yeniden bağlanınca zaten çağrılır; diğer hatalarda artan aralıklarla denenir
-      if (!S.hello) { S.helloError = new Error(r.message || 'Odalar yüklenemedi.'); if (!S.view) paintRooms(); }
+      if (!S.hello) { S.helloError = new Error(r.message); if (!S.view) paintRooms(); }
       helloTimer = setTimeout(hello, Math.min(20000, 2000 * 2 ** helloTry));
       helloTry = Math.min(4, helloTry + 1);
       return;
@@ -744,9 +824,9 @@ export function createTableClient(o) {
     S.helloError = null;
     S.hello = true;
     S.linked = true;
-    S.lobby = r.lobby || [];
-    S.live = r.live || null;
-    S.emotes = r.emotes || [];
+    S.lobby = r.lobby;
+    S.live = r.live;
+    S.emotes = r.emotes;
     introDone('state');
     const fresh = !S.view;
     if (r.table && fresh && r.table.status === 'finished' && !(r.table.rematch && !r.table.rematch.declined && r.table.rematch.until > serverNow())) {
@@ -759,9 +839,9 @@ export function createTableClient(o) {
     handleParams();
   }
 
-  async function handleParams() {
+  function handleParams() {
     // Davet ya da masa bağlantısı, soket hazır olmadan harcanmasın: hazır olunca hello() yeniden çağırır
-    if (!S.pendingParams || !S.linked || state.auth.status === 'loading') return;
+    if (!S.pendingParams || !S.linked) return;
     const p = params();
     const join = p.get('join');
     const create = p.get('create');
@@ -773,21 +853,24 @@ export function createTableClient(o) {
     if (join) joinByCode(join);
     else if (create === 'private') {
       S.mode = 'private';
+      S.shape = {};
       S.bet = clampBet(p.get('bet'));
-      await createTable(null, 'private', p.get('invite') || '');
+      createTable('private', p.get('invite') || '');
     }
   }
 
   function wire() {
     onStatus((s) => { if (s === 'online') hello(); else S.linked = false; });
-    onSocket(`${game}:table`, (v) => applyView(v));
-    onSocket(`${game}:lobby`, (d) => { S.lobby = d.tables || []; S.live = d.live || S.live; if (!S.view) paintRooms(); });
-    onSocket(`${game}:emote`, (d) => { showBubble(d.from, d.text); if (d.from !== me()) sound.play('notify'); });
+    onSocket(`${game}:table`, applyView);
+    onSocket(`${game}:lobby`, (d) => { S.lobby = d.tables; S.live = d.live; if (!S.view) paintRooms(); });
+    onSocket(`${game}:emote`, (d) => { showBubble(d.from, d.text); if (d.from !== state.profile?.uid) sound.play('notify'); });
     onSocket(`${game}:notice`, (d) => toast({ title: d.text, tone: d.tone === 'warn' ? 'error' : 'info' }));
-    on('config', () => { if (S.view) paintHud(); else if (qs('#tbSetup')) { paintSetup(); paintRooms(); } else renderLobby(); });
+    // Oyun sürerken masadan ayrılan ya da düşen oyuncu: yerini bot aldı, lobiye dönülür
+    onSocket(`${game}:out`, (d) => { toast({ title: d.text, tone: 'error', timeout: 7000 }); toLobby(); });
+    on('config', () => { if (S.view) paintHud(); else { paintSetup(); paintRooms(); } });
     // Form yalnızca seviye ya da oturum değişince yeniden kurulur; yazarken odak kaybolmaz
     const refreshSetup = () => {
-      if (S.view || !qs('#tbSetup')) return;
+      if (S.view || !cfg()) return;
       if (S.setupKey !== `${loggedIn()}|${myLevel()}`) paintSetup(); else paintPrize();
     };
     on('profile', () => { refreshSetup(); if (!S.view) paintRecord(); });
@@ -809,18 +892,8 @@ export function createTableClient(o) {
     loadPrefs();
     renderLobby();
     wire();
-    await initGame({
-      page: game,
-      rules,
-      onReady: () => {
-        if (!S.view) renderLobby();
-        handleParams();
-        // giriş/çıkış sonrası soket yeniden bağlanır ve hello tekrar çağrılır
-      }
-    });
+    await initGame({ page: game, rules, onReady: () => { if (!S.view) renderLobby(); handleParams(); } });
   }
 
-  return { start, ctx, state: S, applyView };
+  return { start };
 }
-
-export { TIER_LABEL, fmtX };

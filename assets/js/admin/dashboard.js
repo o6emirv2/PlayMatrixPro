@@ -1,13 +1,13 @@
 /* Yönetim: genel bakış. Her parça ayrı bir yuvada durur; 15 saniyelik yenilemede yalnızca verisi değişen yuva
    yeniden çizilir. Böylece kaydırma, ipucu ve canlı Crash sahnesi yerinden oynamaz, sayılar kaldığı yerden sayar. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { avatar } from '../core/ui.js?v=7';
-import { describe as describeFeedItem } from '../home/feed.js?v=7';
-import { mountLiveCrash } from '../home/livecrash.js?v=7';
-import { page, card, grid, stat, dbStat, table, chip, empty, playerCell, mc, pct, mult, when, duration } from './kit.js?v=7';
-import { chartCard, bucketize, clock, spark } from './charts.js?v=7';
-import { openPalette } from './palette.js?v=7';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { avatar } from '../core/ui.js?v=8';
+import { describe as describeFeedItem } from '../home/feed.js?v=8';
+import { mountLiveCrash } from '../home/livecrash.js?v=8';
+import { page, card, grid, stat, dbStat, table, chip, empty, playerCell, mc, pct, mult, when, duration } from './kit.js?v=8';
+import { chartCard, bucketize, clock, spark } from './charts.js?v=8';
+import { openPalette } from './palette.js?v=8';
 
 const TIER = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
 const TIER_TONE = { easy: 'pisti', medium: 'chess', hard: 'weekly', expert: 'crash' };
@@ -50,36 +50,37 @@ function slot(pick, build, cls = '') {
   };
 }
 
+const recentOnline = (x) => x.metrics.items.slice(-40).map((it) => it.online);
+
 function kpis(x) {
-  const u = x.users || {};
-  const recent = (x.metrics?.items || []).slice(-40).map((it) => it.online);
+  const u = x.users;
   return grid(5,
-    stat('Çevrimiçi oyuncu', '', { n: x.online, key: 'dash:online', status: 'live', tone: 'pisti', icon: 'activity', sub: `${fmtNum(x.visitors || 0)} ziyaretçi, ${fmtNum(x.sockets)} bağlantı`, extra: spark(recent) }),
-    stat('Toplam kullanıcı', '—', { n: u.total, key: 'dash:total', tone: 'social', icon: 'users', sub: u.newDay == null ? '' : `Son 24 saatte +${fmtNum(u.newDay)}`, href: '#/users' }),
+    stat('Çevrimiçi oyuncu', '', { n: x.online, key: 'dash:online', status: 'live', tone: 'pisti', icon: 'activity', sub: `${fmtNum(x.visitors)} ziyaretçi, ${fmtNum(x.sockets)} bağlantı`, extra: spark(recentOnline(x)) }),
+    stat('Toplam kullanıcı', '—', { n: u.total, key: 'dash:total', tone: 'social', icon: 'users', sub: u.newDay === null ? '' : `Son 24 saatte +${fmtNum(u.newDay)}`, href: '#/users' }),
     stat('Bu hafta yeni', '—', { n: u.newWeek, key: 'dash:week', tone: 'wheel', icon: 'user-plus', sub: u.banned ? `${fmtNum(u.banned)} yasaklı hesap` : 'Yasaklı hesap yok' }),
     stat('Bekleyen destek', '', { n: x.pending.tickets, key: 'dash:tickets', status: x.pending.tickets ? 'warn' : '', tone: 'support', icon: 'headset', sub: `${fmtNum(x.pending.ticketsActive)} aktif talep`, href: '#/support' }),
     stat('Bekleyen şikâyet', '', { n: x.pending.reports, key: 'dash:reports', status: x.pending.reports ? 'warn' : '', tone: 'promo', icon: 'flag', sub: x.pending.reports ? 'İnceleme bekliyor' : 'Hepsi incelendi', href: '#/chat' }));
 }
 
-const itemsOf = (x) => (x.metrics?.items || []).slice(-(windowOf().minutes + 1));
+const itemsOf = (x) => x.metrics.items.slice(-(windowOf().minutes + 1));
 
 function trends(x, first) {
   const w = windowOf();
   const items = itemsOf(x);
-  const last = items[items.length - 1] || {};
+  const last = items[items.length - 1];
   const start = items.find((it) => Number.isFinite(it.crashProfit)) || last;
-  const total = (key) => items.reduce((a, it) => a + (it[key] || 0), 0);
+  const total = (key) => items.reduce((a, it) => a + it[key], 0);
   const wagered = total('wagered'); const paid = total('paid'); const played = total('games');
-  const peak = items.reduce((a, it) => Math.max(a, it.online || 0), 0);
+  const peak = Math.max(...items.map((it) => it.online));
   const change = Number.isFinite(last.crashProfit) && Number.isFinite(start.crashProfit) ? last.crashProfit - start.crashProfit : null;
   return grid(3,
-    chartCard({ title: 'Çevrimiçi oyuncular', tone: 'social', icon: 'users', n: last.online || 0, format: fmtNum, note: `${fmtNum(last.sockets || 0)} bağlantı, ${spanText(w)} en çok ${fmtNum(peak)}`, animate: first,
+    chartCard({ title: 'Çevrimiçi oyuncular', tone: 'social', icon: 'users', n: last.online, format: fmtNum, note: `${fmtNum(last.sockets)} bağlantı, ${spanText(w)} en çok ${fmtNum(peak)}`, animate: first,
       chart: { points: bucketize(items, 1, (it) => it.online), name: 'Çevrimiçi oyuncular', format: (v) => `${fmtNum(v)} oyuncu` } }),
     chartCard({ title: 'Bahis hacmi', tone: 'wheel', icon: 'coins', n: wagered, format: mc, note: played ? `${fmtNum(played)} el, geri ödeme ${pct(wagered ? (paid / wagered) * 100 : 0)}` : `${spanText(w)} bahis yok`, animate: first,
-      chart: { kind: 'bar', points: bucketize(items, w.bucket, (it) => it.wagered, 'sum'), name: `Bahis hacmi, ${w.bucket} dakikalık`, format: mc } }),
-    chartCard({ title: 'Crash kasa neti', tone: 'level', icon: 'trending-up', value: '—', n: Number.isFinite(last.crashProfit) ? last.crashProfit : null, format: mc, note: 'Tüm zamanların toplamı', animate: first,
+      chart: { kind: 'bar', points: bucketize(items, w.bucket, (it) => it.wagered), name: `Bahis hacmi, ${w.bucket} dakikalık`, format: mc } }),
+    chartCard({ title: 'Crash kasa neti', tone: 'level', icon: 'trending-up', value: '—', n: last.crashProfit, format: mc, note: 'Tüm zamanların toplamı', animate: first,
       delta: change === null ? null : { tone: change > 0 ? 'good' : change < 0 ? 'bad' : 'flat', text: `${change > 0 ? '+' : change < 0 ? '−' : '±'}${mc(Math.abs(change))} ${spanText(w)}` },
-      chart: { zero: true, points: bucketize(items, 1, (it) => (Number.isFinite(it.crashProfit) ? it.crashProfit : null), 'last'), name: 'Crash kasa neti', format: mc } }));
+      chart: { zero: true, points: bucketize(items, 1, (it) => it.crashProfit), name: 'Crash kasa neti', format: mc } }));
 }
 
 /** Sunucudaki gerçek tur; sahne genel bakış açıkken bir kez kurulur, yenilemelerde dokunulmaz. */
@@ -89,7 +90,7 @@ function crashStage() {
     h('div', { class: 'ad-scene-read' }, h('b', { class: 'num', data: { lc: 'mult' } }, '…'), h('span', { data: { lc: 'sub' } }, 'Tur bekleniyor')),
     h('span', { class: 'ad-scene-status' }, h('span', { class: 'live-dot' }), h('span', { data: { lc: 'status' } }, 'Bağlanıyor…')));
 }
-export const multChips = (list, cls = '') => h('div', { class: `ad-mults ${cls}`.trim() }, list.map((x) => h('span', { class: `ad-mult ${x.point >= 10 ? 'is-high' : x.point >= 2 ? 'is-mid' : 'is-low'}`, title: x.at ? when(x.at) : null }, mult(x.point))));
+const multChips = (list) => h('div', { class: 'ad-mults' }, list.map((x) => h('span', { class: `ad-mult ${x.point >= 10 ? 'is-high' : x.point >= 2 ? 'is-mid' : 'is-low'}`, title: when(x.at) }, mult(x.point))));
 
 function crashNumbers(x) {
   const c = x.crash;
@@ -100,22 +101,22 @@ function crashNumbers(x) {
       stat('Ödeme oranı', pct(c.stats.rtpPct)),
       stat('Kasa net', '', { n: c.stats.houseProfit, key: 'dash:house', format: mc, status: c.stats.houseProfit < 0 ? 'bad' : 'good' })),
     c.history.length ? multChips(c.history.slice(0, 14)) : null,
-    c.queue?.length ? h('p', { class: 'ad-hint' }, `Kuyrukta ${c.queue.length} elle girilmiş tur var: ${c.queue.slice(0, 8).map(mult).join(', ')}`) : null);
+    c.queue.length ? h('p', { class: 'ad-hint' }, `Kuyrukta ${c.queue.length} elle girilmiş tur var: ${c.queue.slice(0, 8).map(mult).join(', ')}`) : null);
 }
 
 function tablesNow(x) {
   const line = (game, name, d) => h('a', { class: 'ad-now', href: `#/${game}`, data: { tone: game } },
     h('span', { class: 'ad-ico', 'aria-hidden': 'true' }, icon(game === 'chess' ? 'chess-knight' : 'suit-spade')),
-    h('span', { class: 'ad-now-text' }, h('b', {}, name), h('small', {}, `${fmtNum(d.openRooms || 0)} açık oda, ${fmtNum(d.botGames || 0)} bot oyunu`)),
-    h('strong', { class: 'num' }, fmtNum(d.playing || 0)), h('span', { class: 'ad-now-unit' }, 'oyun'));
+    h('span', { class: 'ad-now-text' }, h('b', {}, name), h('small', {}, `${fmtNum(d.openRooms)} açık oda, ${fmtNum(d.botGames)} bot oyunu`)),
+    h('strong', { class: 'num' }, fmtNum(d.playing)), h('span', { class: 'ad-now-unit' }, 'oyun'));
   const max = Math.max(1, ...x.activities.map((a) => a.count));
-  return h('div', { class: 'ad-stack' }, line('chess', 'Satranç', x.live?.chess || {}), line('pisti', 'Pişti', x.live?.pisti || {}),
+  return h('div', { class: 'ad-stack' }, line('chess', 'Satranç', x.live.chess), line('pisti', 'Pişti', x.live.pisti),
     h('h3', { class: 'ad-h3' }, 'Oyuncular nerede?'),
     x.activities.length ? h('ul', { class: 'ad-meters' }, x.activities.map((a) => h('li', {}, h('span', {}, a.label), h('span', { class: 'ad-meter' }, h('i', { style: { '--w': `${(a.count / max) * 100}%` } })), h('b', { class: 'num' }, fmtNum(a.count))))) : empty('Şu an çevrimiçi oyuncu yok.', 'users'));
 }
 
 function feedList(items) {
-  if (!items?.length) return empty('Büyük Crash çıkışları, masa galibiyetleri ve seviye atlamaları burada görünür.', 'sparkles');
+  if (!items.length) return empty('Büyük Crash çıkışları, masa galibiyetleri ve seviye atlamaları burada görünür.', 'sparkles');
   return h('ol', { class: 'ad-feed' }, items.map((it) => {
     const d = describeFeedItem(it);
     return h('li', { data: { tone: it.game || it.type } }, h('a', { class: 'ad-feed-row', href: `#/users/${encodeURIComponent(it.uid)}` },
@@ -135,14 +136,14 @@ function podium(w) {
     h('span', { class: 'num' }, mc(r.wagered)))));
 }
 
-const onlineList = (x) => (x.players?.length
-  ? h('ul', { class: 'ad-online' }, x.players.map((p) => h('li', {}, playerCell(p, { size: 34, online: true, sub: `Seviye ${p.level}, ${p.activityLabel || 'sitede'}`, href: `#/users/${encodeURIComponent(p.uid)}` }))),
+const onlineList = (x) => (x.players.length
+  ? h('ul', { class: 'ad-online' }, x.players.map((p) => h('li', {}, playerCell(p, { size: 34, online: true, sub: `Seviye ${p.level}, ${p.activityLabel}`, href: `#/users/${encodeURIComponent(p.uid)}` }))),
     x.online > x.players.length ? h('li', { class: 'ad-hint' }, `ve ${fmtNum(x.online - x.players.length)} oyuncu daha`) : null)
   : empty('Şu an çevrimiçi oyuncu yok.', 'users'));
 
 function botTable(x) {
   const rows = [];
-  for (const g of ['chess', 'pisti']) for (const [tier, r] of Object.entries(x.bots.games[g] || {})) if (r.games || r.practice) rows.push({ game: g === 'chess' ? 'Satranç' : 'Pişti', tier, ...r });
+  for (const g of ['chess', 'pisti']) for (const [tier, r] of Object.entries(x.bots.games[g])) if (r.games || r.practice) rows.push({ game: g === 'chess' ? 'Satranç' : 'Pişti', tier, ...r });
   return table([
     { label: 'Oyun', render: (r) => h('b', {}, r.game) },
     { label: 'Kademe', render: (r) => h('span', { class: 'ad-tierchip', data: { tone: TIER_TONE[r.tier] } }, TIER[r.tier]) },
@@ -155,11 +156,11 @@ function botTable(x) {
 
 function serverCharts(x, first) {
   const items = itemsOf(x);
-  const last = items[items.length - 1] || {};
+  const last = items[items.length - 1];
   return grid(2,
-    chartCard({ title: 'Bellek', tone: 'chess', icon: 'database', n: last.rssMb || 0, format: (v) => `${fmtNum(v)} MB`, note: `Yığın ${fmtNum(last.heapMb || 0)} MB`, animate: first,
+    chartCard({ title: 'Bellek', tone: 'chess', icon: 'database', n: last.rssMb, format: (v) => `${fmtNum(v)} MB`, note: `Yığın ${fmtNum(last.heapMb)} MB`, animate: first,
       chart: { height: 96, points: bucketize(items, 1, (it) => it.rssMb), name: 'Bellek kullanımı', format: (v) => `${fmtNum(v)} MB` } }),
-    chartCard({ title: 'Olay döngüsü gecikmesi', tone: 'promo', icon: 'gauge', value: fmtMs(last.lagMs || 0), note: `En yavaş %1: ${fmtMs(last.lagP99Ms || 0)}. 50 ms üstü yavaşlama demektir.`, animate: first,
+    chartCard({ title: 'Olay döngüsü gecikmesi', tone: 'promo', icon: 'gauge', value: fmtMs(last.lagMs), note: `En yavaş %1: ${fmtMs(last.lagP99Ms)}. 50 ms üstü yavaşlama demektir.`, animate: first,
       chart: { height: 96, points: bucketize(items, 1, (it) => it.lagMs), name: 'Olay döngüsü gecikmesi', format: fmtMs } }));
 }
 
@@ -168,8 +169,8 @@ export async function renderDashboard(ctx) {
   const stamp = h('span', {});
   const metricsKey = (x) => [win, itemsOf(x)];
   const slots = {
-    alert: slot((x) => !!x.maintenance?.site, (x) => (x.maintenance?.site ? h('div', { class: 'ad-alert is-warn' }, icon('wrench'), 'Site bakım modunda. Oyuncular siteye erişemiyor.', h('a', { href: '#/maintenance' }, 'Bakım ayarları')) : null)),
-    kpis: slot((x) => [x.online, x.visitors, x.sockets, x.users, x.pending, (x.metrics?.items || []).slice(-40).map((it) => it.online)], kpis),
+    alert: slot((x) => x.maintenance.site, (x) => (x.maintenance.site ? h('div', { class: 'ad-alert is-warn' }, icon('wrench'), 'Site bakım modunda. Oyuncular siteye erişemiyor.', h('a', { href: '#/maintenance' }, 'Bakım ayarları')) : null)),
+    kpis: slot((x) => [x.online, x.visitors, x.sockets, x.users, x.pending, recentOnline(x)], kpis),
     trends: slot(metricsKey, trends),
     crash: slot((x) => [x.crash.stats, x.crash.history, x.crash.queue], crashNumbers),
     tables: slot((x) => [x.live, x.activities], tablesNow),

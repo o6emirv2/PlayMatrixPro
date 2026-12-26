@@ -3,8 +3,7 @@ const listeners = new Map();
 
 export const state = {
   config: null,       // sunucudan gelen herkese açık ayarlar
-  firebase: null,
-  auth: { status: 'loading' }, // loading | guest | needsProfile | ready
+  auth: { status: 'loading' }, // loading | guest | needsProfile | ready | banned
   profile: null,      // özel profil (bakiye, seviye…)
   wheel: null,
   unread: { notifications: 0, dm: 0, support: 0 },
@@ -22,11 +21,6 @@ export function on(event, fn) {
 
 export function emit(event, payload) {
   for (const fn of listeners.get(event) || []) { try { fn(payload); } catch (e) { console.error(`[olay:${event}]`, e); } }
-}
-
-export function setState(patch, event = 'state') {
-  Object.assign(state, patch);
-  emit(event, state);
 }
 
 export function setProfile(profile) {

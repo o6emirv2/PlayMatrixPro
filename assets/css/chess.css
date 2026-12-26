@@ -1,7 +1,7 @@
 /* Satranç ekranı: --bd tahtanın dış ölçüsüdür. Dikeyde ekran genişliğini, yatayda ekran yüksekliğini doldurur. */
 .page-chess {
   --acc: 74 170 255;
-  --amb-1: 74 120 255; --amb-2: 60 200 255; --amb-3: 150 90 255;
+  --amb-1: 74 120 255; --amb-2: 60 200 255;
   --key-art: url('/assets/img/games/chess-w.webp'); --key-pos: 50% 40%; --key-pos-m: 60% 60%; --key-ink: 7 14 54;
   --cloth: url('/assets/img/tables/felt.webp') 0 0 / 170px, radial-gradient(ellipse 74% 62% at 50% 44%, #3C6BE8, #1F3FA6 46%, #142A72 74%, #0B1848);
   --cloth-blend: soft-light, normal;

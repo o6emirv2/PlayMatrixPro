@@ -1,4 +1,4 @@
-/* PlayMatrix ortak katalog: avatarlar ve çerçeveler. Hem sunucu (require) hem tarayıcı (window.PMCatalog) kullanır. */
+/* PlayMatrix ortak katalog: avatarlar, çerçeveler ve seviye eğrisi. Hem sunucu (require) hem tarayıcı (window.PMCatalog) kullanır. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -37,7 +37,7 @@
     ['e28', '💎', '#B2F5EA', '#2C7A7B', 'Elmas'],
     ['e29', '🎯', '#FED7D7', '#C53030', 'Hedef'],
     ['e30', '🎲', '#E9D8FD', '#553C9A', 'Zar'],
-    ['e31', '🏆', '#FEFCBF', '#B7791F', 'Kupa'],
+    ['e31', '🏆', '#FEFCBF', '#B7791F', 'Ödül Kupası'],
     ['e32', '🌙', '#C3DAFE', '#3C366B', 'Hilal'],
     ['e33', '☄️', '#FEEBC8', '#C05621', 'Kuyruklu Yıldız'],
     ['e34', '🧿', '#BEE3F8', '#2A4365', 'Nazar'],
@@ -58,5 +58,28 @@
   const frameById = (id) => FRAMES.find((f) => f.id === Number(id)) || null;
   const frameUnlocked = (id, level) => Number(id) === 0 || (!!frameById(id) && Number(level) >= frameById(id).level);
 
-  return Object.freeze({ AVATARS, FRAMES, DEFAULT_AVATAR, avatarById, isAvatar, frameById, frameUnlocked });
+  // Seviye kademeleri: from = kademenin başladığı seviye
+  const TIERS = [
+    { from: 1, name: 'Bronz', key: 'bronze' },
+    { from: 10, name: 'Gümüş', key: 'silver' },
+    { from: 25, name: 'Altın', key: 'gold' },
+    { from: 45, name: 'Platin', key: 'platinum' },
+    { from: 65, name: 'Elmas', key: 'diamond' },
+    { from: 85, name: 'Kraliyet', key: 'royal' }
+  ].map(Object.freeze);
+  const tierOf = (level) => TIERS.filter((t) => level >= t.from).pop();
+
+  /** need[seviye]: o seviyeyi geçmek için gereken harcama; threshold[seviye]: o seviyeye gelene kadarki toplam. */
+  function levelCurve({ base, growth, maxLevel }) {
+    const need = [0];
+    const threshold = [0, 0];
+    for (let level = 1; level < maxLevel; level += 1) {
+      need[level] = Math.max(100, Math.round((base * (1 + growth / 100) ** (level - 1)) / 100) * 100);
+      threshold[level + 1] = threshold[level] + need[level];
+    }
+    need[maxLevel] = 0;
+    return { need, threshold, maxLevel };
+  }
+
+  return Object.freeze({ AVATARS, FRAMES, TIERS, DEFAULT_AVATAR, avatarById, isAvatar, frameById, frameUnlocked, tierOf, levelCurve });
 });

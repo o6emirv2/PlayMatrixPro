@@ -1,17 +1,14 @@
 /* Uygulama kabuğu: üst ilerleme çubuğu, bağlantı durumu, ana ekrana yükleme, tam ekran (PWA) ayarları ve sayı animasyonları. */
-import { h, icon, qs, fmtNum, prefersReducedMotion } from './dom.js?v=7';
-import { openModal, toast } from './ui.js?v=7';
-import { onStatus } from './socket.js?v=7';
-import { setActivityHook } from './api.js?v=7';
-import { emit } from './store.js?v=7';
+import { h, icon, qs, fmtNum, prefersReducedMotion } from './dom.js?v=8';
+import { openModal, toast } from './ui.js?v=8';
+import { onStatus } from './socket.js?v=8';
+import { setActivityHook } from './api.js?v=8';
 
 /* ------------------------------ Kurulum (PWA) ------------------------------ */
 let deferredPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; emit('installable', true); });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; });
 window.addEventListener('appinstalled', () => {
   deferredPrompt = null;
-  emit('installable', false);
-  try { localStorage.setItem('pm_installed', '1'); } catch (_) { /* yoksay */ }
   toast({ title: 'PlayMatrix ana ekranına eklendi', body: 'Artık uygulama gibi tam ekran açılıyor.', tone: 'ok' });
 });
 
@@ -19,17 +16,10 @@ export const install = {
   get standalone() { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true; },
   get ios() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); },
   get available() { return !this.standalone && (!!deferredPrompt || this.ios); },
-  async prompt() {
-    if (deferredPrompt) {
-      const ev = deferredPrompt;
-      deferredPrompt = null;
-      ev.prompt();
-      const choice = await ev.userChoice.catch(() => ({ outcome: 'dismissed' }));
-      emit('installable', false);
-      return choice.outcome;
-    }
-    if (this.ios) { showIosGuide(); return 'guide'; }
-    return 'unavailable';
+  prompt() {
+    if (!deferredPrompt) { showIosGuide(); return; }
+    deferredPrompt.prompt();
+    deferredPrompt = null; // tarayıcı aynı istemi ikinci kez göstermez
   }
 };
 
@@ -64,7 +54,7 @@ function maybeInstallHint(page) {
       h('img', { src: '/assets/img/icon-192.png', alt: '', width: '44', height: '44' }),
       h('div', { class: 'install-hint-text' }, h('strong', {}, 'PlayMatrix\'i ana ekrana ekle'), h('span', {}, 'Tam ekran açılır, tek dokunuşla oyuna dönersin.')),
       h('div', { class: 'install-hint-actions' },
-        h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: async () => { close(); await install.prompt(); } } }, 'Yükle'),
+        h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => { close(); install.prompt(); } } }, 'Yükle'),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Şimdi değil', on: { click: close } }, icon('x'))));
     document.body.append(card);
   };
@@ -135,8 +125,7 @@ function connectionPill() {
 /* ------------------------------ Sayı animasyonları ------------------------------ */
 /** Bir sayıyı mevcut değerden yenisine akıcı biçimde sayar. Önceki değeri döndürür. */
 export function animateNumber(el, to, { duration = 700, format = fmtNum } = {}) {
-  if (!el) return 0;
-  const from = Number(el.dataset.value ?? (String(el.textContent).replace(/[^\d-]/g, '') || 0)) || 0;
+  const from = Number(el.dataset.value) || 0;
   el.dataset.value = String(to);
   cancelAnimationFrame(Number(el.dataset.raf || 0));
   if (prefersReducedMotion() || from === to || document.hidden) { el.textContent = format(to); return from; }
@@ -152,8 +141,8 @@ export function animateNumber(el, to, { duration = 700, format = fmtNum } = {}) 
 }
 
 /** Bakiye değişiminde cüzdanın yanında beliren +/− rozeti. */
-export function floatDelta(host, delta) {
-  if (!host || !delta || prefersReducedMotion()) return;
+function floatDelta(host, delta) {
+  if (prefersReducedMotion()) return;
   const b = h('span', { class: `delta-float ${delta > 0 ? 'is-up' : 'is-down'}`, 'aria-hidden': 'true' }, `${delta > 0 ? '+' : '−'}${fmtNum(Math.abs(delta))}`);
   host.append(b);
   setTimeout(() => b.remove(), 1500);
@@ -161,22 +150,16 @@ export function floatDelta(host, delta) {
 
 /** Cüzdan elemanını yeni bakiyeye taşır: sayaç + fark rozeti + hafif vurgu. */
 export function updateWallet(amountEl, hostEl, balance) {
-  if (!amountEl) return;
-  const from = animateNumber(amountEl, balance);
-  const delta = balance - from;
-  if (delta && hostEl) {
-    floatDelta(hostEl, delta);
-    hostEl.classList.remove('is-up', 'is-down');
-    void hostEl.offsetWidth;
-    hostEl.classList.add(delta > 0 ? 'is-up' : 'is-down');
-  }
+  const delta = balance - animateNumber(amountEl, balance);
+  if (!delta) return;
+  floatDelta(hostEl, delta);
+  hostEl.classList.remove('is-up', 'is-down');
+  void hostEl.offsetWidth;
+  hostEl.classList.add(delta > 0 ? 'is-up' : 'is-down');
 }
 
 /* ------------------------------ Başlat ------------------------------ */
-let started = false;
-export function initAppShell({ page }) {
-  if (started) return;
-  started = true;
+export function initAppShell(page) {
   document.documentElement.classList.toggle('is-standalone', install.standalone);
   progressBar();
   connectionPill();

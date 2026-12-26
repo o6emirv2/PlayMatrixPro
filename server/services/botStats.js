@@ -18,20 +18,18 @@ const fresh = () => {
 
 let data = fresh();
 let dirty = false;
-let timer = null;
 let loaded = false;
 
-function record(game, tier, { result, bet = 0, payout = 0, practice = false }) {
-  const row = data[game]?.[tier];
-  if (!row) return;
+function record(game, tier, { result, bet, payout, practice }) {
+  const row = data[game][tier];
   if (practice) { row.practice += 1; dirty = true; return; }
   if (result === 'aborted') { row.aborted += 1; dirty = true; return; }
   row.games += 1;
   if (result === 'win') row.wins += 1;
   else if (result === 'loss') row.losses += 1;
   else if (result === 'draw') row.draws += 1;
-  row.wagered += Math.max(0, Math.trunc(bet));
-  row.paid += Math.max(0, Math.trunc(payout));
+  row.wagered += bet;
+  row.paid += payout;
   dirty = true;
 }
 
@@ -52,37 +50,37 @@ function view() {
   return out;
 }
 
+const statsDoc = () => fb.get().db.collection('config').doc('botStats');
+
+/** Kayıtlı toplamları, açılıştan beri oynanan oyunların üzerine ekler. */
 async function load() {
-  if (loaded || !fb.dbReady()) return;
-  try {
-    const db = fb.get().db;
-    const snap = await db.collection('config').doc('botStats').get();
-    loaded = true;
-    if (!snap.exists) return;
-    const saved = snap.data() || {};
-    const next = fresh();
-    next.since = Number(saved.since) || next.since;
-    for (const g of GAMES) for (const l of BOT_LEVELS) Object.assign(next[g][l], blank(), saved[g]?.[l] || {});
-    data = next;
-  } catch (error) { log.warn('Bot istatistikleri okunamadı', error); }
+  if (loaded) return;
+  const saved = (await statsDoc().get()).data();
+  if (loaded) return; // okuma sürerken sıfırlandı ya da başka bir çağrı yükledi
+  if (saved) {
+    data.since = Number(saved.since) || data.since;
+    for (const g of GAMES) for (const l of BOT_LEVELS) for (const k of Object.keys(data[g][l])) data[g][l][k] += Number(saved[g]?.[l]?.[k]) || 0;
+  }
+  loaded = true;
 }
 
-async function save(force = false) {
-  if ((!dirty && !force) || !fb.dbReady()) return;
+async function save() {
+  if (!dirty || !fb.dbReady()) return;
+  dirty = false;
   try {
-    const db = fb.get().db;
-    if (!db) return;
-    dirty = false;
-    await db.collection('config').doc('botStats').set(JSON.parse(JSON.stringify(data)));
+    await load(); // açılışta okunamadıysa kayıtlı toplamların üzerine yazılmasın
+    await statsDoc().set(structuredClone(data));
   } catch (error) { dirty = true; log.warn('Bot istatistikleri yazılamadı', error); }
 }
 
-function reset() { data = fresh(); dirty = true; return save(true).then(view); }
-
-function start() {
-  if (timer) return;
-  timer = setInterval(() => save(), 5 * 60000);
-  timer.unref();
+async function reset() {
+  data = fresh();
+  loaded = true;
+  dirty = true;
+  await save();
+  return view();
 }
+
+function start() { setInterval(save, 5 * 60000).unref(); }
 
 module.exports = { record, view, load, save, reset, start };

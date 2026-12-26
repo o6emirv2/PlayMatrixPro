@@ -1,11 +1,11 @@
 /* Canlı Crash: afişte, oyun kartında, Oyunlar ekranında ve Canlı Akış panelinde sunucudaki gerçek tur oynar.
    Tur olayları soketten gelir, çarpan yerel saatle hesaplanır; yalnızca ekranda görünen sahneler çizilir. */
-import { h, qsa, fmtNum, fmtMult } from '../core/dom.js?v=7';
-import { onSocket, request, onStatus, send } from '../core/socket.js?v=7';
-import { serverNow } from '../core/config.js?v=7';
-import { createScene, multFor, heat } from '../games/crash-scene.js?v=7';
+import { h, qsa, fmtNum, fmtMult } from '../core/dom.js?v=8';
+import { onSocket, request, onStatus, send } from '../core/socket.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { createScene, multFor, heat } from '../games/crash-scene.js?v=8';
 
-let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, countdownMs: 5000, playersCount: 0 };
+let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, countdownEndsAt: 0, countdownMs: 5000, playersCount: 0 };
 const views = [];
 let raf = 0;
 let online = false;
@@ -39,8 +39,8 @@ function paintText(v, r) {
 
 function drawView(v, now) {
   if (!v.scene) return;
-  const left = st.countdownEndsAt - serverNow();
-  v.scene.draw({ phase: st.phase, elapsed: elapsed(), speed: st.speed, max: st.maxMultiplier, crashPoint: st.crashPoint || 1, capped: st.capped, ready: 1 - Math.max(0, left || 0) / Math.max(1, st.countdownMs) }, now);
+  const left = Math.max(0, st.countdownEndsAt - serverNow());
+  v.scene.draw({ phase: st.phase, elapsed: elapsed(), speed: st.speed, max: st.maxMultiplier, crashPoint: st.crashPoint || 1, capped: st.capped, ready: 1 - left / st.countdownMs }, now);
 }
 
 /** Görünen sahne yoksa döngü durur (pil ve işlemci); görününce kaldığı turdan sürer. */
@@ -60,7 +60,7 @@ function paintStatic() {
   const r = readout();
   for (const v of views) {
     paintText(v, r);
-    if (v.history) v.history.replaceChildren(...st.history.slice(0, Number(v.history.dataset.max) || 6).map(chip));
+    if (v.history) v.history.replaceChildren(...st.history.slice(0, Number(v.history.dataset.max)).map(chip));
     setText(v.status, online ? STATUS[r.phase] : 'Bağlantı bekleniyor…');
     setText(v.players, st.playersCount ? `Bu turda ${fmtNum(st.playersCount)} oyuncu` : 'Bu turda henüz bahis yok');
   }
@@ -97,14 +97,14 @@ async function subscribe() {
   clearTimeout(retry);
   if (!views.length) return;
   const r = await request('crash:subscribe', {});
-  if (r?.ok && r.state) { for (const v of views) v.scene?.reset(); apply(r.state); } else if (views.length) retry = setTimeout(subscribe, 8000);
+  if (r.ok) { for (const v of views) v.scene?.reset(); apply(r.state); } else if (views.length) retry = setTimeout(subscribe, 8000);
 }
 
 /** Sayfadaki sabit sahneler (ana sayfa). */
-export function initLiveCrash() { for (const root of qsa('[data-live-crash]')) mountLiveCrash(root); }
+export function initLiveCrash() { for (const root of qsa('[data-live-crash]')) mountLiveCrash(root, { compact: true }); }
 
 /** Tek sahne bağlar; dönen fonksiyon sahneyi kaldırır, son sahne de kalkınca tur aboneliği bırakılır. */
-export function mountLiveCrash(root, { compact = true } = {}) {
+export function mountLiveCrash(root, { compact }) {
   const off = mount(root, compact);
   if (wired) { if (views.length === 1 && online) subscribe(); } else wire();
   paintStatic();
@@ -117,12 +117,12 @@ function wire() {
     online = s === 'online';
     if (online) subscribe(); else if (s === 'offline') apply({ phase: 'idle' });
   });
-  onSocket('crash:round', (d) => { for (const v of views) v.scene?.reset(); apply({ phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs || Math.max(1000, d.countdownEndsAt - serverNow()), crashPoint: null, capped: false, playersCount: 0, maxMultiplier: d.maxMultiplier || st.maxMultiplier }); });
-  onSocket('crash:start', (d) => apply({ phase: 'running', roundId: d.roundId, startedAt: d.startedAt, speed: d.speed || st.speed }));
+  onSocket('crash:round', (d) => { for (const v of views) v.scene?.reset(); apply({ phase: 'betting', countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs, crashPoint: null, capped: false, playersCount: 0, maxMultiplier: d.maxMultiplier }); });
+  onSocket('crash:start', (d) => apply({ phase: 'running', startedAt: d.startedAt, speed: d.speed }));
   onSocket('crash:crash', (d) => {
     for (const v of views) if (v.visible) { if (d.capped) v.scene?.flyAway(); else v.scene?.explode(); }
-    apply({ phase: 'crashed', crashPoint: d.point, capped: !!d.capped, history: [{ point: d.point, capped: !!d.capped, roundId: d.roundId }, ...st.history].slice(0, 30) });
+    apply({ phase: 'crashed', crashPoint: d.point, capped: !!d.capped, history: [{ point: d.point, capped: !!d.capped }, ...st.history].slice(0, 30) });
   });
-  onSocket('crash:players', (d) => { st.playersCount = d.playersCount ?? (d.players || []).length; paintStatic(); });
+  onSocket('crash:players', (d) => { st.playersCount = d.playersCount; paintStatic(); });
   onSocket('crash:paused', () => apply({ phase: 'paused' }));
 }

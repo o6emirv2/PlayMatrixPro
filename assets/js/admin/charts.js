@@ -1,8 +1,8 @@
 /* Yönetim paneli grafikleri: tek serili çizgi ve sütun grafiği, mini çizgi ve tablo görünümü.
    Artı imleç + ipucu fareyle, dokunarak ve klavyeyle (ok tuşları) çalışır; her grafiğin tablo görünümü de vardır.
    Seri renkleri (--s) koyu yüzeyde ayırt edilebilirlik denetiminden geçmiş sabit tonlardır. CSP gereği stiller CSSOM ile verilir. */
-import { h, icon, replace } from '../core/dom.js?v=7';
-import { countUp } from './kit.js?v=7';
+import { h, icon, replace } from '../core/dom.js?v=8';
+import { countUp } from './kit.js?v=8';
 
 const VW = 600;
 const VH = 100;
@@ -10,7 +10,7 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 let uid = 0;
 
 export const clock = (t) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
-const known = (v) => v !== null && v !== undefined && Number.isFinite(v);
+const known = Number.isFinite;
 /** Noktanın okunur adı: zaman aralığı ya da hazır etiket (p.x, ör. "Seviye 12"). */
 const nameOf = (p) => p.x ?? (p.partial ? 'şimdi (sürüyor)' : p.end && p.end !== p.t ? `${clock(p.t)} – ${clock(p.end)}` : clock(p.t));
 
@@ -21,21 +21,19 @@ function svg(tag, attrs = {}, ...children) {
   return el;
 }
 
-/** Ardışık örnekleri `size` adımlık kovalara toplar (sütunlar için) ya da son değeri alır (çizgiler için). */
-export function bucketize(items, size, pick, mode = 'sum') {
-  if (size <= 1) return items.map((it) => ({ t: it.t, v: pick(it), partial: !!it.partial }));
+/** Ardışık örnekleri `size` adımlık kovalarda toplar; hiç değeri olmayan kova boş (null) kalır. */
+export function bucketize(items, size, pick) {
   const out = [];
   for (let i = 0; i < items.length; i += size) {
     const chunk = items.slice(i, i + size);
     const vals = chunk.map(pick).filter(known);
-    const v = !vals.length ? null : mode === 'sum' ? vals.reduce((a, b) => a + b, 0) : mode === 'max' ? Math.max(...vals) : vals[vals.length - 1];
-    out.push({ t: chunk[0].t, end: chunk[chunk.length - 1].t, v, partial: chunk.some((c) => c.partial) });
+    out.push({ t: chunk[0].t, end: chunk[chunk.length - 1].t, v: vals.length ? vals.reduce((a, b) => a + b, 0) : null, partial: chunk.some((c) => c.partial) });
   }
   return out;
 }
 
 /** Çizgi ve altındaki geçişli dolgu; boşluklarda çizgi kesilir. */
-function lineSvg(points, xOf, yOf, cls = '') {
+function lineSvg(points, xOf, yOf) {
   const id = `chg${uid += 1}`;
   const parts = [];
   let cur = null;
@@ -46,7 +44,7 @@ function lineSvg(points, xOf, yOf, cls = '') {
   });
   const paths = parts.filter((s) => s.length > 1);
   const x = (pt) => pt.split(' ')[0];
-  return svg('svg', { viewBox: `0 0 ${VW} ${VH}`, preserveAspectRatio: 'none', class: `ch-svg ${cls}`.trim(), 'aria-hidden': 'true', focusable: 'false' },
+  return svg('svg', { viewBox: `0 0 ${VW} ${VH}`, preserveAspectRatio: 'none', class: 'ch-svg', 'aria-hidden': 'true', focusable: 'false' },
     svg('defs', {}, svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: 0, class: 'ch-g0' }), svg('stop', { offset: 1, class: 'ch-g1' }))),
     ...paths.map((s) => svg('path', { d: `M${s.join(' L')} L${x(s[s.length - 1])} ${VH} L${x(s[0])} ${VH} Z`, fill: `url(#${id})`, class: 'ch-area' })),
     ...paths.map((s) => svg('path', { d: `M${s.join(' L')}`, class: 'ch-line', 'vector-effect': 'non-scaling-stroke' })));

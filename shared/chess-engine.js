@@ -35,37 +35,21 @@
   const algebraic = (i) => 'abcdefgh'[file(i)] + '87654321'[rank(i)];
   const swap = (c) => (c === WHITE ? BLACK : WHITE);
 
-  function validateFen(fen) {
-    const parts = String(fen || '').trim().split(/\s+/);
-    if (parts.length !== 6) return false;
-    const rows = parts[0].split('/');
-    if (rows.length !== 8) return false;
-    for (const row of rows) {
-      let sum = 0;
-      for (const ch of row) { if (/[1-8]/.test(ch)) sum += Number(ch); else if (/[prnbqkPRNBQK]/.test(ch)) sum += 1; else return false; }
-      if (sum !== 8) return false;
-    }
-    if (!/^[wb]$/.test(parts[1]) || !/^(-|[KQkq]{1,4})$/.test(parts[2]) || !/^(-|[a-h][36])$/.test(parts[3])) return false;
-    return (parts[0].match(/K/g) || []).length === 1 && (parts[0].match(/k/g) || []).length === 1;
-  }
-
   function create(fen = DEFAULT_FEN) {
-    let board = new Array(128);
+    const board = new Array(128);
     let kings = { w: -1, b: -1 };
     let turn = WHITE;
     let castling = { w: 0, b: 0 };
     let epSquare = -1;
     let halfMoves = 0;
     let moveNumber = 1;
-    let history = [];
-    let positionCount = new Map();
+    const history = [];
+    const positionCount = new Map();
 
     function put(piece, sq) { board[sq] = piece; if (piece.type === KING) kings[piece.color] = sq; }
 
     function load(f) {
-      if (!validateFen(f)) return false;
-      const tokens = f.split(/\s+/);
-      board = new Array(128); kings = { w: -1, b: -1 }; history = []; positionCount = new Map();
+      const tokens = f.split(' ');
       let sq = 0;
       for (const ch of tokens[0]) {
         if (ch === '/') sq += 8;
@@ -73,7 +57,6 @@
         else { const color = ch < 'a' ? WHITE : BLACK; put({ type: ch.toLowerCase(), color }, sq); sq += 1; }
       }
       turn = tokens[1];
-      castling = { w: 0, b: 0 };
       if (tokens[2].includes('K')) castling.w |= FLAGS.KSIDE_CASTLE;
       if (tokens[2].includes('Q')) castling.w |= FLAGS.QSIDE_CASTLE;
       if (tokens[2].includes('k')) castling.b |= FLAGS.KSIDE_CASTLE;
@@ -82,7 +65,6 @@
       halfMoves = Number(tokens[4]);
       moveNumber = Number(tokens[5]);
       positionCount.set(positionKey(), 1);
-      return true;
     }
 
     function positionKey() {
@@ -106,7 +88,6 @@
     function fenString() { return `${positionKey()} ${halfMoves} ${moveNumber}`; }
 
     function attacked(color, sq) {
-      // pawns
       if (color === WHITE) {
         for (const o of [15, 17]) { const s = sq + o; if (!(s & 0x88) && board[s] && board[s].color === WHITE && board[s].type === PAWN) return true; }
       } else {
@@ -141,12 +122,11 @@
       } else moves.push(buildMove(from, to, flags));
     }
 
-    function generate({ legal = true, square = -1, capturesOnly = false } = {}) {
+    /** Kurala uygun hamleler. capturesOnly: yalnızca alışlar ve terfiler (yapay zekânın sessizlik araması). */
+    function generate({ capturesOnly = false } = {}) {
       const moves = [];
       const us = turn; const them = swap(us);
-      const first = square >= 0 ? square : 0;
-      const last = square >= 0 ? square : 119;
-      for (let i = first; i <= last; i += 1) {
+      for (let i = 0; i < 120; i += 1) {
         if (i & 0x88) { i += 7; continue; }
         const piece = board[i];
         if (!piece || piece.color !== us) continue;
@@ -184,7 +164,7 @@
         }
       }
       // rok
-      if (!capturesOnly && (square < 0 || square === kings[us]) && castling[us]) {
+      if (!capturesOnly && castling[us]) {
         const k = kings[us];
         if (castling[us] & FLAGS.KSIDE_CASTLE) {
           const t = k + 2;
@@ -195,7 +175,6 @@
           if (!board[k - 1] && !board[k - 2] && !board[k - 3] && !attacked(them, k) && !attacked(them, k - 1) && !attacked(them, t)) addMove(moves, k, t, FLAGS.QSIDE_CASTLE);
         }
       }
-      if (!legal) return moves;
       const out = [];
       for (const m of moves) { make(m); if (!kingAttacked(us)) out.push(m); unmake(); }
       return out;
@@ -224,8 +203,7 @@
 
     function unmake() {
       const old = history.pop();
-      if (!old) return null;
-      const move = old.move;
+      const { move } = old;
       kings = old.kings; turn = old.turn; castling = old.castling; epSquare = old.epSquare; halfMoves = old.halfMoves; moveNumber = old.moveNumber;
       const us = turn; const them = swap(us);
       board[move.from] = { type: move.piece, color: us }; // terfi de geri alınır
@@ -238,7 +216,6 @@
         board[rookTo] = board[rookFrom];
         board[rookFrom] = undefined;
       }
-      return move;
     }
 
     function san(move, moves) {
@@ -273,11 +250,7 @@
       return out;
     }
 
-    function pretty(move, moves) {
-      const flags = [];
-      for (const [k, v] of Object.entries({ n: FLAGS.NORMAL, c: FLAGS.CAPTURE, b: FLAGS.BIG_PAWN, e: FLAGS.EP_CAPTURE, p: FLAGS.PROMOTION, k: FLAGS.KSIDE_CASTLE, q: FLAGS.QSIDE_CASTLE })) if (move.flags & v) flags.push(k);
-      return { color: move.color, from: algebraic(move.from), to: algebraic(move.to), piece: move.piece, captured: move.captured, promotion: move.promotion, flags: flags.join(''), san: moves ? san(move, moves) : undefined };
-    }
+    const pretty = (move, moves) => ({ color: move.color, from: algebraic(move.from), to: algebraic(move.to), piece: move.piece, captured: move.captured, promotion: move.promotion, san: san(move, moves) });
 
     function insufficientMaterial() {
       const pieces = {}; const bishops = []; let count = 0;
@@ -292,8 +265,10 @@
       return false;
     }
 
-    const api = {
-      load(f) { return load(f); },
+    const threefold = () => positionCount.get(positionKey()) >= 3;
+
+    load(fen);
+    return {
       fen: fenString,
       positionKey,
       turn: () => turn,
@@ -303,12 +278,12 @@
         for (let r = 0; r < 8; r += 1) { const row = []; for (let f = 0; f < 8; f += 1) { const p = board[r * 16 + f]; row.push(p ? { type: p.type, color: p.color, square: algebraic(r * 16 + f) } : null); } out.push(row); }
         return out;
       },
-      moves({ square, verbose = true } = {}) {
-        const list = generate({ square: square ? SQUARES[square] : -1 });
-        if (!verbose) return list;
+      moves({ square } = {}) {
         const all = generate();
+        const list = square ? all.filter((m) => m.from === SQUARES[square]) : all;
         return list.map((m) => pretty(m, all));
       },
+      /** Hamleyi oynar: { from, to, promotion } ya da kısa yazım ("Nf3"). Kurala uymuyorsa null döner. */
       move(input) {
         let m = null;
         const all = generate();
@@ -321,33 +296,22 @@
         if (!m) return null;
         const out = pretty(m, all);
         make(m);
+        // Kullanılamayan geçerken alma hakkı silinir; yoksa aynı konum farklı sayılır ve üçlü tekrar geç bulunur
+        if (epSquare !== -1 && !generate().some((x) => x.flags & FLAGS.EP_CAPTURE)) epSquare = -1;
         const key = positionKey();
         positionCount.set(key, (positionCount.get(key) || 0) + 1);
         return out;
       },
-      undo() {
-        const key = positionKey();
-        const m = unmake();
-        if (!m) return null;
-        const c = positionCount.get(key) || 0;
-        if (c <= 1) positionCount.delete(key); else positionCount.set(key, c - 1);
-        return pretty(m);
-      },
       inCheck: () => kingAttacked(turn),
-      isCheckmate: () => kingAttacked(turn) && generate().length === 0,
-      isStalemate: () => !kingAttacked(turn) && generate().length === 0,
-      isInsufficientMaterial: insufficientMaterial,
-      isThreefold: () => (positionCount.get(positionKey()) || 0) >= 3,
-      isFiftyMove: () => halfMoves >= 100,
-      isDraw() { return api.isStalemate() || insufficientMaterial() || api.isThreefold() || api.isFiftyMove(); },
-      isGameOver() { return generate().length === 0 || api.isDraw(); },
+      /** En az iki kez görülmüş konumların anahtarları (bir kez daha görülürse beraberlik olur). */
+      seenTwice: () => [...positionCount].filter(([, n]) => n >= 2).map(([key]) => key),
       /** Oyun sonucu: { over, winner: 'w'|'b'|null, reason } */
       outcome() {
         const legal = generate();
         if (legal.length === 0) return kingAttacked(turn) ? { over: true, winner: swap(turn), reason: 'checkmate' } : { over: true, winner: null, reason: 'stalemate' };
         if (insufficientMaterial()) return { over: true, winner: null, reason: 'insufficient' };
-        if (api.isThreefold()) return { over: true, winner: null, reason: 'threefold' };
-        if (api.isFiftyMove()) return { over: true, winner: null, reason: 'fifty' };
+        if (threefold()) return { over: true, winner: null, reason: 'threefold' };
+        if (halfMoves >= 100) return { over: true, winner: null, reason: 'fifty' };
         return { over: false, winner: null, reason: '' };
       },
       /** Bir renk yalnızca şahla mı kaldı ya da mat edemeyecek kadar az materyali mi var? (süre bitiminde berabere kararı) */
@@ -362,13 +326,10 @@
         }
         return minor <= 1;
       },
-      historyLength: () => history.length,
       // Yapay zekâ için düşük seviyeli arayüz
-      _internal: { generate, make, unmake, kingAttacked, attacked, boardRef: () => board, kings: () => kings, FLAGS, SQUARES, algebraic, rank, file }
+      _internal: { generate, make, unmake, kingAttacked, boardRef: () => board, algebraic }
     };
-    if (!load(fen)) load(DEFAULT_FEN);
-    return api;
   }
 
-  return { create, validateFen, DEFAULT_FEN, SQUARES };
+  return { create };
 });

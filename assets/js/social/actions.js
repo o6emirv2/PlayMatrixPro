@@ -1,8 +1,8 @@
 /* Oyuncular arası ortak akışlar: arkadaşlık, engelleme, bildirme ve oyun daveti. Oyuncu kartı ile Sosyal Merkez birlikte kullanır. */
-import { h, icon, fmtNum } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { state, emit } from '../core/store.js?v=7';
-import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=7';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { state, emit } from '../core/store.js?v=8';
+import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=8';
 
 export const isBlocked = (uid) => (state.profile?.blocked || []).includes(uid);
 function setBlocked(uid, on) {
@@ -12,18 +12,14 @@ function setBlocked(uid, on) {
   emit('blocked:changed', { uid, on });
 }
 
-/** Sunucudaki ilişki durumu: self | none | outgoing | incoming | friend, engel ve mesaj izni. */
-export async function relationOf(uid) {
-  const { relation, blocked, canMessage } = await api.get(`/api/social/relation/${encodeURIComponent(uid)}`);
-  return { relation, blocked, canMessage };
-}
+/** { relation: self | none | outgoing | incoming | friend, blocked, canMessage } */
+export const relationOf = (uid) => api.get(`/api/social/relation/${encodeURIComponent(uid)}`);
 
 /** İstek gönderir ya da gelen isteği kabul eder; yeni ilişki durumunu döndürür (hata olursa null). */
 export async function addFriend(p) {
   try {
     const r = await api.post('/api/social/friends/request', { uid: p.uid });
-    const text = { accepted: `${p.username} ile artık arkadaşsınız`, already: 'Zaten arkadaşsınız', pending: 'İsteğin zaten gönderilmiş', sent: 'Arkadaşlık isteği gönderildi' }[r.outcome] || 'Arkadaşlık isteği gönderildi';
-    toast({ title: text, tone: 'ok' });
+    toast({ title: { accepted: `${p.username} ile artık arkadaşsınız`, already: 'Zaten arkadaşsınız', pending: 'İsteğin zaten gönderilmiş', sent: 'Arkadaşlık isteği gönderildi' }[r.outcome], tone: 'ok' });
     return r.outcome === 'accepted' || r.outcome === 'already' ? 'friend' : 'outgoing';
   } catch (error) { toastError(error, 'İstek gönderilemedi'); return null; }
 }
@@ -51,7 +47,8 @@ export async function unblockUser(p) {
 }
 
 const REASONS = ['Hakaret veya küfür', 'Spam / reklam', 'Dolandırıcılık girişimi', 'Kişisel bilgi paylaşımı', 'Diğer'];
-export function reportFlow({ targetUid, username, scope = 'profile', messageId = '', text = '' }) {
+/** messageId verilirse genel sohbetteki mesaj, verilmezse profil bildirilir. text yalnızca pencerede gösterilir. */
+export function reportFlow({ targetUid, username, messageId = '', text = '' }) {
   let reason = REASONS[0];
   let busy = false;
   const group = h('div', { class: 'form', role: 'radiogroup', 'aria-label': 'Bildirim nedeni' }, REASONS.map((r, i) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'reportReason', value: r, checked: i === 0, on: { change: () => { reason = r; } } }), h('span', {}, r))));
@@ -63,7 +60,7 @@ export function reportFlow({ targetUid, username, scope = 'profile', messageId =
       { label: 'Bildir', variant: 'btn-danger', onClick: async (close) => {
         if (busy) return;
         busy = true;
-        try { await api.post('/api/social/report', { targetUid, scope, messageId, text, reason }); close(); toast({ title: 'Bildirimin alındı', body: 'Moderasyon ekibi inceleyecek.', tone: 'ok' }); }
+        try { await api.post('/api/social/report', { targetUid, messageId, reason }); close(); toast({ title: 'Bildirimin alındı', body: 'Moderasyon ekibi inceleyecek.', tone: 'ok' }); }
         catch (error) { toastError(error); } finally { busy = false; }
       } }
     ]
@@ -87,7 +84,7 @@ export function inviteFlow(peer) {
     bet.min = g.minBet; bet.max = g.maxBet; bet.value = g.minBet;
     hint.className = 'field-hint';
     hint.textContent = `Bahis ${fmtNum(g.minBet)} – ${fmtNum(g.maxBet)} MC arası olmalı. Bakiyen ${fmtNum(state.profile?.balance)} MC.`;
-    list.replaceChildren(...open.map(([id, ic, name]) => h('button', { class: `invite-game is-${id}`, type: 'button', 'aria-pressed': String(game === id), on: { click: () => { game = id; paint(); } } }, icon(ic), name)));
+    replace(list, open.map(([id, ic, name]) => h('button', { class: `invite-game is-${id}`, type: 'button', 'aria-pressed': String(game === id), on: { click: () => { game = id; paint(); } } }, icon(ic), name)));
   };
   paint();
   const submit = (close) => {

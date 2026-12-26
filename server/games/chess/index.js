@@ -9,12 +9,10 @@
  * Süre biten oyuncu kaybeder; rakibinin mat edecek materyali yoksa oyun berabere biter.
  * Ödeme: PvP kazanan → 2 × bahis × (1 − kesinti); bota karşı kazanma → bahis × kademe çarpanı; beraberlik → iade.
  */
-const express = require('express');
 const Engine = require('../../../shared/chess-engine');
 const { fail } = require('../../lib/errors');
 const log = require('../../lib/logger').child('chess');
 const { TableManager } = require('../common/tables');
-const botStats = require('../../services/botStats');
 const aiPool = require('./aiPool');
 const { evaluate } = require('./ai');
 
@@ -42,23 +40,15 @@ class ChessTables extends TableManager {
     return null;
   }
 
-  setup(table) {
+  setup(table, [white, black]) {
     const c = this.cfg();
-    const [a, b] = table.players;
-    let white;
-    if (table.swapFrom && table.swapFrom.white) white = table.players.find((p) => p.uid !== table.swapFrom.white) || a;
-    else if (table.bot) white = Math.random() < 0.5 ? a : b;
-    else white = Math.random() < 0.5 ? a : b;
-    const black = white === a ? b : a;
     white.seat = 'w';
     black.seat = 'b';
-    const engine = Engine.create();
-    const initialMs = c.clockMin * 60000;
+    const clock = c.clockMin * 60000;
     table.state = {
-      engine,
+      engine: Engine.create(),
       colors: { w: white.uid, b: black.uid },
-      clocks: { w: initialMs, b: initialMs },
-      initialMs,
+      clocks: { w: clock, b: clock },
       incrementMs: c.incrementSec * 1000,
       turnStartedAt: Date.now(),
       firstMoveDeadline: Date.now() + FIRST_MOVE_MS,
@@ -66,7 +56,6 @@ class ChessTables extends TableManager {
       history: [],
       lastMove: null,
       captured: { w: [], b: [] },
-      positions: new Map([[engine.positionKey(), 1]]),
       drawOffer: null,
       offers: {},
       botThinking: false,
@@ -74,9 +63,7 @@ class ChessTables extends TableManager {
     };
   }
 
-  swapInfo(table) { return { white: table.state.colors.w }; }
-
-  canAbort(table) { return !!table.state && table.state.plies < 2; }
+  canAbort(table) { return table.state.plies < 2; }
 
   clearGameTimers(table) {
     const s = table.state;
@@ -106,19 +93,15 @@ class ChessTables extends TableManager {
     return {
       fen: s.engine.fen(),
       turn,
-      colors: s.colors,
       myColor: this.colorOf(table, uid),
-      history: s.history.map((h) => h.san),
+      history: s.history,
       lastMove: s.lastMove,
       check: s.engine.inCheck(),
       clocks: { w: this.remaining(table, 'w', now), b: this.remaining(table, 'b', now) },
       running: table.status === 'playing' && s.plies >= 2 ? turn : null,
       firstMoveUntil: table.status === 'playing' && s.plies < 2 ? s.firstMoveDeadline : 0,
-      initialMs: s.initialMs,
-      incrementMs: s.incrementMs,
       drawOffer: s.drawOffer,
       drawOffersLeft: Math.max(0, MAX_DRAW_OFFERS - (s.offers[uid] || 0)),
-      botThinking: s.botThinking,
       plies: s.plies,
       captured: s.captured,
       material: this.materialDiff(s)
@@ -130,10 +113,7 @@ class ChessTables extends TableManager {
     return sum(s.captured.w) - sum(s.captured.b);
   }
 
-  summary(table) {
-    if (!table.state) return {};
-    return { plies: table.state.plies, turn: table.state.engine.turn(), clocks: { w: this.remaining(table, 'w'), b: this.remaining(table, 'b') } };
-  }
+  progress(table) { return `${Math.ceil(table.state.plies / 2)}. hamle`; }
 
   onStart(table) {
     this.armTimers(table);
@@ -179,25 +159,25 @@ class ChessTables extends TableManager {
     if (this.checkFlag(table)) throw fail(409, 'CONFLICT', 'Süren doldu.');
     const now = Date.now();
     const mv = s.engine.move({ from: input.from, to: input.to, promotion: input.promotion });
-    if (!mv) throw fail(400, 'BAD_REQUEST', 'Bu hamle kurallara uygun değil.');
+    if (!mv) throw fail(400, 'VALIDATION', 'Bu hamle kurallara uygun değil.');
     if (s.plies >= 2) {
       s.clocks[color] = Math.max(0, s.clocks[color] - (now - s.turnStartedAt)) + s.incrementMs;
     }
     s.plies += 1;
     s.turnStartedAt = now;
     if (s.plies < 2) s.firstMoveDeadline = now + FIRST_MOVE_MS;
-    s.history.push({ san: mv.san, from: mv.from, to: mv.to, color, at: now });
+    s.history.push(mv.san);
     s.lastMove = { from: mv.from, to: mv.to, san: mv.san };
     if (mv.captured) s.captured[color].push(mv.captured);
-    const key = s.engine.positionKey();
-    s.positions.set(key, (s.positions.get(key) || 0) + 1);
-    if (s.drawOffer && s.drawOffer !== s.colors[color]) s.drawOffer = null; // hamle yapmak teklifi reddeder
+    const offeredBy = s.drawOffer;
+    if (offeredBy && offeredBy !== s.colors[color]) s.drawOffer = null; // hamle yapmak teklifi reddeder
     const outcome = s.engine.outcome();
     if (outcome.over) {
-      const done = outcome.winner ? this.finish(table, { winner: s.colors[outcome.winner], reason: outcome.reason, extra: { lastMove: s.lastMove } }) : this.finish(table, { draw: true, reason: outcome.reason });
-      done.catch((e) => log.error('Oyun sonu hatası', e));
+      this.finish(table, outcome.winner ? { winner: s.colors[outcome.winner], reason: outcome.reason } : { draw: true, reason: outcome.reason })
+        .catch((e) => log.error('Oyun sonu hatası', e));
       return mv;
     }
+    if (offeredBy && !s.drawOffer) this.emitTo(offeredBy, 'notice', { tone: 'info', text: 'Rakibin hamlesini yaptı, beraberlik teklifin geçersiz kaldı.' });
     this.armTimers(table);
     this.maybeBot(table); // görünümden önce: istemci "Bot düşünüyor" durumunu bu gönderimde görür
     this.push(table);
@@ -211,16 +191,16 @@ class ChessTables extends TableManager {
     if (!color) throw fail(403, 'FORBIDDEN');
     const from = String(input.from || '');
     const to = String(input.to || '');
-    if (!SQUARE.test(from) || !SQUARE.test(to)) throw fail(400, 'BAD_REQUEST', 'Geçersiz kare.');
+    if (!SQUARE.test(from) || !SQUARE.test(to)) throw fail(400, 'VALIDATION', 'Geçersiz kare.');
     const promotion = input.promotion ? String(input.promotion).toLowerCase() : undefined;
-    if (promotion && !['q', 'r', 'b', 'n'].includes(promotion)) throw fail(400, 'BAD_REQUEST', 'Geçersiz terfi.');
+    if (promotion && !['q', 'r', 'b', 'n'].includes(promotion)) throw fail(400, 'VALIDATION', 'Geçersiz terfi.');
     const mv = this.applyMove(t, color, { from, to, promotion });
     return { san: mv.san, seq: t.seq };
   }
 
   /* ----------------------------- Bot ----------------------------- */
   botColor(table) {
-    const bot = table.players.find((p) => p.isBot);
+    const bot = table.players.find((p) => p.bot);
     return bot ? bot.seat : null;
   }
 
@@ -233,9 +213,7 @@ class ChessTables extends TableManager {
     const ply = s.plies;
     const started = Date.now();
     const params = table.bot.params;
-    const repeat2 = [...s.positions].filter(([, n]) => n >= 2).map(([k]) => k);
-    const fen = s.engine.fen();
-    aiPool.requestMove(fen, { ...params, repeat2 }).catch((error) => {
+    aiPool.requestMove(s.engine.fen(), { ...params, repeat2: s.engine.seenTwice() }).catch((error) => {
       log.error('Bot hatası, yedek hamle kullanılacak', error);
       return null;
     }).then((found) => {
@@ -292,7 +270,7 @@ class ChessTables extends TableManager {
     if (action === 'offer') {
       if (s.plies < 2) throw fail(409, 'CONFLICT', 'İlk hamlelerden önce beraberlik teklif edilemez.');
       if (s.drawOffer === uid) throw fail(409, 'CONFLICT', 'Teklifin zaten rakipte.');
-      if (s.drawOffer && s.drawOffer !== uid) return this.finishDraw(t);
+      if (s.drawOffer) { await this.finishDraw(t); return; }
       if ((s.offers[uid] || 0) >= MAX_DRAW_OFFERS) throw fail(409, 'CONFLICT', 'Bu oyunda beraberlik teklif hakkın bitti.');
       s.offers[uid] = (s.offers[uid] || 0) + 1;
       s.drawOffer = uid;
@@ -300,7 +278,7 @@ class ChessTables extends TableManager {
       if (t.bot) {
         s.timers.drawReply = setTimeout(() => {
           if (t.status !== 'playing' || s.drawOffer !== uid) return;
-          if (this.botAcceptsDraw(t)) this.finishDraw(t);
+          if (this.botAcceptsDraw(t)) this.finishDraw(t).catch((e) => log.error('Oyun sonu hatası', e));
           else {
             s.drawOffer = null;
             this.push(t);
@@ -309,11 +287,12 @@ class ChessTables extends TableManager {
         }, 1200 + Math.random() * 1200);
         s.timers.drawReply.unref?.();
       }
-      return {};
+      return;
     }
     if (action === 'accept') {
       if (!s.drawOffer || s.drawOffer === uid) throw fail(409, 'CONFLICT', 'Kabul edilecek bir teklif yok.');
-      return this.finishDraw(t);
+      await this.finishDraw(t);
+      return;
     }
     if (action === 'decline') {
       if (!s.drawOffer || s.drawOffer === uid) throw fail(409, 'CONFLICT', 'Reddedilecek bir teklif yok.');
@@ -321,21 +300,18 @@ class ChessTables extends TableManager {
       s.drawOffer = null;
       this.push(t);
       this.emitTo(from, 'notice', { tone: 'info', text: 'Rakibin beraberlik teklifini reddetti.' });
-      return {};
+      return;
     }
     if (action === 'cancel') {
       if (s.drawOffer !== uid) throw fail(409, 'CONFLICT', 'Geri alınacak bir teklif yok.');
       s.drawOffer = null;
       this.push(t);
-      return {};
+      return;
     }
-    throw fail(400, 'BAD_REQUEST');
+    throw fail(400, 'VALIDATION');
   }
 
-  async finishDraw(table) {
-    await this.finish(table, { draw: true, reason: 'agreement' });
-    return {};
-  }
+  finishDraw(table) { return this.finish(table, { draw: true, reason: 'agreement' }); }
 
   registerSocket(socket, handler, uid) {
     socket.on('chess:move', handler(async (d) => this.move(uid, d)));
@@ -345,34 +321,14 @@ class ChessTables extends TableManager {
 
 const tables = new ChessTables();
 
-const router = express.Router();
-router.get('/live', (_req, res) => res.json({ ok: true, live: tables.live(), lobby: tables.lobby() }));
-
-async function init(io) {
-  await botStats.load();
-  botStats.start();
-  tables.init(io);
-}
-
-async function shutdown() {
-  await tables.shutdown();
-  await botStats.save(true);
-  await aiPool.close();
-}
-
 module.exports = {
   name: 'chess',
-  router,
-  init,
-  shutdown,
-  onDatabaseReady: () => botStats.load(),
+  init: (io) => tables.init(io),
+  shutdown: () => Promise.all([tables.shutdown(), aiPool.close()]),
   admin: {
     list: () => tables.adminList(),
     stats: () => tables.adminStats(),
-    close: (id) => tables.adminClose(id),
-    botStats: () => botStats.view(),
-    resetBotStats: () => botStats.reset()
+    close: (id) => tables.adminClose(id)
   },
   _internals: { tables }
 };
-

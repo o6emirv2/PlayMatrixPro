@@ -3,14 +3,16 @@
 const fb = require('../config/firebase');
 const { fail } = require('../lib/errors');
 const { TtlMap } = require('../lib/ttlMap');
+const { isProfane } = require('../lib/textFilter');
 const V = require('../lib/validate');
 const catalog = require('../../shared/catalog');
 const levels = require('./levels');
-const { configService } = require('./configService');
+const { configService, THEMES } = require('./configService');
 
 const cache = new TtlMap({ ttlMs: 15000, max: 20000 });
 const lastSeenWrites = new TtlMap({ ttlMs: 5 * 60000, max: 50000 });
 const USERNAME_CHANGE_LIMIT = 3;
+const GAMES = ['crash', 'chess', 'pisti'];
 
 const emptyStats = () => ({
   crash: { played: 0, wins: 0, losses: 0, wagered: 0, won: 0, best: 0 },
@@ -24,6 +26,7 @@ function db() {
   return s.db;
 }
 const usersCol = () => db().collection('users');
+const nameDoc = (key) => db().collection('usernames').doc(key);
 
 function invalidate(uid) { cache.delete(uid); }
 
@@ -36,21 +39,29 @@ async function getUser(uid, { fresh = false } = {}) {
   return data;
 }
 
-function primeCache(uid, data) { if (uid && data) cache.set(uid, { ...data, uid }); }
+async function getMany(uids) {
+  const unique = [...new Set(uids.filter(Boolean))].slice(0, 300);
+  const out = new Map();
+  const missing = [];
+  for (const id of unique) { const hit = cache.get(id); if (hit !== undefined) { if (hit) out.set(id, hit); } else missing.push(id); }
+  for (let i = 0; i < missing.length; i += 100) {
+    const snaps = await db().getAll(...missing.slice(i, i + 100).map((id) => usersCol().doc(id)));
+    for (const s of snaps) { const data = s.exists ? { ...s.data(), uid: s.id } : null; cache.set(s.id, data); if (data) out.set(s.id, data); }
+  }
+  return out;
+}
 
 function isBanned(user) {
   const st = user?.status || {};
-  if (!st.banned) return false;
-  if (st.banUntil && st.banUntil < Date.now()) return false;
-  return true;
+  return !!st.banned && !(st.banUntil && st.banUntil < Date.now());
 }
 function isMuted(user) { return Number(user?.status?.mutedUntil || 0) > Date.now(); }
 
-function publicProfile(user, extra = {}) {
-  if (!user) return null;
+function publicProfile(user) {
   const p = levels.progressOf(user.totalWagered);
-  const stats = user.stats || emptyStats();
-  const sum = (k) => ['crash', 'chess', 'pisti'].reduce((acc, g) => acc + Number(stats[g]?.[k] || 0), 0);
+  const stats = { ...emptyStats(), ...user.stats };
+  const sum = (k) => GAMES.reduce((total, g) => total + Number(stats[g][k] || 0), 0);
+  const pick = (g, extra) => ({ played: stats[g].played || 0, wins: stats[g].wins || 0, [extra]: stats[g][extra] || 0 });
   return {
     uid: user.uid,
     username: user.username,
@@ -60,21 +71,12 @@ function publicProfile(user, extra = {}) {
     tier: p.tier,
     tierKey: p.tierKey,
     createdAt: user.createdAt || 0,
-    stats: {
-      played: sum('played'),
-      wins: sum('wins'),
-      crash: { played: stats.crash?.played || 0, wins: stats.crash?.wins || 0, best: stats.crash?.best || 0 },
-      chess: { played: stats.chess?.played || 0, wins: stats.chess?.wins || 0, draws: stats.chess?.draws || 0 },
-      pisti: { played: stats.pisti?.played || 0, wins: stats.pisti?.wins || 0, draws: stats.pisti?.draws || 0 }
-    },
-    ...extra
+    stats: { played: sum('played'), wins: sum('wins'), crash: pick('crash', 'best'), chess: pick('chess', 'draws'), pisti: pick('pisti', 'draws') }
   };
 }
 
 function privateProfile(user) {
-  if (!user) return null;
-  const p = levels.progressOf(user.totalWagered);
-  const cfg = configService.get();
+  const { rewards } = configService.get();
   return {
     ...publicProfile(user),
     email: user.email || '',
@@ -82,110 +84,118 @@ function privateProfile(user) {
     fullName: user.fullName || '',
     balance: Math.max(0, Math.trunc(Number(user.balance) || 0)),
     totalWagered: Math.trunc(Number(user.totalWagered) || 0),
-    progress: p,
-    statsDetail: user.stats || emptyStats(),
+    progress: levels.progressOf(user.totalWagered),
+    statsDetail: { ...emptyStats(), ...user.stats },
     recentGames: Array.isArray(user.recentGames) ? user.recentGames.slice(0, 20) : [],
     rewards: {
-      signup: { amount: cfg.rewards.signup, claimed: !!user.rewards?.signupAt, at: user.rewards?.signupAt || 0 },
-      emailVerify: { amount: cfg.rewards.emailVerify, claimed: !!user.rewards?.emailVerifyAt, at: user.rewards?.emailVerifyAt || 0 }
+      signup: { amount: rewards.signup, claimed: !!user.rewards?.signupAt, at: user.rewards?.signupAt || 0 },
+      emailVerify: { amount: rewards.emailVerify, claimed: !!user.rewards?.emailVerifyAt, at: user.rewards?.emailVerifyAt || 0 }
     },
     usernameChangesLeft: Math.max(0, USERNAME_CHANGE_LIMIT - Number(user.usernameChanges || 0)),
-    settings: { theme: user.settings?.theme || '', sound: user.settings?.sound !== false, dmPolicy: user.settings?.dmPolicy === 'all' ? 'all' : 'friends', showInFeed: user.settings?.showInFeed !== false },
+    settings: { theme: user.settings?.theme || '', dmPolicy: user.settings?.dmPolicy === 'all' ? 'all' : 'friends', showInFeed: user.settings?.showInFeed !== false },
     blocked: Array.isArray(user.blocked) ? user.blocked.slice(0, 200) : [],
     muted: isMuted(user) ? { until: user.status.mutedUntil, reason: user.status.muteReason || '' } : null,
-    lastBroadcastReadAt: Number(user.lastBroadcastReadAt || 0),
-    hasOpenStakes: !!user.hasOpenStakes,
     updatedAt: Number(user.updatedAt || 0)
   };
 }
 
-/** İlk girişte profil oluşturma + kayıt ödülü (tek işlem). */
-async function createProfile({ uid, email, emailVerified, username, fullName }) {
-  const { username: name, usernameLower } = V.username(username);
-  const full = V.cleanText(fullName || '', 60);
-  const cfg = configService.get();
-  const signup = cfg.rewards.signup;
-  const ref = usersCol().doc(uid);
-  const nameRef = db().collection('usernames').doc(usernameLower);
-  const ledgerRef = db().collection('ledger').doc(`signup_${uid}`);
-  const now = Date.now();
-  let created = null;
-  await db().runTransaction(async (tx) => {
-    const [userSnap, nameSnap] = await Promise.all([tx.get(ref), tx.get(nameRef)]);
-    if (userSnap.exists) throw fail(409, 'PROFILE_EXISTS');
-    if (nameSnap.exists && nameSnap.data().uid !== uid) throw fail(409, 'USERNAME_TAKEN');
-    created = {
-      uid,
-      email: String(email || '').toLowerCase(),
-      emailVerified: !!emailVerified,
-      username: name,
-      usernameLower,
-      fullName: full,
-      avatar: catalog.AVATARS[Math.floor(Math.random() * catalog.AVATARS.length)].id,
-      frame: 0,
-      balance: signup,
-      totalWagered: 0,
-      level: 1,
-      stats: emptyStats(),
-      recentGames: [],
-      openStakes: {},
-      hasOpenStakes: false,
-      rewards: { signupAt: now, emailVerifyAt: 0 },
-      usernameChanges: 0,
-      status: { banned: false, banReason: '', banUntil: 0, mutedUntil: 0, muteReason: '', sessionsRevokedAt: 0 },
-      settings: { theme: '', sound: true, dmPolicy: 'friends', showInFeed: true },
-      blocked: [],
-      lastBroadcastReadAt: now,
-      createdAt: now,
-      updatedAt: now,
-      lastSeenAt: now
-    };
-    tx.set(ref, created);
-    tx.set(nameRef, { uid, username: name, at: now });
-    if (signup > 0) tx.set(ledgerRef, { uid, delta: signup, balanceAfter: signup, reason: 'signup_bonus', at: now });
-  });
-  primeCache(uid, created);
-  return created;
+/* ------------------------------ Kullanıcı adı ------------------------------ */
+/** Biçim, yetkili taklidi ve küfür denetiminden geçmiş ad. */
+function allowedName(rawName) {
+  const name = V.username(rawName);
+  if (isProfane(name.username)) throw fail(400, 'USERNAME_RESERVED');
+  return name;
 }
 
-async function changeUsername(uid, rawName) {
-  const { username: name, usernameLower } = V.username(rawName);
+/** Ad, yalnızca ı/i farkıyla aynı okunan biçimleriyle birlikte başka bir oyuncuda olmamalıdır. */
+async function assertNameFree(tx, name, uid) {
+  const snaps = await Promise.all(V.nameKeys(name).map((key) => tx.get(nameDoc(key))));
+  if (snaps.some((s) => s.exists && s.data().uid !== uid)) throw fail(409, 'USERNAME_TAKEN');
+}
+
+async function isUsernameAvailable(rawName) {
+  const snaps = await db().getAll(...V.nameKeys(allowedName(rawName).username).map(nameDoc));
+  return snaps.every((s) => !s.exists);
+}
+
+/** Oyuncunun kendi değişikliği hakkından düşer; yöneticinin yaptığı (free) düşmez. */
+async function changeUsername(uid, rawName, { free = false } = {}) {
+  const { username, usernameLower } = allowedName(rawName);
   const ref = usersCol().doc(uid);
-  const newRef = db().collection('usernames').doc(usernameLower);
-  let updated = null;
   await db().runTransaction(async (tx) => {
-    const [userSnap, nameSnap] = await Promise.all([tx.get(ref), tx.get(newRef)]);
-    if (!userSnap.exists) throw fail(404, 'PROFILE_REQUIRED');
-    const user = userSnap.data();
-    if (user.usernameLower === usernameLower) {
-      if (user.username === name) { updated = user; return; }
-      // yalnızca büyük/küçük harf değişikliği: hak düşmez
-      tx.update(ref, { username: name, updatedAt: Date.now() });
-      tx.set(newRef, { uid, username: name, at: Date.now() });
-      updated = { ...user, username: name };
-      return;
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw fail(403, 'PROFILE_REQUIRED');
+    const user = snap.data();
+    if (user.username === username) return;
+    await assertNameFree(tx, username, uid);
+    const patch = { username, usernameLower, updatedAt: Date.now() };
+    const sameKey = user.usernameLower === usernameLower; // yalnızca büyük/küçük harf değişikliği hak düşürmez
+    if (!free && !sameKey) {
+      const used = Number(user.usernameChanges || 0);
+      if (used >= USERNAME_CHANGE_LIMIT) throw fail(409, 'USERNAME_CHANGE_LIMIT');
+      patch.usernameChanges = used + 1;
     }
-    if (Number(user.usernameChanges || 0) >= USERNAME_CHANGE_LIMIT) throw fail(409, 'USERNAME_CHANGE_LIMIT');
-    if (nameSnap.exists && nameSnap.data().uid !== uid) throw fail(409, 'USERNAME_TAKEN');
-    tx.set(newRef, { uid, username: name, at: Date.now() });
-    if (user.usernameLower) tx.delete(db().collection('usernames').doc(user.usernameLower));
-    const changes = Number(user.usernameChanges || 0) + 1;
-    tx.update(ref, { username: name, usernameLower, usernameChanges: changes, updatedAt: Date.now() });
-    updated = { ...user, username: name, usernameLower, usernameChanges: changes };
+    if (user.usernameLower && !sameKey) tx.delete(nameDoc(user.usernameLower));
+    tx.set(nameDoc(usernameLower), { uid, username, at: Date.now() });
+    tx.update(ref, patch);
   });
   invalidate(uid);
-  return updated;
 }
 
-async function isUsernameAvailable(rawName, uid = '') {
-  const { usernameLower } = V.username(rawName);
-  const snap = await db().collection('usernames').doc(usernameLower).get();
-  return !snap.exists || snap.data().uid === uid;
+/** Ad başlangıcıyla arama; büyük/küçük harf ve ı/i farkı gözetilmez. */
+async function findByName(prefix, limit) {
+  const variants = V.nameVariants(prefix).filter(Boolean);
+  const snaps = await Promise.all(variants.map((v) => usersCol().where('usernameLower', '>=', v).where('usernameLower', '<=', `${v}\uf8ff`).limit(limit).get()));
+  const found = new Map();
+  for (const snap of snaps) for (const d of snap.docs) found.set(d.id, { ...d.data(), uid: d.id });
+  return [...found.values()];
 }
 
-async function updateProfile(uid, input = {}) {
-  const user = await getUser(uid, { fresh: true });
-  if (!user) throw fail(404, 'PROFILE_REQUIRED');
+/* ------------------------------ Oluşturma ve güncelleme ------------------------------ */
+/** İlk girişte profil oluşturma + kayıt ödülü (tek işlem). */
+async function createProfile({ uid, email, emailVerified, username: rawName, fullName }) {
+  const { username, usernameLower } = allowedName(rawName);
+  const signup = configService.get().rewards.signup;
+  const ref = usersCol().doc(uid);
+  const now = Date.now();
+  const profile = {
+    uid,
+    email: String(email || '').toLowerCase(),
+    emailVerified: !!emailVerified,
+    username,
+    usernameLower,
+    fullName: V.cleanText(fullName, 60),
+    avatar: catalog.AVATARS[Math.floor(Math.random() * catalog.AVATARS.length)].id,
+    frame: 0,
+    balance: signup,
+    totalWagered: 0,
+    level: 1,
+    stats: emptyStats(),
+    recentGames: [],
+    openStakes: {},
+    hasOpenStakes: false,
+    rewards: { signupAt: now, emailVerifyAt: 0 },
+    usernameChanges: 0,
+    status: { banned: false, banReason: '', banUntil: 0, mutedUntil: 0, muteReason: '', sessionsRevokedAt: 0 },
+    settings: { theme: '', dmPolicy: 'friends', showInFeed: true },
+    blocked: [],
+    lastBroadcastReadAt: now,
+    createdAt: now,
+    updatedAt: now,
+    lastSeenAt: now
+  };
+  await db().runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) throw fail(409, 'PROFILE_EXISTS');
+    await assertNameFree(tx, username, uid);
+    tx.set(ref, profile);
+    tx.set(nameDoc(usernameLower), { uid, username, at: now });
+    if (signup > 0) tx.set(db().collection('ledger').doc(`signup_${uid}`), { uid, delta: signup, balanceAfter: signup, reason: 'signup_bonus', at: now });
+  });
+  cache.set(uid, profile);
+  return profile;
+}
+
+async function updateProfile(uid, input) {
   const patch = { updatedAt: Date.now() };
   if (input.fullName !== undefined) patch.fullName = V.cleanText(input.fullName, 60);
   if (input.avatar !== undefined) {
@@ -193,63 +203,33 @@ async function updateProfile(uid, input = {}) {
     patch.avatar = input.avatar;
   }
   if (input.frame !== undefined) {
-    const frame = V.int(input.frame, { min: 0, max: 100, field: 'Çerçeve' });
-    const level = levels.levelFromWagered(user.totalWagered);
-    if (!catalog.frameUnlocked(frame, level)) throw fail(403, 'FORBIDDEN', 'Bu çerçevenin kilidi henüz açılmadı.');
+    const frame = V.int(input.frame, { field: 'Çerçeve' });
+    const user = await getUser(uid, { fresh: true });
+    if (!catalog.frameUnlocked(frame, levels.levelFromWagered(user.totalWagered))) throw fail(403, 'FORBIDDEN', 'Bu çerçevenin kilidi henüz açılmadı.');
     patch.frame = frame;
   }
-  if (input.settings && typeof input.settings === 'object') {
-    const s = input.settings;
-    if (s.theme !== undefined) patch['settings.theme'] = ['', 'cuha', 'gece', 'bordo', 'obsidyen'].includes(s.theme) ? s.theme : '';
-    if (s.sound !== undefined) patch['settings.sound'] = V.bool(s.sound);
-    if (s.dmPolicy !== undefined) patch['settings.dmPolicy'] = s.dmPolicy === 'all' ? 'all' : 'friends';
-    if (s.showInFeed !== undefined) patch['settings.showInFeed'] = V.bool(s.showInFeed);
-  }
+  const { theme, dmPolicy, showInFeed } = input.settings || {};
+  if (theme !== undefined) patch['settings.theme'] = THEMES.includes(theme) ? theme : '';
+  if (dmPolicy !== undefined) patch['settings.dmPolicy'] = dmPolicy === 'all' ? 'all' : 'friends';
+  if (showInFeed !== undefined) patch['settings.showInFeed'] = V.bool(showInFeed);
   await usersCol().doc(uid).update(patch);
-  invalidate(uid);
   return getUser(uid, { fresh: true });
 }
 
-/** E-posta doğrulama durumunu Firebase Auth ile eşitler. */
-async function syncEmailVerified(uid, verified) {
-  const user = await getUser(uid);
-  if (!user || !!user.emailVerified === !!verified) return user;
-  await usersCol().doc(uid).update({ emailVerified: !!verified, updatedAt: Date.now() });
+/** Firebase'de doğrulanan e-posta adresini profile işler. */
+async function markEmailVerified(uid) {
+  await usersCol().doc(uid).update({ emailVerified: true, updatedAt: Date.now() });
   invalidate(uid);
-  return getUser(uid, { fresh: true });
 }
 
 /** Son görülme: yazma maliyetini azaltmak için 5 dakikada en fazla bir kez. */
 function touchLastSeen(uid) {
-  if (!uid || lastSeenWrites.has(uid)) return;
+  if (lastSeenWrites.has(uid)) return;
   lastSeenWrites.set(uid, true);
-  const s = fb.get();
-  if (!s.db) return;
-  s.db.collection('users').doc(uid).update({ lastSeenAt: Date.now() }).catch(() => null);
-}
-
-async function findByUsernamePrefix(prefix, limit = 10) {
-  const q = V.lowerTr(V.cleanText(prefix, 16));
-  if (q.length < 2) return [];
-  const snap = await usersCol().where('usernameLower', '>=', q).where('usernameLower', '<=', `${q}`).limit(limit).get();
-  return snap.docs.map((d) => ({ ...d.data(), uid: d.id })).filter((u) => !isBanned(u));
-}
-
-async function getMany(uids = []) {
-  const unique = [...new Set(uids.filter(Boolean))].slice(0, 300);
-  const out = new Map();
-  const missing = [];
-  for (const id of unique) { const hit = cache.get(id); if (hit !== undefined) { if (hit) out.set(id, hit); } else missing.push(id); }
-  for (let i = 0; i < missing.length; i += 100) {
-    const refs = missing.slice(i, i + 100).map((id) => usersCol().doc(id));
-    const snaps = refs.length ? await db().getAll(...refs) : [];
-    for (const s of snaps) { const data = s.exists ? { ...s.data(), uid: s.id } : null; cache.set(s.id, data); if (data) out.set(s.id, data); }
-  }
-  return out;
+  usersCol().doc(uid).update({ lastSeenAt: Date.now() }).catch(() => null);
 }
 
 module.exports = {
-  getUser, getMany, primeCache, invalidate, createProfile, changeUsername, isUsernameAvailable, updateProfile,
-  syncEmailVerified, touchLastSeen, publicProfile, privateProfile, isBanned, isMuted, findByUsernamePrefix,
-  emptyStats, USERNAME_CHANGE_LIMIT
+  getUser, getMany, findByName, invalidate, createProfile, changeUsername, isUsernameAvailable, updateProfile,
+  markEmailVerified, touchLastSeen, publicProfile, privateProfile, isBanned, isMuted
 };

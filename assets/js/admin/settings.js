@@ -1,8 +1,8 @@
 /* Yönetim: ana sayfa içeriği ve tema, bakım modu, denetim kaydı ve sistem durumu. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { THEMES } from '../core/ui.js?v=7';
-import { A, getPath, setPath, touch, bind, live, page, card, grid, stat, dbStat, table, chip, mc, mult, when, ago, duration, field, text, toggle, select, saveBar, csvButton, stamp, paintIf, minute } from './kit.js?v=7';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { THEMES } from '../core/ui.js?v=8';
+import { A, getPath, setPath, touch, bind, live, page, card, grid, stat, dbStat, table, chip, mc, mult, when, ago, duration, field, text, toggle, select, saveBar, csvButton, stamp, paintIf, minute } from './kit.js?v=8';
 
 const GAMES = [['crash', 'Crash', 'rocket'], ['chess', 'Satranç', 'chess-knight'], ['pisti', 'Pişti', 'suit-spade']];
 const GAME = Object.fromEntries(GAMES.map(([id, name, ic]) => [id, { name, ic }]));
@@ -12,14 +12,13 @@ const GAME = Object.fromEntries(GAMES.map(([id, name, ic]) => [id, { name, ic }]
 function homePreview() {
   return live('home', h('div', { class: 'ad-preview', role: 'img', 'aria-label': 'Ana sayfa önizlemesi' }), (el) => {
     const d = A.draft.home;
-    const a = d.announcement || {};
-    const shownText = a.enabled && String(a.text || '').trim();
+    const a = d.announcement;
     replace(el,
       h('div', { class: 'ad-preview-bar' }, h('i'), h('i'), h('i'), h('span', {}, location.host)),
-      shownText ? h('div', { class: 'announce', data: { tone: a.tone || 'info' } }, icon(a.tone === 'danger' ? 'triangle-alert' : 'megaphone', 'i-sm'), a.link ? h('u', {}, a.text) : h('span', {}, a.text)) : null,
-      h('div', { class: 'ad-preview-games' }, (d.gameOrder || []).map((g) => h('div', { class: 'ad-preview-game', data: { tone: g } },
-        d.gameBadges?.[g] ? h('em', {}, d.gameBadges[g]) : null, icon(GAME[g].ic), h('b', {}, GAME[g].name)))),
-      h('div', { class: 'ad-preview-hero' }, h('small', {}, 'Neden PlayMatrix?'), h('b', {}, d.heroTitle || 'Başlık'), h('p', {}, d.heroText || '')));
+      a.enabled && a.text.trim() ? h('div', { class: 'announce', data: { tone: a.tone } }, icon(a.tone === 'danger' ? 'triangle-alert' : 'megaphone', 'i-sm'), a.link ? h('u', {}, a.text) : h('span', {}, a.text)) : null,
+      h('div', { class: 'ad-preview-games' }, d.gameOrder.map((g) => h('div', { class: 'ad-preview-game', data: { tone: g } },
+        d.gameBadges[g] ? h('em', {}, d.gameBadges[g]) : null, icon(GAME[g].ic), h('b', {}, GAME[g].name)))),
+      h('div', { class: 'ad-preview-hero' }, h('small', {}, 'Neden PlayMatrix?'), h('b', {}, d.heroTitle || 'Başlık'), h('p', {}, d.heroText)));
   });
 }
 
@@ -37,7 +36,7 @@ function orderEditor() {
     (row.querySelector(`[data-by="${by}"]:not(:disabled)`) || row.querySelector('button:not(:disabled)'))?.focus();
   }
   function paint() {
-    const order = getPath(A.draft, 'home.gameOrder') || GAMES.map(([id]) => id);
+    const order = getPath(A.draft, 'home.gameOrder');
     const btn = (g, by, off) => h('button', { class: 'icon-btn', type: 'button', disabled: off, data: { by: String(by) }, title: by < 0 ? 'Yukarı taşı' : 'Aşağı taşı', 'aria-label': `${GAME[g].name}: ${by < 0 ? 'yukarı taşı' : 'aşağı taşı'}`, on: { click: () => move(g, by) } }, icon(by < 0 ? 'chevron-up' : 'chevron-down'));
     replace(list, order.map((g, i) => h('li', { data: { game: g, tone: g } }, h('span', { class: 'ad-ico', 'aria-hidden': 'true' }, icon(GAME[g].ic)), h('b', {}, GAME[g].name), i === 0 ? chip('Öne çıkan') : null, h('span', { class: 'ad-order-actions' }, btn(g, -1, i === 0), btn(g, 1, i === order.length - 1)))));
   }
@@ -86,7 +85,7 @@ export async function renderMaintenance() {
     ['games.crash', 'rocket', 'Crash', 'Yeni bahis alınmaz, süren tur tamamlanır.', 'crash'],
     ['games.chess', 'chess-knight', 'Satranç', 'Yeni oda açılmaz, bekleyen odalar kapanır ve bahisler iade edilir.', 'chess'],
     ['games.pisti', 'suit-spade', 'Pişti', 'Yeni oda açılmaz, bekleyen odalar kapanır ve bahisler iade edilir.', 'pisti']];
-  const names = (m) => (m.site ? ['Tüm site'] : GAMES.filter(([id]) => m.games?.[id]).map(([, name]) => name));
+  const names = (m) => (m.site ? ['Tüm site'] : GAMES.filter(([id]) => m.games[id]).map(([, name]) => name));
   const now = live('maintenance', h('div', { class: 'ad-slot' }), (el) => {
     const off = names(A.config.maintenance);
     replace(el, h('div', { class: `ad-alert ${off.length ? 'is-warn' : 'is-good'}` }, icon(off.length ? 'wrench' : 'circle-check'), off.length ? `Şu an bakımda: ${off.join(', ')}.` : 'Şu an her şey açık. Bakımda olan bir bölüm yok.'));
@@ -118,6 +117,9 @@ const ACTIONS = {
   'table.close': ['Oda kapatıldı', 'oyun'], 'bots.resetStats': ['Bot istatistikleri sıfırlandı', 'oyun'],
   'chat.delete': ['Sohbet mesajı silindi', 'topluluk'], 'chat.clear': ['Sohbet temizlendi', 'topluluk'], 'report.resolve': ['Şikâyet kapatıldı', 'topluluk'], 'support.reply': ['Destek yanıtı gönderildi', 'topluluk'], 'support.status': ['Destek talebi durumu', 'topluluk'], 'broadcast.create': ['Duyuru yayınlandı', 'topluluk'], 'broadcast.active': ['Duyuru durumu değişti', 'topluluk']
 };
+/** Sunucu olaylarının kaynağı. */
+const SOURCE = { admin: 'Yönetici girişi', http: 'İstek', process: 'Sunucu' };
+const NOT_DISTRIBUTED = { disabled: 'yarış kapalı', running: 'dağıtım sürüyor' };
 const GROUPS = [['', 'Tüm işlemler'], ['giris', 'Giriş'], ['oyuncu', 'Oyuncular'], ['oyun', 'Oyunlar'], ['ekonomi', 'Ekonomi'], ['topluluk', 'Topluluk'], ['ayar', 'Ayarlar']];
 const GROUP_TONE = { giris: 'support', oyuncu: 'social', oyun: 'crash', ekonomi: 'weekly', topluluk: 'promo', ayar: 'level' };
 const SECTION = { home: 'ana sayfa', theme: 'tema', rewards: 'ödüller', wheel: 'çark', promo: 'promosyon', levels: 'seviye', chat: 'sohbet', security: 'kayıt güvenliği', maintenance: 'bakım', games: 'oyunlar', 'games.crash': 'Crash', 'games.chess': 'Satranç', 'games.pisti': 'Pişti', 'games.chess.bot': 'Satranç botu', 'games.pisti.bot': 'Pişti botu' };
@@ -143,7 +145,7 @@ function detailOf(e) {
     case 'broadcast.active': return d.active ? 'yayında' : 'kaldırıldı';
     case 'promo.create': return `${mc(d.amount)}, ${d.maxUses ? `${fmtNum(d.maxUses)} kullanım` : 'sınırsız'}`;
     case 'promo.update': return Object.entries(d).map(([k, v]) => ({ active: v ? 'açıldı' : 'kapatıldı', amount: mc(v), maxUses: v ? `${fmtNum(v)} kullanım` : 'sınırsız', minLevel: `seviye ${v}+`, expiresAt: v ? `bitiş ${when(v)}` : 'süresiz' })[k]).filter(Boolean).join(', ');
-    case 'weekly.distribute': return d.skipped ? 'zaten dağıtılmış' : (d.winners || []).map((w) => `${w.rank}. ${w.username}`).join(', ') || 'kazanan yok';
+    case 'weekly.distribute': return d.skipped ? NOT_DISTRIBUTED[d.reason] || 'zaten dağıtılmış' : (d.winners || []).map((w) => `${w.rank}. ${w.username}`).join(', ') || 'kazanan yok';
     case 'crash.next': return `${mult(d.point)}, ${d.where === 'live' ? 'bu tura' : 'kuyruğa'}`;
     case 'crash.queue': return (d.points || []).length ? d.points.map(mult).join(', ') : 'kuyruk temizlendi';
     case 'report.resolve': return VERDICT[d.action] || '';
@@ -180,7 +182,7 @@ export async function renderAudit(ctx) {
   };
   const paintList = () => {
     const list = rows();
-    paintIf(listBox, [list.map((e) => e.id || [e.at, e.action]), group], () => table([
+    paintIf(listBox, [list.map((e) => e.id), group], () => table([
       { label: 'Tarih', render: (e) => when(e.at) },
       { label: 'İşlem', render: (e) => h('span', { class: 'ad-act', data: { tone: GROUP_TONE[groupOf(e.action)] || 'support' }, title: e.action }, h('i'), actionName(e.action)) },
       { label: 'Ayrıntı', wide: true, render: (e) => { const d = detailOf(e); return h('span', { class: 'ad-clip', title: d || null }, d || '—'); } },
@@ -195,15 +197,14 @@ export async function renderAudit(ctx) {
     paintIf(sessions, [sys.sessions, minute()], () => table([
       { label: 'Yönetici', render: (x) => h('span', { class: 'ad-two' }, h('span', {}, x.email), x.ip ? h('small', {}, x.ip) : null) }, { label: 'Giriş', render: (x) => when(x.createdAt) }, { label: 'Son işlem', render: (x) => ago(x.lastSeen) }, { label: 'Bitiş', render: (x) => when(x.expiresAt) }
     ], sys.sessions, { empty: 'Açık yönetici oturumu yok.', emptyIcon: 'shield-check' }));
-    const trouble = sys.runtime.filter((e) => e.level === 'warn' || e.level === 'error');
-    paintIf(events, trouble, () => table([
+    paintIf(events, sys.runtime, () => table([
       { label: 'Zaman', render: (e) => when(e.at) },
       { label: 'Düzey', render: (e) => chip(e.level === 'error' ? 'Hata' : 'Uyarı', e.level === 'error' ? 'bad' : 'warn') },
-      { label: 'Kaynak', render: (e) => e.scope || '—' }, { label: 'Olay', wide: true, render: (e) => e.message || '' }
-    ], trouble, { empty: 'Sunucu başladığından beri uyarı ya da hata yok.', emptyIcon: 'circle-check', cls: 'is-scroll' }));
+      { label: 'Kaynak', render: (e) => SOURCE[e.scope] }, { label: 'Olay', wide: true, render: (e) => e.message }
+    ], sys.runtime, { empty: 'Sunucu başladığından beri uyarı ya da hata yok.', emptyIcon: 'circle-check', cls: 'is-scroll' }));
     paintList();
   };
-  const fetchAll = async () => { const [a, s] = await Promise.all([api.get('/api/admin/audit?limit=300'), api.get('/api/admin/system')]); entries = a.entries; sys = s; };
+  const fetchAll = async () => { const [a, s] = await Promise.all([api.get('/api/admin/audit'), api.get('/api/admin/system')]); entries = a.entries; sys = s; };
   await fetchAll();
   paint();
   search.addEventListener('input', paintList);

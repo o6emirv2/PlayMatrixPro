@@ -7,6 +7,7 @@ const { TtlMap } = require('../lib/ttlMap');
 const wheel = require('../services/wheel');
 const promo = require('../services/promo');
 const rewards = require('../services/rewards');
+const leaderboard = require('../services/leaderboard');
 const { configService } = require('../services/configService');
 const { requireUser } = require('../middleware/auth');
 const { limiter } = require('../middleware/security');
@@ -16,29 +17,22 @@ const promoFailures = new TtlMap({ ttlMs: 3600000, max: 50000 });
 
 router.use('/rewards', requireUser);
 
+/** Haftalık yarışın oyuncuya özel görünümü. */
 router.get('/rewards', async (req, res) => {
-  const cfg = configService.get().rewards;
-  const week = time.weekKey();
-  const [wheelStatus, standings, history] = await Promise.all([
-    wheel.status(req.uid),
-    rewards.weeklyStandings(week, 50).catch(() => []),
-    rewards.weeklyHistory(1).catch(() => [])
-  ]);
-  const mine = standings.find((r) => r.uid === req.uid) || null;
+  const { enabled, prizes, minWager } = configService.get().rewards.weekly;
+  const [standings, [last]] = await Promise.all([leaderboard.weekly(), rewards.weeklyHistory(1)]);
+  const mine = standings.find((r) => r.uid === req.uid);
   res.json({
     ok: true,
-    wheel: wheelStatus,
     weekly: {
-      enabled: cfg.weekly.enabled,
-      prizes: cfg.weekly.prizes,
-      minWager: cfg.weekly.minWager,
-      weekKey: week,
+      enabled,
+      prizes,
+      minWager,
       resetsAt: time.nextWeekReset(),
       top: standings.slice(0, 10),
       me: mine ? { rank: mine.rank, wagered: mine.wagered, games: mine.games } : null,
-      lastWeek: history[0] && history[0].status === 'done' ? { weekKey: history[0].weekKey, winners: (history[0].winners || []).map((w) => ({ rank: w.rank, username: w.username, avatar: w.avatar, frame: w.frame, amount: w.amount, wagered: w.wagered })) } : null
-    },
-    amounts: { signup: cfg.signup, emailVerify: cfg.emailVerify }
+      lastWeek: last?.status === 'done' ? { weekKey: last.weekKey, winners: last.winners.map(({ rank, username, amount }) => ({ rank, username, amount })) } : null
+    }
   });
 });
 

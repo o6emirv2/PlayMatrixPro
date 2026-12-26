@@ -1,19 +1,20 @@
 /* Yönetim: ödüller ve çark, promosyon kodları, seviye sistemi, hesap hareketleri. */
-import { h, icon, fmtNum, replace, prefersReducedMotion } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { toast, openModal } from '../core/ui.js?v=7';
-import { drawWheel } from '../home/wheel.js?v=7';
-import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, when, run, action, field, num, toggle, switchRow, rowsEditor, live, saveBar, csvButton, stamp } from './kit.js?v=7';
-import { trendChart } from './charts.js?v=7';
+import { h, icon, fmtNum, replace, prefersReducedMotion } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { toast, openModal } from '../core/ui.js?v=8';
+import { drawWheel } from '../home/wheel.js?v=8';
+import { A, getPath, page, card, grid, stat, table, chip, playerCell, mc, pct, when, run, action, field, num, toggle, switchRow, rowsEditor, live, saveBar, csvButton, stamp } from './kit.js?v=8';
+import { trendChart } from './charts.js?v=8';
 
+const { TIERS, tierOf, levelCurve } = window.PMCatalog;
 const TAU = Math.PI * 2;
 
 /* ============================== ÖDÜLLER VE ÇARK ============================== */
-const sumWeight = (list) => list.reduce((s, x) => s + Math.max(0, Number(x.weight) || 0), 0);
+const sumWeight = (list) => list.reduce((s, x) => s + x.weight, 0);
 
 /** Taslağı izleyen çark: dilimler değiştikçe yeniden çizilir; "Dene" gerçek ağırlıklarla bir sonuç seçer. */
 function wheelPreview(ctx) {
-  const segs = () => getPath(A.draft, 'wheel.segments') || [];
+  const segs = () => getPath(A.draft, 'wheel.segments');
   const canvas = h('canvas', { width: 560, height: 560, role: 'img', 'aria-label': 'Çarkın oyuncuya görünen hâli' });
   const facts = h('div', { class: 'ad-reads' });
   const result = h('p', { class: 'ad-hint', 'aria-live': 'polite' }, 'Deneme çevirisi ödül vermez, yalnızca olasılıkları gösterir.');
@@ -25,22 +26,22 @@ function wheelPreview(ctx) {
     const list = segs();
     drawWheel(canvas, list, rotation);
     const total = sumWeight(list) || 1;
-    const best = list.reduce((a, x) => (Number(x.amount) > Number(a?.amount || 0) ? x : a), null);
+    const best = list.reduce((a, x) => (x.amount > a.amount ? x : a));
     const fact = (label, value, small) => h('div', { class: 'ad-read' }, h('span', {}, label), h('b', { class: 'num' }, value), h('small', {}, small));
     replace(facts,
-      fact('Ortalama ödül', mc(Math.round(list.reduce((s, x) => s + Number(x.amount || 0) * (Number(x.weight || 0) / total), 0))), 'çevirme başına'),
-      fact('En büyük ödül', best ? mc(best.amount) : '—', best ? `olasılığı ${pct((Number(best.weight || 0) / total) * 100, 2)}` : ''));
+      fact('Ortalama ödül', mc(Math.round(list.reduce((s, x) => s + x.amount * (x.weight / total), 0))), 'çevirme başına'),
+      fact('En büyük ödül', mc(best.amount), `olasılığı ${pct((best.weight / total) * 100, 2)}`));
   };
   function spin() {
     const list = segs();
     const total = sumWeight(list);
     if (raf || !total) return;
     let left = Math.random() * total; let win = 0;
-    for (let i = 0; i < list.length; i += 1) { left -= Math.max(0, Number(list[i].weight) || 0); if (left < 0) { win = i; break; } }
+    for (let i = 0; i < list.length; i += 1) { left -= list[i].weight; if (left < 0) { win = i; break; } }
     const arc = TAU / list.length;
     const from = rotation % TAU;
     const to = TAU * 5 - win * arc + (Math.random() - 0.5) * arc * 0.7;
-    const done = () => { rotation = to; drawWheel(canvas, list, rotation, { win, pulse: 0.8 }); result.textContent = `Deneme sonucu: ${mc(list[win].amount)}. Bu dilimin olasılığı ${pct((Number(list[win].weight) / total) * 100, 2)}.`; };
+    const done = () => { rotation = to; drawWheel(canvas, list, rotation, { win, pulse: 0.8 }); result.textContent = `Deneme sonucu: ${mc(list[win].amount)}. Bu dilimin olasılığı ${pct((list[win].weight / total) * 100, 2)}.`; };
     if (prefersReducedMotion()) { done(); return; }
     const t0 = performance.now();
     const step = (now) => {
@@ -57,21 +58,28 @@ function wheelPreview(ctx) {
     h('button', { class: 'btn btn-line', type: 'button', on: { click: spin } }, icon('refresh-cw'), 'Dene'), result), paint);
 }
 
+/** Dağıtım yapılmadıysa gösterilecek neden: [başlık, açıklama, ton]. */
+const NOT_DISTRIBUTED = {
+  disabled: ['Dağıtılmadı', 'Haftalık yarış ayarlardan kapalı.', 'error'],
+  done: ['Bu hafta zaten dağıtılmış', 'Yeni ödeme yapılmadı.', 'info'],
+  running: ['Dağıtım sürüyor', 'Ödüller şu an hesaplara ekleniyor.', 'info']
+};
+
 export async function renderRewards(ctx) {
   let weekly = await api.get('/api/admin/weekly');
   const standings = h('div'); const past = h('div');
-  const chance = (s, all) => pct((Number(s.weight || 0) / (sumWeight(all) || 1)) * 100, 2);
+  const chance = (s, all) => pct((s.weight / (sumWeight(all) || 1)) * 100, 2);
 
   function paint() {
     replace(standings, table([
       { label: 'Oyuncu', render: (r) => h('span', { class: 'ad-row is-tight' }, h('span', { class: `ad-rank ${r.rank <= 3 ? `is-${r.rank}` : ''}` }, String(r.rank)), playerCell(r, { href: `#/users/${encodeURIComponent(r.uid)}` })) },
       { label: 'Harcama', num: true, render: (r) => mc(r.wagered) },
-      { label: 'Oyun', num: true, render: (r) => fmtNum(r.games || 0) }
-    ], weekly.current.slice(0, 20), { empty: 'Bu hafta henüz bahis yok.', emptyIcon: 'trophy', cls: 'is-scroll' }));
+      { label: 'Oyun', num: true, render: (r) => fmtNum(r.games) }
+    ], weekly.current, { empty: 'Bu hafta henüz bahis yok.', emptyIcon: 'trophy', cls: 'is-scroll' }));
     replace(past, table([
       { label: 'Hafta', render: (w) => h('b', { class: 'num' }, w.weekKey) },
-      { label: 'Durum', render: (w) => chip(w.status === 'done' ? 'Dağıtıldı' : w.status === 'running' ? 'Dağıtılıyor' : w.status, w.status === 'done' ? 'good' : 'warn') },
-      { label: 'Kazananlar', wide: true, render: (w) => ((w.winners || []).length ? h('span', { class: 'ad-chips' }, w.winners.map((x) => h('a', { class: 'ad-chip', href: `#/users/${encodeURIComponent(x.uid)}` }, `${x.rank}. ${x.username}, ${mc(x.amount)}`))) : 'Koşulu sağlayan oyuncu yok') },
+      { label: 'Durum', render: (w) => (w.status === 'done' ? chip('Dağıtıldı', 'good') : chip('Dağıtılıyor', 'warn')) },
+      { label: 'Kazananlar', wide: true, render: (w) => (w.winners.length ? h('span', { class: 'ad-chips' }, w.winners.map((x) => h('a', { class: 'ad-chip', href: `#/users/${encodeURIComponent(x.uid)}` }, `${x.rank}. ${x.username}, ${mc(x.amount)}`))) : 'Koşulu sağlayan oyuncu yok') },
       { label: 'Tarih', render: (w) => when(w.finishedAt || w.startedAt) }
     ], weekly.history, { empty: 'Henüz dağıtılmış hafta yok.', emptyIcon: 'history' }));
   }
@@ -82,8 +90,7 @@ export async function renderRewards(ctx) {
   const distribute = action('Geçen haftayı dağıt', { icon: 'gift', confirm: () => ({ title: `${weekly.previousWeekKey} ödüllerini dağıt`, body: 'Dağıtım normalde kendiliğinden yapılır. Hafta daha önce dağıtıldıysa ikinci kez ödeme yapılmaz.', confirmText: 'Dağıt' }),
     call: () => api.post('/api/admin/weekly/distribute', { weekKey: weekly.previousWeekKey }),
     after: ({ result: r }) => {
-      if (r.skipped) toast(r.reason === 'disabled' ? { title: 'Dağıtılmadı', body: 'Haftalık yarış ayarlardan kapalı.', tone: 'error' } : { title: 'Bu hafta zaten dağıtılmış', body: 'Yeni ödeme yapılmadı.', tone: 'info' });
-      else toast({ title: 'Dağıtım tamamlandı', body: r.winners.length ? `${r.winners.length} oyuncuya ödül verildi.` : 'Koşulu sağlayan oyuncu yoktu.', tone: 'ok' });
+      if (r.skipped) { const [title, body, tone] = NOT_DISTRIBUTED[r.reason]; toast({ title, body, tone }); } else toast({ title: 'Dağıtım tamamlandı', body: r.winners.length ? `${r.winners.length} oyuncuya ödül verildi.` : 'Koşulu sağlayan oyuncu yoktu.', tone: 'ok' });
       return reload();
     } });
 
@@ -133,7 +140,7 @@ export async function renderPromos(ctx) {
       { label: 'Kullanım', num: true, render: (p) => h('span', { class: 'ad-use' }, `${fmtNum(p.uses)} / ${p.maxUses ? fmtNum(p.maxUses) : 'sınırsız'}`, p.maxUses ? h('span', { class: 'ad-meter' }, h('i', { style: { '--w': `${Math.min(100, (p.uses / p.maxUses) * 100)}%` } })) : null) },
       { label: 'Koşul', wide: true, render: (p) => [p.minLevel > 1 ? `Seviye ${p.minLevel}+` : '', p.requireVerified ? 'E-posta doğrulanmış' : ''].filter(Boolean).join(', ') || 'Herkes' },
       { label: 'Bitiş', render: (p) => (p.expiresAt ? when(p.expiresAt) : 'Süresiz') },
-      { label: 'Durum', render: (p) => chip(...(PROMO_STATE[p.state] || [p.state])) },
+      { label: 'Durum', render: (p) => chip(...PROMO_STATE[p.state]) },
       { label: '', render: (p) => h('span', { class: 'ad-row is-tight' },
         action(p.active ? 'Kapat' : 'Aç', { variant: 'btn-ghost', call: () => api.patch(`/api/admin/promos/${p.code}`, { active: !p.active }), ok: p.active ? 'Kod kapatıldı' : 'Kod açıldı', after: load }),
         h('button', { class: 'icon-btn', type: 'button', title: 'Düzenle', 'aria-label': `${p.code} kodunu düzenle`, on: { click: () => edit(p) } }, icon('pencil')),
@@ -167,7 +174,7 @@ export async function renderPromos(ctx) {
   const code = h('input', { class: 'input ad-input', type: 'text', maxlength: '24', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false' });
   const amount = plain({ min: '1', value: '500' }); const maxUses = plain({ value: '100' }); const minLevel = plain({ min: '1', value: '1' });
   const hours = h('select', { class: 'input ad-input' }, DURATIONS.map(([v, l]) => h('option', { value: String(v), selected: v === 168 }, l)));
-  const verified = h('input', { type: 'checkbox', checked: A.config?.promo?.requireVerified !== false });
+  const verified = h('input', { type: 'checkbox', checked: A.config.promo.requireVerified });
   const note = h('input', { class: 'input ad-input', type: 'text', maxlength: '120', placeholder: 'Örn. Instagram çekilişi' });
   const form = h('form', { class: 'ad-stack', on: { submit: async (e) => {
     e.preventDefault();
@@ -187,30 +194,22 @@ export async function renderPromos(ctx) {
     card('Yeni kod', form, { tone: 'promo', icon: 'square-plus' }),
     card('Kodlar', listBox, { tone: 'promo', icon: 'ticket', actions: csvButton('promosyon-kodlari', [
       { label: 'Kod', value: (p) => p.code }, { label: 'Ödül (MC)', value: (p) => p.amount }, { label: 'Kullanım', value: (p) => p.uses }, { label: 'Limit', value: (p) => p.maxUses || 'sınırsız' },
-      { label: 'En düşük seviye', value: (p) => p.minLevel }, { label: 'E-posta doğrulama', value: (p) => (p.requireVerified ? 'evet' : 'hayır') }, { label: 'Bitiş', value: (p) => stamp(p.expiresAt) || 'süresiz' }, { label: 'Durum', value: (p) => PROMO_STATE[p.state]?.[0] || p.state }, { label: 'Not', value: (p) => p.note }
+      { label: 'En düşük seviye', value: (p) => p.minLevel }, { label: 'E-posta doğrulama', value: (p) => (p.requireVerified ? 'evet' : 'hayır') }, { label: 'Bitiş', value: (p) => stamp(p.expiresAt) || 'süresiz' }, { label: 'Durum', value: (p) => PROMO_STATE[p.state][0] }, { label: 'Not', value: (p) => p.note }
     ], () => promos) }),
     card('Genel kural', h('div', { class: 'ad-stack' }, toggle('promo', 'requireVerified', 'Yeni kodlarda e-posta doğrulaması varsayılan olarak istensin'), saveBar('promo')), { tone: 'support', icon: 'shield-check' }));
 }
 
 /* ============================== SEVİYE ============================== */
-/** Sunucudaki seviye eğrisiyle aynı hesap (server/services/levels.js buildCurve). */
-function curveOf({ base, growth, maxLevel }) {
-  const rows = []; let threshold = 0;
-  for (let level = 1; level <= maxLevel; level += 1) {
-    const need = level >= maxLevel ? 0 : Math.max(100, Math.round((base * (1 + growth / 100) ** (level - 1)) / 100) * 100);
-    rows.push({ level, need, threshold });
-    threshold += need;
-  }
-  return rows;
+function curveRows() {
+  const l = A.draft.levels; // yazarken geçici olarak sınır dışı kalan değerler hesabı bozmasın
+  const { need, threshold } = levelCurve({ base: Math.max(100, l.base), growth: Math.max(0, l.growth), maxLevel: Math.min(500, Math.max(10, Math.trunc(l.maxLevel))) });
+  return need.slice(1).map((n, i) => ({ level: i + 1, need: n, threshold: threshold[i + 1] }));
 }
-const TIERS = [[1, 'Bronz'], [10, 'Gümüş'], [25, 'Altın'], [45, 'Platin'], [65, 'Elmas'], [85, 'Kraliyet']];
-const tierOf = (level) => TIERS.filter(([from]) => level >= from).pop()[1];
 const short = (n) => (n >= 1e6 ? `${(Math.round(n / 1e5) / 10).toLocaleString('tr-TR')} Mn` : fmtNum(n));
 
 export async function renderLevels() {
-  const draft = () => { const l = A.draft.levels; return { base: Math.max(100, Number(l.base) || 4000), growth: Math.max(0, Number(l.growth) || 0), maxLevel: Math.min(500, Math.max(10, Math.trunc(Number(l.maxLevel) || 100))) }; };
   const facts = live('levels', h('div', { class: 'ad-slot' }), (el) => {
-    const rows = curveOf(draft());
+    const rows = curveRows();
     replace(el, grid(4,
       stat('2. seviyeye', mc(rows[0].need), { tone: 'pisti', icon: 'flag', sub: `1.000 MC harcama ${pct((1000 / rows[0].need) * 100, 2)} ilerletir` }),
       stat('10. seviyeye toplam', `${short(rows[9].threshold)} MC`, { tone: 'chess', icon: 'medal', sub: 'Gümüş kademe başlar' }),
@@ -219,16 +218,16 @@ export async function renderLevels() {
   });
   let drawn = false;
   const chart = live('levels', h('div'), (el) => {
-    const rows = curveOf(draft()).filter((r) => r.need);
-    replace(el, trendChart({ height: 220, animate: !drawn, name: 'Seviye başına gereken harcama', format: mc, points: rows.map((r) => ({ x: `Seviye ${r.level}`, v: r.need })), marks: TIERS.slice(1).filter(([from]) => from < rows.length).map(([from, label]) => ({ i: from - 1, label })) }));
+    const rows = curveRows().filter((r) => r.need);
+    replace(el, trendChart({ height: 220, animate: !drawn, name: 'Seviye başına gereken harcama', format: mc, points: rows.map((r) => ({ x: `Seviye ${r.level}`, v: r.need })), marks: TIERS.slice(1).filter((t) => t.from < rows.length).map((t) => ({ i: t.from - 1, label: t.name })) }));
     drawn = true;
   });
   const list = live('levels', h('div'), (el) => {
-    const rows = curveOf(draft());
+    const rows = curveRows();
     const pick = new Set([1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 45, 50, 60, 65, 70, 80, 85, 90, 100, 150, 200, 300, 400, 500, rows.length]);
     replace(el, table([
       { label: 'Seviye', render: (r) => h('b', { class: 'num' }, String(r.level)) },
-      { label: 'Kademe', render: (r) => tierOf(r.level) },
+      { label: 'Kademe', render: (r) => tierOf(r.level).name },
       { label: 'Bu seviyede gereken', num: true, render: (r) => (r.need ? mc(r.need) : 'Son seviye') },
       { label: '1.000 MC ilerletir', num: true, render: (r) => (r.need ? pct((1000 / r.need) * 100, 2) : '—') },
       { label: 'Bu seviyeye kadar toplam', num: true, render: (r) => mc(r.threshold) }
@@ -248,7 +247,8 @@ export async function renderLevels() {
 }
 
 /* ============================== HESAP HAREKETLERİ ============================== */
-export const ledgerNote = (r) => [r.meta?.note || r.meta?.code || r.meta?.weekKey || r.meta?.game || '', r.actor?.email ? `(${r.actor.email})` : ''].filter(Boolean).join(' ');
+const GAME = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
+export const ledgerNote = (r) => [r.meta?.note || r.meta?.code || r.meta?.weekKey || GAME[r.meta?.game], r.actor?.email && `(${r.actor.email})`].filter(Boolean).join(' ');
 export const signed = (n) => h('span', { class: `num ${n >= 0 ? 'is-pos' : 'is-neg'}` }, `${n >= 0 ? '+' : '−'}${fmtNum(Math.abs(n))}`);
 
 export async function renderLedger(ctx) {
@@ -292,6 +292,6 @@ export async function renderLedger(ctx) {
     facts,
     card('Hareketler', h('div', { class: 'ad-stack' }, h('div', { class: 'ad-toolbar' }, pick), listBox, h('div', { class: 'ad-row is-center' }, older)), { tone: 'pisti', icon: 'wallet', actions: csvButton('hesap-hareketleri', [
       { label: 'Tarih', value: (r) => stamp(r.at) }, { label: 'UID', value: (r) => r.uid }, { label: 'Oyuncu', value: (r) => r.username }, { label: 'İşlem', value: (r) => r.label }, { label: 'Kod', value: (r) => r.reason },
-      { label: 'Tutar (MC)', value: (r) => Number(r.delta) || 0 }, { label: 'Yeni bakiye (MC)', value: (r) => Number(r.balanceAfter) || 0 }, { label: 'Not', value: ledgerNote }
+      { label: 'Tutar (MC)', value: (r) => r.delta }, { label: 'Yeni bakiye (MC)', value: (r) => r.balanceAfter }, { label: 'Not', value: ledgerNote }
     ], shownRows) }));
 }

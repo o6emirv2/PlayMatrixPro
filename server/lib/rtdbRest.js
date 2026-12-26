@@ -53,14 +53,11 @@ function createRtdbClient({ url, getToken, fetchImpl = globalThis.fetch, timeout
   }
 
   return {
-    url: base,
     /** Yolu okur (yoksa null). */
     get: (path, query) => request('GET', path, undefined, query),
     /** Çok yollu güncelleme: { 'a/b': değer, 'c': null (siler) }. */
-    patch: (path, updates) => request('PATCH', path, updates),
-    put: (path, value) => request('PUT', path, value),
-    remove: (path) => request('DELETE', path)
+    patch: (path, updates) => request('PATCH', path, updates)
   };
 }
 
-module.exports = { createRtdbClient, RtdbError };
+module.exports = { createRtdbClient };

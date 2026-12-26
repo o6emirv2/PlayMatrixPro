@@ -5,6 +5,7 @@
  */
 const { Server } = require('socket.io');
 const log = require('../lib/logger').child('socket');
+const { HttpError, fail, messageFor } = require('../lib/errors');
 const { createLimiter } = require('../lib/ttlMap');
 const { verifyToken, sessionRevoked } = require('../middleware/auth');
 const { isAllowedOrigin } = require('../middleware/security');
@@ -12,30 +13,53 @@ const users = require('../services/users');
 const economy = require('../services/economy');
 const notifications = require('../services/notifications');
 const social = require('../services/social');
+const support = require('../services/support');
+const feed = require('../services/feed');
 const adminAuth = require('../services/adminAuth');
-const { presence } = require('../services/presence');
+const { presence, ACTIVITY_LABELS } = require('../services/presence');
 const { configService } = require('../services/configService');
-const fb = require('../config/firebase');
 
 let io = null;
 const hooks = [];
 const typingLimiter = createLimiter({ windowMs: 10000, max: 20 });
 const genericLimiter = createLimiter({ windowMs: 10000, max: 60 });
 
+/** fn(socket, handler): her yeni bağlantıda çağrılır. */
 function onConnection(fn) { hooks.push(fn); }
-const ack = (cb, payload) => { if (typeof cb === 'function') { try { cb(payload); } catch (_) { /* yoksay */ } } };
-const errPayload = (error) => ({ ok: false, error: error.code || 'INTERNAL', message: error.status && error.status < 500 ? error.message : 'Beklenmeyen bir hata oluştu.' });
 
-/** Soket olay işleyicisi: hata yakalama + hız sınırı + ack. */
-function handler(socket, fn, { auth = true } = {}) {
-  return async (payload, cb) => {
+const refusal = (code, message = messageFor(code)) => ({ ok: false, error: code, message });
+
+/** Soket olay işleyicisi: hız sınırı, oturum ve hazırlık denetimi, hata yakalama, onay (ack). */
+function handlerFor(socket) {
+  return (fn, { auth = true } = {}) => async (payload, cb) => {
     if (typeof payload === 'function') { cb = payload; payload = {}; }
-    if (!genericLimiter(socket.id)) return ack(cb, { ok: false, error: 'RATE_LIMITED', message: 'Çok hızlı işlem yapıyorsun.' });
-    if (auth && !socket.data.uid) return ack(cb, { ok: false, error: 'AUTH_REQUIRED', message: 'Bu işlem için giriş yapmalısın.' });
-    if (auth && !fb.dbReady()) return ack(cb, { ok: false, error: 'SETUP_REQUIRED', message: 'PlayMatrix kısa bir bakımda. Birkaç dakika içinde yeniden açılacak.' });
-    try { ack(cb, { ok: true, ...((await fn(payload || {}, socket)) || {}) }); }
-    catch (error) { if (!error.status || error.status >= 500) log.error('Soket işleyici hatası', error); ack(cb, errPayload(error)); }
+    const reply = (result) => { if (typeof cb === 'function') cb(result); };
+    if (!genericLimiter(socket.id)) return reply(refusal('RATE_LIMITED'));
+    if (auth && !socket.data.uid) return reply(refusal('AUTH_REQUIRED'));
+    if (auth && !configService.ready) return reply(refusal('SETUP_REQUIRED'));
+    try { return reply({ ok: true, ...(await fn(payload || {})) }); }
+    catch (error) {
+      const known = error instanceof HttpError;
+      if (!known || error.status >= 500) log.error('Soket işleyici hatası', error);
+      return reply(known ? refusal(error.code, error.message) : refusal('INTERNAL'));
+    }
   };
+}
+
+const connectError = (code) => Object.assign(new Error(code), { data: { code } });
+
+async function authenticate(socket, next) {
+  try {
+    const token = String(socket.handshake.auth?.token || '');
+    const decoded = token ? await verifyToken(token) : null;
+    if (decoded) {
+      const user = await users.getUser(decoded.uid);
+      if (user && users.isBanned(user)) return next(connectError('ACCOUNT_BANNED'));
+      // "Tüm cihazlardan çık" sonrası eski belirteçle gelen bağlantı misafir sayılır
+      if (!sessionRevoked(user, decoded)) Object.assign(socket.data, { uid: decoded.uid, decoded, hasProfile: !!user });
+    }
+    return next();
+  } catch { return next(connectError('AUTH_ERROR')); }
 }
 
 function init(server) {
@@ -46,69 +70,38 @@ function init(server) {
     maxHttpBufferSize: 64 * 1024,
     serveClient: false
   });
-
-  io.use(async (socket, next) => {
-    try {
-      const token = String(socket.handshake.auth?.token || '');
-      if (token) {
-        const decoded = await verifyToken(token);
-        if (decoded) {
-          const user = await users.getUser(decoded.uid);
-          if (user && users.isBanned(user)) return next(Object.assign(new Error('ACCOUNT_BANNED'), { data: { code: 'ACCOUNT_BANNED' } }));
-          // "Tüm cihazlardan çık" sonrası eski belirteçle gelen bağlantı misafir sayılır
-          if (!sessionRevoked(user, decoded)) {
-            socket.data.uid = decoded.uid;
-            socket.data.decoded = decoded;
-            socket.data.hasProfile = !!user;
-          }
-        }
-      }
-      next();
-    } catch (error) { next(Object.assign(new Error('AUTH_ERROR'), { data: { code: 'AUTH_ERROR' } })); }
-  });
+  io.use(authenticate);
 
   io.on('connection', (socket) => {
-    const uid = socket.data.uid;
-    const activity = ['home', 'crash', 'chess', 'pisti', 'admin'].includes(socket.handshake.auth?.page) ? socket.handshake.auth.page : 'home';
-    socket.data.activity = activity;
+    const { uid } = socket.data;
+    const handler = handlerFor(socket);
+    const page = socket.handshake.auth?.page;
+    socket.data.activity = Object.hasOwn(ACTIVITY_LABELS, page) ? page : 'home';
     if (uid && socket.data.hasProfile) {
       socket.join(`user:${uid}`);
-      presence.connect(uid, socket.id, activity);
+      presence.connect(uid, socket.id, socket.data.activity);
     }
     socket.emit('hello', { uid: uid || null, serverTime: Date.now() });
 
-    socket.on('time:sync', (payload, cb) => ack(typeof payload === 'function' ? payload : cb, { serverTime: Date.now() }));
-    socket.on('presence:activity', (data) => {
-      if (!uid) return;
-      socket.data.activity = String(data?.activity || 'home');
-      presence.setActivity(uid, socket.id, socket.data.activity);
-    });
-
-    socket.on('chat:global:join', () => socket.join('chat:global'));
-    socket.on('feed:subscribe', handler(socket, async () => { const feed = require('../services/feed'); socket.join('feed'); return { items: feed.list(20), thresholds: feed.THRESHOLDS }; }, { auth: false }));
-    socket.on('feed:unsubscribe', () => socket.leave('feed'));
+    socket.on('time:sync', handler(async () => ({ serverTime: Date.now() }), { auth: false }));
+    socket.on('feed:subscribe', handler(async () => { socket.join('feed'); return { items: feed.list(20), thresholds: feed.THRESHOLDS }; }, { auth: false }));
+    socket.on('chat:global:join', () => { if (uid) socket.join('chat:global'); });
     socket.on('chat:global:leave', () => socket.leave('chat:global'));
-    socket.on('chat:global:send', handler(socket, async (data) => ({ item: await social.sendGlobal(uid, data.text) })));
-    socket.on('dm:send', handler(socket, async (data) => ({ item: await social.sendDM(uid, String(data.to || ''), data.text, data.cid) })));
+    socket.on('chat:global:send', handler(async (data) => ({ item: await social.sendGlobal(uid, data.text) })));
+    socket.on('dm:send', handler(async (data) => ({ item: await social.sendDM(uid, String(data.to || ''), data.text, data.cid) })));
     socket.on('dm:typing', async (data) => {
       const to = String(data?.to || '');
       if (!uid || !to || !typingLimiter(socket.id)) return;
       if (await social.areFriends(uid, to).catch(() => false)) io.to(`user:${to}`).emit('dm:typing', { from: uid, typing: !!data.typing });
     });
-
-    socket.on('admin:join', handler(socket, async (data) => {
+    socket.on('admin:join', handler(async (data) => {
       const session = adminAuth.validate(data.session, socket.data.decoded);
-      if (!session) throw Object.assign(new Error('Yönetici oturumu geçersiz.'), { status: 401, code: 'AUTH_INVALID' });
-      socket.join('admin');
-      socket.data.admin = true;
+      if (!session) throw fail(401, 'AUTH_INVALID', 'Yönetici oturumu geçersiz.');
       socket.data.adminToken = session.token;
-      return {};
+      socket.join('admin');
     }));
 
-    for (const hook of hooks) {
-      try { hook(socket, io, { handler: (fn, opts) => handler(socket, fn, opts) }); } catch (error) { log.error('Soket kancası hatası', error); }
-    }
-
+    for (const hook of hooks) hook(socket, handler);
     socket.on('disconnect', () => { if (uid) presence.disconnect(uid, socket.id); });
   });
 
@@ -123,9 +116,7 @@ function wireEvents() {
     io.to(`user:${uid}`).emit('wallet', payload);
   });
   economy.events.on('levelUp', ({ uid, level, previousLevel }) => {
-    const prev = Number(previousLevel) || level - 1;
-    const crossed = [10, 25, 45, 65, 85, 100].filter((t) => t > prev && t <= level);
-    if (crossed.length) require('../services/feed').levelUp({ uid, level: crossed[crossed.length - 1] });
+    feed.levelUp({ uid, level, previousLevel });
     io.to(`user:${uid}`).emit('level:up', { level, previousLevel });
     notifications.push(uid, { type: 'level', title: `Seviye ${level}!`, body: `Tebrikler, ${level}. seviyeye ulaştın.`, link: '/?panel=profile' }).catch(() => null);
   });
@@ -151,19 +142,16 @@ function wireEvents() {
     for (const socket of io.sockets.sockets.values()) {
       if (socket.data.adminToken !== token) continue;
       socket.leave('admin');
-      socket.data.admin = false; socket.data.adminToken = null;
+      socket.data.adminToken = null;
       socket.emit('admin:ended', { reason });
     }
   });
-  social.events.on('report', () => io.to('admin').emit('admin:event', { type: 'report' }));
-  require('../services/feed').events.on('item', (item) => io.to('feed').emit('feed:item', item));
-  require('../services/support').events.on('ticket', (t) => io.to('admin').emit('admin:event', { type: 'ticket', id: t.id, subject: t.subject, reply: !!t.reply }));
-  presence.on('change', async ({ uid, online, activity }) => {
-    try {
-      const friends = await social.friendUids(uid);
-      const activityLabel = presence.info(uid).activityLabel;
-      for (const f of friends) io.to(`user:${f}`).emit('presence', { uid, online, activity, activityLabel });
-    } catch (_) { /* yoksay */ }
+  social.events.on('report', () => emitToAdmins('admin:event', { type: 'report' }));
+  support.events.on('ticket', ({ id, subject, reply }) => emitToAdmins('admin:event', { type: 'ticket', id, subject, reply: !!reply }));
+  feed.events.on('item', (item) => io.to('feed').emit('feed:item', item));
+  presence.on('change', async (change) => {
+    const friends = await social.friendUids(change.uid).catch(() => []);
+    for (const f of friends) io.to(`user:${f}`).emit('presence', change);
   });
   let configTimer = null;
   configService.on('change', () => {
@@ -177,33 +165,28 @@ function wireEvents() {
  * Böylece bakiye, bildirim, mesaj ve çevrimiçi durumu sayfa yenilenmeden çalışır.
  */
 function attachProfile(uid) {
-  if (!io || !uid) return 0;
-  let n = 0;
   for (const socket of io.sockets.sockets.values()) {
     if (socket.data.uid !== uid || socket.data.hasProfile) continue;
     socket.data.hasProfile = true;
     socket.join(`user:${uid}`);
-    presence.connect(uid, socket.id, socket.data.activity || 'home');
-    n += 1;
+    presence.connect(uid, socket.id, socket.data.activity);
   }
-  return n;
 }
 
 /**
  * Kullanıcının tüm soketlerini kapatır.
  * reason: ACCOUNT_BANNED | SIGNED_OUT (kendi isteği) | REVOKED (yönetici) | KICKED | ACCOUNT_DELETED
  */
-function disconnectUser(uid, reason = 'ACCOUNT_BANNED') {
-  if (!io) return;
+function disconnectUser(uid, reason) {
   io.to(`user:${uid}`).emit('session:ended', { reason });
   // Bildirimin istemciye ulaşması için bağlantı kısa bir gecikmeyle kapatılır
-  setTimeout(() => { if (io) io.in(`user:${uid}`).disconnectSockets(true); }, 150).unref?.();
+  setTimeout(() => io.in(`user:${uid}`).disconnectSockets(true), 150).unref();
 }
 
 /** Profil açmamış ziyaretçiler dahil toplam canlı bağlantı sayısı. */
-function connectionCount() { return io ? io.sockets.sockets.size : 0; }
+const connectionCount = () => io.sockets.sockets.size;
+const emitToUser = (uid, event, payload) => io.to(`user:${uid}`).emit(event, payload);
+const emitToAdmins = (event, payload) => io.to('admin').emit(event, payload);
+const close = () => io.close();
 
-function emitToUser(uid, event, payload) { if (io) io.to(`user:${uid}`).emit(event, payload); }
-function emitToAdmins(event, payload) { if (io) io.to('admin').emit(event, payload); }
-
-module.exports = { init, onConnection, attachProfile, disconnectUser, connectionCount, emitToUser, emitToAdmins, get io() { return io; }, errPayload };
+module.exports = { init, onConnection, attachProfile, disconnectUser, connectionCount, emitToUser, emitToAdmins, close };

@@ -130,7 +130,7 @@ function createSearch(game, { deadline }) {
     return scored;
   }
 
-  return { root, quiesceAt: (d) => quiesce(-Infinity, Infinity, d), get nodes() { return nodes; }, get aborted() { return aborted; } };
+  return { root, quiesceAt: (d) => quiesce(-Infinity, Infinity, d) };
 }
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];

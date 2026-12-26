@@ -1,5 +1,5 @@
 /* Ana sayfa hareketi: imlece göre eğilen kartlar ve kaydırdıkça beliren bölümler. Azaltılmış hareket ayarında durur. */
-import { qsa, prefersReducedMotion } from '../core/dom.js?v=7';
+import { qsa, prefersReducedMotion } from '../core/dom.js?v=8';
 
 /** Fare ile üzerine gelinen kart imlece doğru hafifçe eğilir; ışık imleci izler. */
 export function initTilt() {
@@ -21,7 +21,7 @@ export function initTilt() {
 
 /** Ekranın altında kalan bölümler, kaydırınca bir kez belirir. İlk ekranda görünenlere dokunulmaz. */
 export function initReveal() {
-  if (prefersReducedMotion() || !('IntersectionObserver' in window)) return;
+  if (prefersReducedMotion()) return;
   const io = new IntersectionObserver((list) => {
     for (const e of list) if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
   }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 });

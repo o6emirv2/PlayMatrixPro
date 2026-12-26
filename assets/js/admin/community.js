@@ -1,15 +1,15 @@
 /* Yönetim: sohbet ve şikâyetler, destek talepleri, duyurular. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { toast, avatar } from '../core/ui.js?v=7';
-import { A, page, card, grid, table, chip, empty, when, ago, run, action, field, num, toggle, bind, touch, saveBar, paintIf, minute } from './kit.js?v=7';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { toast, avatar } from '../core/ui.js?v=8';
+import { A, page, card, grid, table, chip, empty, when, ago, run, action, field, num, toggle, bind, touch, saveBar, paintIf, minute } from './kit.js?v=8';
 
 const userLink = (uid, name) => h('a', { class: 'ad-link', href: `#/users/${encodeURIComponent(uid)}` }, name || uid);
 /** Uzun akış kutuları: yenilemede kullanıcının kaydırdığı yer korunur. */
 function keepScroll(el, fn) { const top = el.scrollTop; fn(); el.scrollTop = top; }
 
 /* ============================== SOHBET VE ŞİKÂYETLER ============================== */
-const SCOPE = { global: 'Genel sohbet', dm: 'Özel mesaj', profile: 'Profil', game: 'Oyun' };
+const SCOPE = { global: 'Genel sohbet', profile: 'Profil' };
 const VERDICT = { dismiss: 'Yoksayıldı', mute: 'Susturuldu', ban: 'Yasaklandı', delete: 'Mesaj silindi' };
 
 export async function renderChat(ctx) {
@@ -17,24 +17,25 @@ export async function renderChat(ctx) {
   let tab = 'open'; let open = []; let closed = null;
 
   function report(rep) {
-    const target = rep.target?.uid;
-    const settle = (label, act, { extra = {}, confirm = null, variant = 'btn-line' } = {}) => action(label, { variant, confirm, ok: 'Şikâyet kapatıldı', after: () => { ctx.refreshPending(); return load(); },
-      call: () => api.post(`/api/admin/reports/${rep.id}/resolve`, { action: act, target: target || undefined, messageId: rep.messageId || undefined, ...extra }) });
+    const target = rep.target.uid;
+    const reload = () => { ctx.refreshPending(); return load(); };
+    const settle = (label, act, { minutes, confirm = null, variant = 'btn-line' } = {}) => action(label, { variant, confirm, ok: 'Şikâyet kapatıldı', after: reload,
+      call: () => api.post(`/api/admin/reports/${rep.id}/resolve`, { action: act, minutes }).catch((error) => { if (error.status === 409) reload(); throw error; }) }); // 409: başka bir yönetici kapatmış
     const done = rep.status === 'resolved';
     return h('li', { class: 'ad-report', data: { tone: done ? 'support' : 'crash' } },
       h('div', { class: 'ad-report-head' }, h('span', { class: 'ad-ico', 'aria-hidden': 'true' }, icon('flag')),
-        h('div', {}, h('p', {}, userLink(rep.reporter?.uid, rep.reporter?.username || 'Oyuncu'), ' şikâyet etti: ', userLink(target, rep.target?.username || 'oyuncu')),
-          h('small', {}, `${rep.reason || 'Şikâyet'}, ${ago(rep.at)}`)),
+        h('div', {}, h('p', {}, userLink(rep.reporter.uid, rep.reporter.username), ' şikâyet etti: ', userLink(target, rep.target.username)),
+          h('small', {}, `${rep.reason}, ${ago(rep.at)}`)),
         chip(SCOPE[rep.scope] || 'Diğer')),
       rep.text ? h('blockquote', { class: 'ad-quote' }, rep.text) : null,
       done
-        ? h('p', { class: 'ad-hint' }, `Karar: ${VERDICT[rep.action] || VERDICT[String(rep.note || '').split(':')[0]] || 'Kapatıldı'}${rep.action && rep.note ? `, ${rep.note}` : ''}. ${when(rep.resolvedAt)}, ${rep.resolvedBy?.email || 'yönetici'}`)
+        ? h('p', { class: 'ad-hint' }, `Karar: ${VERDICT[rep.action] || VERDICT[rep.note] || 'Kapatıldı'}${rep.action && rep.note ? `, ${rep.note}` : ''}. ${when(rep.resolvedAt)}, ${rep.resolvedBy.email}`) // 5.0 ve öncesinde karar "note" alanındaydı
         : h('div', { class: 'ad-row' },
           settle('Yoksay', 'dismiss', { variant: 'btn-ghost' }),
           rep.messageId && rep.scope === 'global' ? settle('Mesajı sil', 'delete') : null,
-          target ? settle('1 saat sustur', 'mute', { extra: { minutes: 60 } }) : null,
-          target ? settle('24 saat sustur', 'mute', { extra: { minutes: 1440 } }) : null,
-          target ? settle('Yasakla', 'ban', { variant: 'btn-danger', confirm: { title: 'Hesabı yasakla', body: `${rep.target?.username || 'Oyuncu'} süresiz yasaklanacak ve oturumları kapatılacak.`, confirmText: 'Yasakla', danger: true } }) : null));
+          settle('1 saat sustur', 'mute', { minutes: 60 }),
+          settle('24 saat sustur', 'mute', { minutes: 1440 }),
+          settle('Yasakla', 'ban', { variant: 'btn-danger', confirm: { title: 'Hesabı yasakla', body: `${rep.target.username} süresiz yasaklanacak ve oturumları kapatılacak.`, confirmText: 'Yasakla', danger: true } })));
   }
   function paintReports() {
     count.hidden = !open.length; count.textContent = String(open.length);
@@ -68,7 +69,7 @@ export async function renderChat(ctx) {
 
   const words = h('textarea', { class: 'input ad-input', rows: '4', placeholder: 'Her satıra bir kelime' });
   words.addEventListener('input', () => { A.draft.chat.bannedWords = words.value.split('\n').map((w) => w.trim()).filter(Boolean); touch('chat'); });
-  bind('chat', words, () => { words.value = (A.draft.chat.bannedWords || []).join('\n'); });
+  bind('chat', words, () => { words.value = A.draft.chat.bannedWords.join('\n'); });
   return page('Sohbet ve şikâyetler', 'Şikâyet kuyruğu, genel sohbet akışı ve sohbet kuralları. Hakaret ve bağlantı filtresi her mesajda kendiliğinden uygulanır.',
     h('div', { class: 'ad-split' },
       card('Şikâyetler', reportsBox, { tone: 'crash', icon: 'flag', actions: tabs }),
@@ -108,14 +109,14 @@ export async function renderSupport(ctx) {
 
   function paintList() {
     paintIf(list, [tickets.map((t) => [t.id, t.status, t.updatedAt]), current?.id, minute()], () => (tickets.length ? h('ul', {}, tickets.map((t) => {
-      const last = t.messages?.[t.messages.length - 1];
+      const last = t.messages[t.messages.length - 1];
       return h('li', {}, h('button', { class: `ad-ticket ${t.id === current?.id ? 'is-on' : ''}`, type: 'button', 'aria-current': t.id === current?.id ? 'true' : null, data: { id: t.id }, on: { click: () => openTicket(t) } },
-        h('span', { class: `ad-ticket-dot is-${t.status}`, title: TICKET[t.status]?.[0] || '' }),
-        h('span', { class: 'ad-ticket-main' }, h('b', {}, t.subject), h('small', {}, `${t.username || 'Oyuncu'}, ${t.category}`), last ? h('span', { class: 'ad-ticket-last' }, `${last.from === 'admin' ? 'Sen: ' : ''}${last.text}`) : null),
+        h('span', { class: `ad-ticket-dot is-${t.status}`, title: TICKET[t.status][0] }),
+        h('span', { class: 'ad-ticket-main' }, h('b', {}, t.subject), h('small', {}, `${t.username}, ${t.category}`), h('span', { class: 'ad-ticket-last' }, `${last.from === 'admin' ? 'Destek: ' : ''}${last.text}`)),
         h('time', {}, ago(t.updatedAt))));
     })) : empty(status === 'active' ? 'Aktif talep yok. Yeni talepler burada anında görünür.' : 'Bu süzgeçte talep yok.', 'inbox')));
   }
-  const messages = (t) => h('ol', { class: 'ad-thread' }, (t.messages || []).map((m) => h('li', { class: m.from === 'admin' ? 'is-admin' : '' }, h('p', {}, m.text), h('small', {}, `${m.from === 'admin' ? (m.by || 'Destek') : (t.username || 'Oyuncu')}, ${when(m.at)}`))));
+  const messages = (t) => h('ol', { class: 'ad-thread' }, t.messages.map((m) => h('li', { class: m.from === 'admin' ? 'is-admin' : '' }, h('p', {}, m.text), h('small', {}, `${m.from === 'admin' ? m.by : t.username}, ${when(m.at)}`))));
 
   /** Yanıt ya da durum değişikliğinden sonra: yazışma, liste ve menüdeki bekleyen sayacı birlikte tazelenir. */
   function changed(ticket) { paintTicket({ ...current, ...ticket }, true); load().catch(() => null); ctx.refreshPending(); }
@@ -123,7 +124,7 @@ export async function renderSupport(ctx) {
   let thread = null; let head = null; let foot = null; let shownKey = '';
   /** Açık talebi çizer. Aynı talep tazelenince yazılmakta olan yanıt korunur. */
   function paintTicket(t, same) {
-    const key = JSON.stringify([t.status, t.messages?.length, t.updatedAt]);
+    const key = JSON.stringify([t.status, t.updatedAt]);
     if (same && key === shownKey) return;
     const wasClosed = current?.status === 'closed';
     shownKey = key; current = t;
@@ -134,8 +135,8 @@ export async function renderSupport(ctx) {
     }
     replace(head,
       h('button', { class: 'icon-btn ad-pane-back', type: 'button', 'aria-label': 'Listeye dön', on: { click: closeTicket } }, icon('arrow-left')),
-      h('div', { class: 'ad-pane-title' }, h('h2', {}, t.subject), h('p', {}, userLink(t.uid, t.username), t.email ? `, ${t.email}` : '', `, ${t.category}, ${when(t.createdAt)}`)),
-      chip(...(TICKET[t.status] || [t.status])),
+      h('div', { class: 'ad-pane-title' }, h('h2', {}, t.subject), h('p', {}, userLink(t.uid, t.username), `${t.email ? `, ${t.email}` : ''}, ${t.category}, ${when(t.createdAt)}`)),
+      chip(...TICKET[t.status]),
       t.status === 'closed' ? status2('open', 'Yeniden aç', 'Talep yeniden açıldı', { icon: 'rotate-ccw' }) : status2('closed', 'Kapat', 'Talep kapatıldı', { icon: 'check' }));
     replace(thread, messages(t));
     thread.scrollTop = thread.scrollHeight;

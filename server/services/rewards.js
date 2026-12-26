@@ -1,9 +1,7 @@
 'use strict';
 /**
- * Ödüller:
- *  - Kayıt ödülü: profil oluşturulurken (users.createProfile) tek işlemde verilir.
- *  - E-posta doğrulama ödülü: Firebase Auth'ta e-posta doğrulandığında bir kez verilir.
- *  - Haftalık aktiflik ödülü: her Pazartesi 00:00 (TSİ) bir önceki haftanın en çok MC harcayan ilk 3 oyuncusuna.
+ * Ödüller: kayıt (profil oluşturulurken), e-posta doğrulama (kullanıcı başına bir kez),
+ * haftalık aktiflik (Pazartesi 00:00 TSİ sıfırlanır, önceki haftanın ilk 3'üne ödül).
  */
 const fb = require('../config/firebase');
 const { fail } = require('../lib/errors');
@@ -11,6 +9,7 @@ const log = require('../lib/logger').child('rewards');
 const time = require('../lib/time');
 const users = require('./users');
 const economy = require('./economy');
+const feed = require('./feed');
 const notifications = require('./notifications');
 const { configService } = require('./configService');
 
@@ -18,8 +17,7 @@ function db() { const s = fb.get(); if (!s.db) throw fail(503, 'SERVICE_UNAVAILA
 
 /** Doğrulama Firebase Auth kaydından teyit edilir; ödül tek seferliktir. */
 async function claimEmailBonus(uid) {
-  const s = fb.get();
-  const record = await s.auth.getUser(uid);
+  const record = await fb.get().auth.getUser(uid);
   if (!record.emailVerified) throw fail(403, 'EMAIL_NOT_VERIFIED');
   const amount = configService.get().rewards.emailVerify;
   const userRef = db().collection('users').doc(uid);
@@ -47,82 +45,90 @@ async function claimEmailBonus(uid) {
   return result;
 }
 
-/** Bir haftanın sıralamasını döndürür (yasaklı hesaplar hariç). */
-async function weeklyStandings(weekKey, limit = 10) {
-  const snap = await db().collection('weekly').doc(weekKey).collection('players').orderBy('wagered', 'desc').limit(Math.min(50, limit + 10)).get();
-  const rows = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
-  // henüz diske yazılmamış birikimleri ekle
-  const pending = economy.weekly.pendingFor(weekKey);
-  for (const p of pending) {
-    const row = rows.find((r) => r.uid === p.uid);
-    if (row) { row.wagered = Number(row.wagered || 0) + p.wagered; row.games = Number(row.games || 0) + p.games; }
-    else rows.push({ uid: p.uid, wagered: p.wagered, games: p.games, username: p.username, avatar: p.avatar, frame: p.frame, level: p.level });
+/** Bir haftanın sıralaması; silinmiş ve yasaklı hesaplar yer almaz. */
+async function weeklyStandings(weekKey, limit) {
+  const snap = await db().collection('weekly').doc(weekKey).collection('players').orderBy('wagered', 'desc').limit(limit + 10).get();
+  const totals = new Map(snap.docs.map((d) => { const { wagered = 0, games = 0, updatedAt = 0 } = d.data(); return [d.id, { uid: d.id, wagered, games, updatedAt }]; }));
+  // Henüz veritabanına yazılmamış birikimler
+  for (const p of economy.weekly.pendingFor(weekKey)) {
+    const row = totals.get(p.uid) || { uid: p.uid, wagered: 0, games: 0, updatedAt: Date.now() };
+    totals.set(p.uid, { ...row, wagered: row.wagered + p.wagered, games: row.games + p.games });
   }
-  rows.sort((a, b) => Number(b.wagered || 0) - Number(a.wagered || 0) || Number(a.updatedAt || 0) - Number(b.updatedAt || 0));
-  const profiles = await users.getMany(rows.slice(0, limit + 10).map((r) => r.uid));
+  const rows = [...totals.values()].sort((a, b) => b.wagered - a.wagered || a.updatedAt - b.updatedAt).slice(0, limit + 10);
+  const profiles = await users.getMany(rows.map((r) => r.uid));
   return rows
-    .filter((r) => { const u = profiles.get(r.uid); return !u || !users.isBanned(u); })
+    .filter(({ uid }) => profiles.has(uid) && !users.isBanned(profiles.get(uid)))
     .slice(0, limit)
-    .map((r, i) => {
-      const u = profiles.get(r.uid);
-      const pub = u ? users.publicProfile(u) : null;
-      return { rank: i + 1, uid: r.uid, username: pub?.username || r.username || 'Oyuncu', avatar: pub?.avatar || r.avatar || 'e01', frame: pub?.frame ?? r.frame ?? 0, level: pub?.level || r.level || 1, wagered: Math.trunc(r.wagered || 0), games: Math.trunc(r.games || 0) };
+    .map(({ uid, wagered, games }, i) => {
+      const { username, avatar, frame, level } = users.publicProfile(profiles.get(uid));
+      return { rank: i + 1, uid, username, avatar, frame, level, wagered, games };
     });
 }
 
-/** Önceki haftanın ödüllerini (bir kez) dağıtır. Admin elle de tetikleyebilir. */
-async function distributeWeekly(weekKey = time.previousWeekKey(), { actor = null, force = false } = {}) {
+/**
+ * Bir haftanın ödüllerini dağıtır. Kazananlar ilk denemede kesinleşip kaydedilir: dağıtım yarıda kalırsa
+ * sonraki deneme aynı listeyle sürer ve daha önce ödenen oyuncuya ikinci kez ödeme yapılmaz.
+ */
+async function distributeWeekly(weekKey, { actor = null } = {}) {
   const cfg = configService.get().rewards.weekly;
-  if (!cfg.enabled && !force) return { skipped: true, reason: 'disabled' };
+  if (!cfg.enabled) return { skipped: true, reason: 'disabled' };
   await economy.weekly.flush();
-  const docRef = db().collection('weeklyRewards').doc(weekKey);
-  let claimed = false;
+  const ref = db().collection('weeklyRewards').doc(weekKey);
+  let skipped = '';
+  let winners = null;
   await db().runTransaction(async (tx) => {
-    const snap = await tx.get(docRef);
-    if (snap.exists && snap.data().status === 'done') return;
-    if (snap.exists && snap.data().status === 'running' && Date.now() - Number(snap.data().startedAt || 0) < 10 * 60000) return;
-    tx.set(docRef, { weekKey, status: 'running', startedAt: Date.now(), actor: actor ? { uid: actor.uid, email: actor.email } : null });
-    claimed = true;
+    const current = (await tx.get(ref)).data();
+    skipped = '';
+    winners = current?.winners || null;
+    if (current?.status === 'done') { skipped = 'done'; return; }
+    if (current?.status === 'running' && Date.now() - current.startedAt < 10 * 60000) { skipped = 'running'; return; }
+    tx.set(ref, { weekKey, status: 'running', startedAt: Date.now(), actor: actor && { uid: actor.uid, email: actor.email } }, { merge: true });
   });
-  if (!claimed) return { skipped: true, reason: 'already-distributed' };
-  const standings = await weeklyStandings(weekKey, 10);
-  const winners = [];
-  for (const row of standings) {
-    if (winners.length >= 3) break;
-    if (row.wagered < cfg.minWager) continue;
-    const rank = winners.length + 1;
-    const amount = cfg.prizes[rank - 1] || 0;
-    if (amount <= 0) { winners.push({ ...row, rank, amount: 0 }); continue; }
-    try {
-      const r = await economy.credit({ uid: row.uid, amount, reason: 'weekly_reward', key: `weekly_${weekKey}_${rank}`, meta: { weekKey, rank, wagered: row.wagered } });
-      winners.push({ ...row, rank, amount, duplicate: r.duplicate });
-      if (!r.duplicate) require('./feed').weeklyPrize({ uid: row.uid, rank, amount });
-      if (!r.duplicate) notifications.push(row.uid, { type: 'reward', title: `Haftanın ${rank}. oyuncusu sensin`, body: `${weekKey} haftası aktiflik ödülü olarak ${amount.toLocaleString('tr-TR')} MC hesabına eklendi.` }).catch(() => null);
-    } catch (error) { log.error('Haftalık ödül verilemedi', { weekKey, uid: row.uid, error }); }
+  if (skipped) return { skipped: true, reason: skipped };
+  if (!winners) {
+    const eligible = (await weeklyStandings(weekKey, 10)).filter((row) => row.wagered >= cfg.minWager).slice(0, 3);
+    winners = eligible.map((row) => ({ ...row, amount: cfg.prizes[row.rank - 1] || 0 }));
+    await ref.update({ winners });
   }
-  await docRef.set({ weekKey, status: 'done', finishedAt: Date.now(), winners, actor: actor ? { uid: actor.uid, email: actor.email } : null }, { merge: true });
+  for (const { uid, rank, amount, wagered } of winners) {
+    if (amount > 0) await payWeekly(weekKey, { uid, rank, amount, wagered });
+  }
+  await ref.update({ status: 'done', finishedAt: Date.now() });
   log.info('Haftalık ödüller dağıtıldı', { weekKey, winners: winners.map((w) => ({ uid: w.uid, rank: w.rank, amount: w.amount })) });
   return { weekKey, winners };
 }
 
-async function weeklyHistory(limit = 8) {
-  const snap = await db().collection('weeklyRewards').orderBy('weekKey', 'desc').limit(limit).get();
-  return snap.docs.map((d) => d.data());
+async function payWeekly(weekKey, { uid, rank, amount, wagered }) {
+  try {
+    const paid = await economy.credit({ uid, amount, reason: 'weekly_reward', key: `weekly_${weekKey}_${rank}`, meta: { weekKey, rank, wagered } });
+    if (paid.duplicate) return;
+  } catch (error) {
+    if (error.status !== 404) throw error; // zamanlayıcı yeniden dener
+    log.warn('Haftalık ödülün sahibi hesabını silmiş', { weekKey, uid });
+    return;
+  }
+  feed.weeklyPrize({ uid, rank, amount });
+  notifications.push(uid, { type: 'reward', title: `Haftanın ${rank}. oyuncusu sensin`, body: `${weekKey} haftası aktiflik ödülü olarak ${amount.toLocaleString('tr-TR')} MC hesabına eklendi.` }).catch(() => null);
 }
 
-let timer = null;
+async function weeklyHistory(limit) {
+  const snap = await db().collection('weeklyRewards').orderBy('weekKey', 'desc').limit(limit).get();
+  return snap.docs.map((d) => ({ winners: [], ...d.data() }));
+}
+
+/** Biten haftanın ödüllerini kendiliğinden dağıtır; dağıtılmış hafta için veritabanına yeniden sorulmaz. */
 function startScheduler() {
-  if (timer) return;
+  let settled = '';
   const tick = async () => {
-    try {
-      const prev = time.previousWeekKey();
-      const snap = await db().collection('weeklyRewards').doc(prev).get();
-      if (!snap.exists || snap.data().status !== 'done') await distributeWeekly(prev);
-    } catch (error) { if (error.status !== 503) log.error('Haftalık ödül zamanlayıcısı hatası', error); }
+    const week = time.previousWeekKey();
+    if (week === settled) return;
+    const snap = await db().collection('weeklyRewards').doc(week).get();
+    if (snap.data()?.status === 'done') settled = week;
+    else await distributeWeekly(week);
   };
-  setTimeout(tick, 20000).unref();
-  timer = setInterval(tick, 5 * 60000);
-  timer.unref();
+  const run = () => tick().catch((error) => log.error('Haftalık ödüller dağıtılamadı, yeniden denenecek', error));
+  setTimeout(run, 20000).unref();
+  setInterval(run, 5 * 60000).unref();
 }
 
 module.exports = { claimEmailBonus, weeklyStandings, distributeWeekly, weeklyHistory, startScheduler };

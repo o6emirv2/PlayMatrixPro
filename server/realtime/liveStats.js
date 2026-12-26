@@ -7,11 +7,7 @@ const providers = new Map();
 function register(name, fn) { providers.set(name, fn); }
 
 function summary() {
-  const games = {};
-  for (const [name, fn] of providers) {
-    try { games[name] = fn(); } catch { games[name] = null; }
-  }
-  return { online: presence.count(), games, at: Date.now() };
+  return { online: presence.count(), games: Object.fromEntries([...providers].map(([name, fn]) => [name, fn()])) };
 }
 
 module.exports = { register, summary };

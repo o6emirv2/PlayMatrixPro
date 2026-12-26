@@ -50,7 +50,7 @@ async function ensureIndexes({ projectId, databaseId = '(default)', getToken, in
   const out = { created: 0, existing: 0, failed: 0, reason: '' };
   if (!projectId || !indexes.length) return out;
   let token;
-  try { token = await getToken(); } catch (error) { out.failed = indexes.length; out.reason = 'TOKEN'; return out; }
+  try { token = await getToken(); } catch { out.failed = indexes.length; out.reason = 'TOKEN'; return out; }
   for (const idx of indexes) {
     const url = `${API}/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/collectionGroups/${encodeURIComponent(idx.collectionGroup)}/indexes`;
     const r = await call(fetchImpl, token, 'POST', url, { queryScope: idx.queryScope || 'COLLECTION', fields: idx.fields });

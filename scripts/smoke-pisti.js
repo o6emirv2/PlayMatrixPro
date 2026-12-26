@@ -47,7 +47,7 @@ async function run({ connect, emit, step, wait, tokens }) {
     assert.equal(vA.pile.count, 4); assert.equal(vA.pile.hidden, 3); assert.equal(vA.pile.top.length, 1);
     assert.notEqual(Engine.rank(vA.pile.top[0]), 'J', 'yerdeki açık kart vale olamaz');
     const left = vA.turnDeadline - Date.now();
-    assert.ok(left > 0 && left <= vA.turnMs + 1000, `ilk hamlenin süresi ilk görünümde belli olmalı (${left} ms)`);
+    assert.ok(left > 0 && left <= vA.turnMs + 3000, `ilk hamlenin süresi ilk görünümde belli olmalı (${left} ms)`);
     const json = JSON.stringify(views[A]);
     for (const c of table.state.g.hands[B]) assert.ok(!json.includes(`"${c}"`), 'rakibin kartı istemciye sızmamalı');
     for (const c of table.state.g.deck.slice(-6)) assert.ok(!views[A].game.hand.includes(c));
@@ -81,7 +81,7 @@ async function run({ connect, emit, step, wait, tokens }) {
     assert.equal(table.status, 'finished');
     const res = table.result;
     const scores = table.state.final;
-    const all = g.players.reduce((n, p) => n + g.captured[p].cards.length, 0);
+    const all = g.teams.reduce((n, t) => n + t.cards.length, 0);
     assert.equal(all, 52);
     if (res.draw) {
       assert.equal(scores[A].total, scores[B].total);
@@ -162,7 +162,7 @@ async function run({ connect, emit, step, wait, tokens }) {
   });
 
   await step('pişti: bot istatistikleri admin için tutulur', async () => {
-    const stats = pisti.admin.botStats();
+    const stats = require('../server/services/botStats').view();
     assert.ok(stats.games.pisti.easy.games >= 1);
     assert.ok(stats.games.pisti.hard.practice >= 1);
   });

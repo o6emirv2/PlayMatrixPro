@@ -19,7 +19,6 @@ const sessions = new Map();
 const events = new EventEmitter(); // 'end' { token, reason }: oturum bitti; canlı yönetim odasındaki soketler çıkarılır
 const failures = new TtlMap({ ttlMs: 15 * 60000, max: 10000 });
 const MAX_FAILURES = 5;
-const DEV_PASSWORD_HASH = 'dev-only';
 
 /* ---------- scrypt yardımcıları ---------- */
 function hashSecret(secret, { N = 16384, r = 8, p = 1 } = {}) {
@@ -39,82 +38,68 @@ function verifySecret(secret, stored) {
   } catch { return false; }
 }
 
-function devFallback(kind, input) {
-  if (env.isProduction || !env.devAuth) return false;
-  return kind === 'password' ? input === 'dev-admin' : input === '000000';
-}
+const configured = () => env.devAuth || !!(env.admin.passwordHash && env.admin.pinHash);
 
-function configured() {
-  if (!env.isProduction && env.devAuth) return true;
-  return !!(env.admin.passwordHash && env.admin.pinHash);
+/** Yalnızca geliştirme ortamında, hash tanımlı değilse sabit değerler geçerlidir. */
+function secretMatches(kind, value) {
+  const stored = kind === 'password' ? env.admin.passwordHash : env.admin.pinHash;
+  if (stored) return verifySecret(value, stored);
+  return env.devAuth && value === (kind === 'password' ? 'dev-admin' : '000000');
 }
 
 /* ---------- kimlik ---------- */
-function isAdminIdentity(decoded) {
-  if (!decoded) return false;
-  const uid = String(decoded.uid || '');
-  const email = String(decoded.email || '').toLowerCase();
-  if (uid && env.admin.uids.includes(uid)) return true;
-  if (email && decoded.email_verified !== false && env.admin.emails.includes(email)) return true;
-  if (!env.isProduction && env.devAuth && uid.startsWith('admin')) return true;
-  return false;
+function isAdminIdentity({ uid, email, email_verified: verified }) {
+  if (env.admin.uids.includes(uid)) return true;
+  if (email && verified !== false && env.admin.emails.includes(email.toLowerCase())) return true;
+  return env.devAuth && uid.startsWith('admin');
 }
 
-function lockKey(kind, value) { return `${kind}:${value}`; }
-function isLocked(uid, ip) {
-  return (failures.get(lockKey('uid', uid)) || 0) >= MAX_FAILURES || (failures.get(lockKey('ip', ip)) || 0) >= MAX_FAILURES * 2;
+const failuresOf = (key) => failures.get(key) || 0;
+function assertUnlocked(uid, ip) {
+  if (failuresOf(`uid:${uid}`) >= MAX_FAILURES || failuresOf(`ip:${ip}`) >= MAX_FAILURES * 2) throw fail(429, 'TOO_MANY_ATTEMPTS', 'Çok fazla hatalı deneme. 15 dakika sonra tekrar dene.');
 }
-function addFailure(uid, ip) {
-  for (const k of [lockKey('uid', uid), lockKey('ip', ip)]) failures.set(k, (failures.get(k) || 0) + 1);
-}
-function clearFailures(uid) { failures.delete(lockKey('uid', uid)); }
 
 /* ---------- adımlar ---------- */
 function start(decoded, ip) {
   if (!configured()) throw fail(503, 'SERVICE_UNAVAILABLE', 'Admin şifreleri sunucuda tanımlı değil (ADMIN_PASSWORD_HASH / ADMIN_PIN_HASH).');
   if (!isAdminIdentity(decoded)) {
-    audit.record('admin.login.denied', { actor: { uid: decoded?.uid, email: decoded?.email }, ip, details: { reason: 'not-admin' } });
+    audit.record('admin.login.denied', { actor: decoded, ip });
+    audit.runtimeEvent('warn', 'admin', `Yetkisiz hesap yönetici girişi denedi: ${decoded.email || decoded.uid} (${ip})`);
     throw fail(403, 'FORBIDDEN', 'Bu hesap yönetici olarak tanımlı değil.');
   }
-  if (isLocked(decoded.uid, ip)) throw fail(429, 'TOO_MANY_ATTEMPTS', 'Çok fazla hatalı deneme. 15 dakika sonra tekrar dene.');
+  assertUnlocked(decoded.uid, ip);
   const ticket = crypto.randomBytes(24).toString('hex');
-  tickets.set(ticket, { uid: decoded.uid, email: decoded.email || '', stage: 'password', ip });
-  const email = String(decoded.email || '');
-  return { ticket, email: email.replace(/^(.{2}).*(@.*)$/, '$1•••$2'), next: 'password' };
+  tickets.set(ticket, { uid: decoded.uid, stage: 'password' });
+  return { ticket };
 }
 
-function step(decoded, ip, ticketId, kind, value) {
-  const t = tickets.get(String(ticketId || ''));
+/** kind: 'password' | 'pin' */
+function step(decoded, ip, ticket, kind, value) {
+  const t = tickets.get(ticket);
   if (!t || t.uid !== decoded.uid || t.stage !== kind) throw fail(401, 'AUTH_INVALID', 'Güvenlik adımı geçersiz veya süresi doldu. Baştan başla.');
-  if (isLocked(decoded.uid, ip)) throw fail(429, 'TOO_MANY_ATTEMPTS', 'Çok fazla hatalı deneme. 15 dakika sonra tekrar dene.');
-  const stored = kind === 'password' ? env.admin.passwordHash : env.admin.pinHash;
-  const ok = (stored && stored !== DEV_PASSWORD_HASH && verifySecret(value, stored)) || (!stored && devFallback(kind, String(value || '')));
-  if (!ok) {
-    addFailure(decoded.uid, ip);
-    audit.record('admin.login.failed', { actor: { uid: decoded.uid, email: decoded.email }, ip, details: { step: kind } });
-    const left = Math.max(0, MAX_FAILURES - (failures.get(lockKey('uid', decoded.uid)) || 0));
+  assertUnlocked(decoded.uid, ip);
+  if (!secretMatches(kind, value)) {
+    for (const key of [`uid:${decoded.uid}`, `ip:${ip}`]) failures.set(key, failuresOf(key) + 1);
+    audit.record('admin.login.failed', { actor: decoded, ip, details: { step: kind } });
+    audit.runtimeEvent('warn', 'admin', `Yönetici girişinde hatalı ${kind === 'password' ? 'şifre' : 'PIN'}: ${decoded.email || decoded.uid} (${ip})`);
+    const left = Math.max(0, MAX_FAILURES - failuresOf(`uid:${decoded.uid}`));
     throw fail(403, 'FORBIDDEN', left ? `${kind === 'password' ? 'Şifre' : 'PIN'} hatalı. Kalan deneme: ${left}.` : 'Çok fazla hatalı deneme. 15 dakika kilitlendi.');
   }
-  if (kind === 'password') {
-    t.stage = 'pin';
-    tickets.set(ticketId, t);
-    return { ticket: ticketId, next: 'pin' };
-  }
-  tickets.delete(ticketId);
-  clearFailures(decoded.uid);
+  if (kind === 'password') { tickets.set(ticket, { ...t, stage: 'pin' }); return { ticket }; }
+  tickets.delete(ticket);
+  failures.delete(`uid:${decoded.uid}`);
   const token = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
   const session = { token, uid: decoded.uid, email: decoded.email || '', ip, createdAt: now, lastSeen: now, expiresAt: now + env.admin.sessionHours * 3600000 };
   sessions.set(token, session);
-  audit.record('admin.login.success', { actor: { uid: decoded.uid, email: decoded.email }, ip });
-  return { sessionToken: token, expiresAt: session.expiresAt, idleMinutes: env.admin.idleMinutes };
+  audit.record('admin.login.success', { actor: decoded, ip });
+  return { sessionToken: token, expiresAt: session.expiresAt };
 }
 
 function validate(token, decoded) {
-  const s = sessions.get(String(token || ''));
-  if (!s) return null;
+  const s = sessions.get(token);
   const now = Date.now();
-  if (s.uid !== decoded?.uid) return null; // başka hesabın denemesi, sahibinin oturumunu düşürmesin
+  if (!s || s.uid !== decoded.uid) return null; // başka hesabın denemesi, sahibinin oturumunu düşürmesin
   if (expired(s, now)) { end(s.token, 'expired'); return null; }
   s.lastSeen = now;
   return s;
@@ -122,8 +107,11 @@ function validate(token, decoded) {
 
 const expired = (s, now) => s.expiresAt < now || now - s.lastSeen > env.admin.idleMinutes * 60000;
 function end(token, reason) { if (sessions.delete(token)) events.emit('end', { token, reason }); }
-function logout(token) { end(String(token || ''), 'logout'); }
-function activeSessions() { const now = Date.now(); return [...sessions.values()].filter((s) => s.expiresAt > now).map((s) => ({ email: s.email, ip: s.ip, createdAt: s.createdAt, lastSeen: s.lastSeen, expiresAt: s.expiresAt })); }
+function logout(token) { end(token, 'logout'); }
+function activeSessions() {
+  const now = Date.now();
+  return [...sessions.values()].filter((s) => !expired(s, now)).map(({ email, ip, createdAt, lastSeen, expiresAt }) => ({ email, ip, createdAt, lastSeen, expiresAt }));
+}
 
 setInterval(() => { const now = Date.now(); for (const [k, s] of sessions) if (expired(s, now)) end(k, 'expired'); }, 60000).unref();
 

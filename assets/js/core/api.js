@@ -1,5 +1,5 @@
 /* Sunucu API istemcisi: Bearer token ekler, hataları { error, message } biçiminde fırlatır. */
-import { resolveApiBase, timeoutSignal } from './config.js?v=7';
+import { resolveApiBase, timeoutSignal } from './config.js?v=8';
 
 let tokenProvider = async () => null;
 let adminSessionProvider = () => null;
@@ -11,10 +11,10 @@ export function setAdminSessionProvider(fn) { adminSessionProvider = fn; }
 /** Ağ etkinliği göstergesi için: istek başlarken +1, biterken -1 bildirilir. */
 export function setActivityHook(fn) { activityHook = fn; }
 /** Oturum geçersizleştiğinde (401/ACCOUNT_BANNED) dinleyicilere haber verir. */
-export function onAuthError(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export function onAuthError(fn) { listeners.add(fn); }
 
-export class ApiError extends Error {
-  constructor(status, code, message, data) { super(message); this.status = status; this.code = code; this.data = data; }
+class ApiError extends Error {
+  constructor(status, code, message, path) { super(message); this.status = status; this.code = code; this.path = path; }
 }
 
 const NETWORK_MESSAGE = 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.';
@@ -44,8 +44,7 @@ async function send(method, path, body, { auth = true, timeout = 20000, retries 
       if (!res.ok || data.ok === false) {
         // Sunucu yeniden başlarken barındırıcının döndürdüğü 502/503/504: okuma isteklerinde kısa aralıkla yinele
         if (!data.error && res.status >= 502 && res.status <= 504 && attempt < retries) { await pause(attempt); continue; }
-        const err = new ApiError(res.status, data.error || 'HTTP_' + res.status, data.message || (res.status >= 502 ? 'Sunucu şu an yanıt vermiyor. Birkaç saniye sonra tekrar dene.' : 'İşlem tamamlanamadı.'), data);
-        err.path = path;
+        const err = new ApiError(res.status, data.error || 'HTTP_' + res.status, data.message || (res.status >= 502 ? 'Sunucu şu an yanıt vermiyor. Birkaç saniye sonra tekrar dene.' : 'İşlem tamamlanamadı.'), path);
         if (res.status === 401 || data.error === 'ACCOUNT_BANNED') listeners.forEach((fn) => { try { fn(err); } catch (_) { /* yoksay */ } });
         throw err;
       }
@@ -56,13 +55,12 @@ async function send(method, path, body, { auth = true, timeout = 20000, retries 
       if (attempt < retries) await pause(attempt);
     }
   }
-  throw new ApiError(0, 'NETWORK', ['TimeoutError', 'AbortError'].includes(lastError?.name) ? 'Sunucu zamanında yanıt vermedi. Tekrar dene.' : NETWORK_MESSAGE);
+  throw new ApiError(0, 'NETWORK', ['TimeoutError', 'AbortError'].includes(lastError?.name) ? 'Sunucu zamanında yanıt vermedi. Tekrar dene.' : NETWORK_MESSAGE, path);
 }
 
 export const api = {
   get: (path, opts) => request('GET', path, undefined, opts),
   post: (path, body = {}, opts) => request('POST', path, body, opts),
   patch: (path, body = {}, opts) => request('PATCH', path, body, opts),
-  put: (path, body = {}, opts) => request('PUT', path, body, opts),
   del: (path, body, opts) => request('DELETE', path, body, opts)
 };

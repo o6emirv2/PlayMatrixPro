@@ -1,20 +1,26 @@
 'use strict';
+/** İstemciden gelen değerlerin temizlenmesi ve doğrulanması. */
 const { fail } = require('./errors');
 
-const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F​-‏‪-‮⁦-⁩﻿]/g;
+// Kontrol karakterleri, sıfır genişlikli boşluklar ve yazı yönünü değiştiren işaretler
+const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B\u200C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+// Görünmez birleştirici yalnızca bileşik emojilerin (ör. astronot, aile) içinde anlamlıdır
+const STRAY_JOINER = /(?<![\p{Extended_Pictographic}\uFE0F\u{1F3FB}-\u{1F3FF}])\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
-/** Kontrol karakterlerini ve yön değiştirme işaretlerini temizler. */
+/** Görünmez karakterleri temizler, boşlukları sadeleştirir ve metni emojiyi bölmeden kısaltır. */
 function cleanText(value, max = 500, { multiline = false } = {}) {
-  let text = String(value ?? '').replace(CONTROL, '');
+  let text = String(value ?? '').replace(INVISIBLE, '').replace(STRAY_JOINER, '');
   text = multiline ? text.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n') : text.replace(/\s+/g, ' ');
-  return text.trim().slice(0, max);
+  text = text.trim();
+  if (text.length <= max) return text.replace(LONE_SURROGATE, '');
+  return text.slice(0, max).replace(LONE_SURROGATE, '').replace(STRAY_JOINER, '').trim();
 }
 
-function str(value, { min = 0, max = 200, field = 'alan', pattern = null, multiline = false } = {}) {
-  const text = cleanText(value, max + 1, { multiline });
+function str(value, { min = 0, max = 200, field = 'alan', multiline = false } = {}) {
+  const text = cleanText(value, Infinity, { multiline });
   if (text.length < min) throw fail(400, 'VALIDATION', `${field} en az ${min} karakter olmalı.`);
   if (text.length > max) throw fail(400, 'VALIDATION', `${field} en fazla ${max} karakter olabilir.`);
-  if (pattern && text && !pattern.test(text)) throw fail(400, 'VALIDATION', `${field} geçersiz.`);
   return text;
 }
 
@@ -43,24 +49,34 @@ function oneOf(value, allowed, { field = 'değer', fallback } = {}) {
 }
 
 const USERNAME_RE = /^[a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]{3,16}$/;
-const RESERVED = new Set(['admin', 'administrator', 'yonetici', 'yönetici', 'playmatrix', 'moderator', 'moderatör', 'mod', 'destek', 'support', 'sistem', 'system', 'bot', 'root', 'null', 'undefined', 'resmi', 'official', 'kasa', 'banka']);
+const RESERVED = new Set(['mod', 'destek', 'support', 'sistem', 'system', 'bot', 'root', 'null', 'undefined', 'resmi', 'official', 'kasa', 'banka']);
+const RESERVED_PART = /playmatrix|admin|yonetic|moderat/;
+const FOLD = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' };
 
-function lowerTr(value) { return String(value || '').toLocaleLowerCase('tr-TR'); }
+const lowerTr = (value) => String(value || '').toLocaleLowerCase('tr-TR');
+
+/** Yetkili taklidi denetimi için sade biçim: "ADMIN", "Adm1n" ve "a_d_m_i_n" aynı ada iner. */
+const plainName = (lower) => lower.replace(/_/g, '').replace(/[çğıöşü013457]/g, (c) => FOLD[c]);
 
 function username(value) {
   const name = cleanText(value, 32);
-  if (!USERNAME_RE.test(name)) throw fail(400, 'USERNAME_INVALID');
-  if (/^_|_$/.test(name) || /__/.test(name)) throw fail(400, 'USERNAME_INVALID');
+  if (!USERNAME_RE.test(name) || /^_|_$|__/.test(name)) throw fail(400, 'USERNAME_INVALID');
   const lower = lowerTr(name);
-  if (RESERVED.has(lower) || /playmatrix|admin|yonetic|yönetic|moderat/.test(lower)) throw fail(400, 'USERNAME_RESERVED');
+  const plain = plainName(lower);
+  if (RESERVED.has(plain) || RESERVED_PART.test(plain)) throw fail(400, 'USERNAME_RESERVED');
   return { username: name, usernameLower: lower };
 }
 
-function email(value) {
-  const e = cleanText(value, 254).toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) throw fail(400, 'VALIDATION', 'Geçerli bir e-posta adresi gir.');
-  return e;
+/**
+ * Bir adın aranacağı biçimler, en olası önce. Türkçede "I" küçülünce "ı" olur; telefon klavyesinin
+ * büyüttüğü "Ismail" ile kayıtlı "ismail" aynı oyuncuyu bulmalıdır.
+ */
+function nameVariants(value) {
+  const lower = lowerTr(cleanText(value, 32)).replace(/^@/, '');
+  return [...new Set([lower, lower.replace(/ı/g, 'i'), lower.replace(/i/g, 'ı')])];
 }
+/** `usernames` belgelerinde aranabilecek (biçimi geçerli) anahtarlar. */
+const nameKeys = (value) => nameVariants(value).filter((k) => USERNAME_RE.test(k));
 
 const isUid = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(value);
 function uid(value, field = 'Kullanıcı') {
@@ -69,4 +85,11 @@ function uid(value, field = 'Kullanıcı') {
   return v;
 }
 
-module.exports = { cleanText, str, int, num, bool, oneOf, username, email, uid, isUid, lowerTr, USERNAME_RE };
+/** İstek yolundan gelen belge kimliği; biçimi bozuksa veritabanına hiç sorulmaz. */
+function docId(value) {
+  const v = String(value || '');
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(v)) throw fail(404, 'NOT_FOUND');
+  return v;
+}
+
+module.exports = { cleanText, str, int, num, bool, oneOf, username, nameVariants, nameKeys, uid, isUid, docId, lowerTr };

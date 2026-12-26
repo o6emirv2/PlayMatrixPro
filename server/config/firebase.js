@@ -69,17 +69,10 @@ function createDevAuth() {
       if (!u) { const e = new Error('auth/user-not-found'); e.code = 'auth/user-not-found'; throw e; }
       return { ...u, metadata: { creationTime: new Date().toUTCString(), lastSignInTime: new Date().toUTCString() } };
     },
-    async getUserByEmail(email) {
-      for (const u of users.values()) if (u.email === String(email).toLowerCase()) return { ...u };
-      const e = new Error('auth/user-not-found'); e.code = 'auth/user-not-found'; throw e;
-    },
     async updateUser(uid, patch) { const u = users.get(uid) || { uid }; Object.assign(u, patch); users.set(uid, u); return { ...u }; },
     async revokeRefreshTokens(uid) { const u = users.get(uid); if (u) u.tokensValidAfterTime = Date.now(); },
     async createCustomToken(uid) { return `dev:${uid}`; },
-    async generatePasswordResetLink(email) { return `https://example.invalid/reset?email=${encodeURIComponent(email)}`; },
-    async generateEmailVerificationLink(email) { return `https://example.invalid/verify?email=${encodeURIComponent(email)}`; },
-    async deleteUser(uid) { users.delete(uid); },
-    _users: users
+    async deleteUser(uid) { users.delete(uid); }
   };
 }
 
@@ -112,8 +105,8 @@ function init() {
       state = {
         mode: 'firestore', ready: true, db: firestore, firestore, auth: getAuth(app), FieldValue,
         projectId: serviceAccount.project_id, databaseId: dbId || '(default)',
-        dbStatus: 'connecting', dbError: null, lastProbeAt: 0,
-        storage: { kind: 'firestore', since: 0, docs: null, firestoreAvailable: null, fallbackReason: '' }
+        dbStatus: 'connecting', dbError: null,
+        storage: { kind: 'firestore', docs: null, firestoreAvailable: null }
       };
       log.info('Firebase Admin hazır', { projectId: serviceAccount.project_id, databaseId: dbId || '(default)' });
       return state;
@@ -125,8 +118,8 @@ function init() {
     const { MemoryFirestore, FieldValue } = require('../lib/memoryFirestore');
     state = {
       mode: 'memory', ready: true, db: new MemoryFirestore(), firestore: null, auth: createDevAuth(), FieldValue,
-      projectId: 'dev-memory', databaseId: 'memory', dbStatus: 'ok', dbError: null, lastProbeAt: Date.now(),
-      storage: { kind: 'memory', since: Date.now(), docs: 0, firestoreAvailable: false, fallbackReason: 'development' }
+      projectId: 'dev-memory', databaseId: 'memory', dbStatus: 'ok', dbError: null,
+      storage: { kind: 'memory', docs: 0, firestoreAvailable: false }
     };
     log.info('Geliştirme modu: bellek içi veritabanı ve DEV kimlik doğrulama (veriler yeniden başlatmada silinir).');
     return state;
@@ -134,8 +127,8 @@ function init() {
   log.error('FIREBASE_SERVICE_ACCOUNT eksik veya geçersiz. Render → Environment bölümüne hizmet hesabı JSON\'unu ekleyin.');
   state = {
     mode: 'disabled', ready: false, db: null, firestore: null, auth: null, FieldValue: null, projectId: null, databaseId: null,
-    dbStatus: 'no-credentials', dbError: 'FIREBASE_SERVICE_ACCOUNT eksik', lastProbeAt: Date.now(),
-    storage: { kind: 'none', since: 0, docs: null, firestoreAvailable: null, fallbackReason: 'no-credentials' }
+    dbStatus: 'no-credentials', dbError: 'FIREBASE_SERVICE_ACCOUNT eksik',
+    storage: { kind: 'none', docs: null, firestoreAvailable: null }
   };
   return state;
 }
@@ -158,20 +151,6 @@ async function probeFirestore() {
     else if (/Datastore Mode/i.test(msg)) status = 'datastore';
     return { ok: false, status, error: msg.slice(0, 300) };
   } finally { clearTimeout(timer); }
-}
-
-/**
- * Sağlık/yeniden deneme için: veritabanı şu an kullanılabilir mi?
- * Yedek depoda (rtdb) çalışırken her zaman true döner.
- */
-async function probe() {
-  const s = init();
-  if (s.mode !== 'firestore') return dbReady();
-  const r = await probeFirestore();
-  s.dbStatus = r.status;
-  s.dbError = r.error;
-  s.lastProbeAt = Date.now();
-  return r.ok;
 }
 
 const dbReady = () => { const s = init(); return !!(s.ready && s.db && s.dbStatus === 'ok'); };
@@ -273,8 +252,7 @@ async function activateFallback(reason) {
   s.mode = 'rtdb';
   s.dbStatus = 'ok';
   s.dbError = null;
-  s.lastProbeAt = Date.now();
-  s.storage = { kind: 'rtdb', since: Date.now(), docs: loaded.docs, firestoreAvailable: false, fallbackReason: reason };
+  s.storage = { kind: 'rtdb', docs: loaded.docs, firestoreAvailable: false };
   log.info(`Veri deposu hazır: Firebase Realtime Database (${loaded.docs} kayıt yüklendi). Firestore oluşturulduğunda veriler bir sonraki açılışta otomatik taşınır.`, { reason, bytes: loaded.bytes });
   watchFirestore();
   return true;
@@ -313,13 +291,12 @@ async function connect({ provisionWaitMs = 180000, pollMs = 5000 } = {}) {
       log.info('Firestore veritabanı projede yok ve otomatik oluşturulamadı; Realtime Database yedek deposu kullanılacak.', { reason: created.reason || created.status || 'unknown' });
     }
   }
-  s.lastProbeAt = Date.now();
   if (r.ok) {
     s.mode = 'firestore';
     s.db = s.firestore;
     s.dbStatus = 'ok';
     s.dbError = null;
-    s.storage = { kind: 'firestore', since: Date.now(), docs: null, firestoreAvailable: true, fallbackReason: '' };
+    s.storage = { kind: 'firestore', docs: null, firestoreAvailable: true };
     await afterFirestoreReady().catch(() => null);
     log.info('Veri deposu hazır: Firestore', { projectId: s.projectId, databaseId: s.databaseId });
     return true;
@@ -333,9 +310,10 @@ async function connect({ provisionWaitMs = 180000, pollMs = 5000 } = {}) {
 /** Kapanışta yedek depoya bekleyen yazımları boşaltır. */
 async function flush(opts) { return persistence ? persistence.flushAll(opts) : true; }
 
+/** Panelin "Veritabanı" kutusu: depo türü, kayıt sayısı ve yedek depoya yazılamayan değişiklikler. */
 function storageInfo() {
   const s = init();
-  return { ...s.storage, mode: s.mode, status: s.dbStatus, persistence: persistence ? persistence.status() : null };
+  return { ...s.storage, status: s.dbStatus, ...(persistence && { docs: s.db.size, ...persistence.status() }) };
 }
 
 const SETUP_HELP = {
@@ -350,4 +328,4 @@ const SETUP_HELP = {
   'no-credentials': 'FIREBASE_SERVICE_ACCOUNT ortam değişkeni eksik veya geçersiz.'
 };
 
-module.exports = { init, get: () => init(), parseServiceAccount, probe, connect, dbReady, flush, storageInfo, getAccessToken, SETUP_HELP, _internals: { copyToFirestore, activateFallback, afterFirestoreReady, probeFirestore, setTokenProvider: (fn) => { tokenOverride = fn; }, reset: () => { state = null; persistence = null; provisionTried = false; if (watchTimer) clearInterval(watchTimer); watchTimer = null; } } };
+module.exports = { init, get: () => init(), connect, dbReady, flush, storageInfo, SETUP_HELP, _internals: { copyToFirestore, activateFallback, afterFirestoreReady, probeFirestore, setTokenProvider: (fn) => { tokenOverride = fn; }, reset: () => { state = null; persistence = null; provisionTried = false; if (watchTimer) clearInterval(watchTimer); watchTimer = null; } } };

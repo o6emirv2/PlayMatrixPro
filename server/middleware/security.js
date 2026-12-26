@@ -1,8 +1,9 @@
 'use strict';
 /** Güvenlik başlıkları (Helmet + CSP), CORS ve hız sınırları. */
+const { isIP } = require('net');
 const helmet = require('helmet');
 const cors = require('cors');
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const env = require('../config/env');
 const { messageFor } = require('../lib/errors');
 
@@ -52,22 +53,33 @@ function helmetMiddleware() {
 function corsMiddleware() {
   return cors({
     origin(origin, cb) { cb(null, isAllowedOrigin(origin)); },
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Admin-Session', 'X-Requested-With'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Admin-Session'],
     maxAge: 600,
     credentials: false
   });
 }
 
-function limiter({ windowMs, max, code = 'RATE_LIMITED', message, keyGenerator }) {
+/**
+ * Ziyaretçinin gerçek adresi. Render'a her istek Cloudflare üzerinden gelir; bağlantıyı açan adres ara sunucuya
+ * aittir ve oyuncular arasında paylaşılır. Gerçek adresi Cloudflare'in kendi yazdığı başlık taşır.
+ */
+function clientIp(req) {
+  const visitor = env.onRender ? String(req.headers['cf-connecting-ip'] || '').trim() : '';
+  return isIP(visitor) ? visitor : req.ip || '';
+}
+/** Sayaç anahtarı: IPv6'da aynı ev/hattın adres bloğu tek ziyaretçi sayılır. */
+const visitorKey = (req) => ipKeyGenerator(clientIp(req));
+
+function limiter({ windowMs, max, code = 'RATE_LIMITED' }) {
   return rateLimit({
     windowMs,
     limit: max,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    ...(keyGenerator ? { keyGenerator } : {}),
-    handler: (_req, res) => res.status(429).json({ ok: false, error: code, message: message || messageFor(code) })
+    keyGenerator: visitorKey,
+    handler: (_req, res) => res.status(429).json({ ok: false, error: code, message: messageFor(code) })
   });
 }
 
-module.exports = { helmetMiddleware, corsMiddleware, limiter, isAllowedOrigin };
+module.exports = { helmetMiddleware, corsMiddleware, limiter, isAllowedOrigin, clientIp, visitorKey };

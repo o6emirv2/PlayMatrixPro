@@ -1,14 +1,14 @@
 /* Crash istemcisi: tur olaylarını dinler, çarpanı sunucu saatiyle hesaplar, yan yana iki bahis paneli yönetir. */
-import { h, icon, qs, qsa, fmtNum, fmtShort, fmtMult, floor2, floorSafe, prefersReducedMotion } from '../core/dom.js?v=7';
-import { state, on, setInGame } from '../core/store.js?v=7';
-import { onSocket, request, onStatus } from '../core/socket.js?v=7';
-import { serverNow } from '../core/config.js?v=7';
-import { toast, avatar } from '../core/ui.js?v=7';
-import { sound } from '../core/sound.js?v=7';
-import { confetti, celebrate } from '../core/fx.js?v=7';
-import { introDone } from './intro.js?v=7';
-import { initGame } from './shell.js?v=7';
-import { createScene, multFor, timeFor, heat } from './crash-scene.js?v=7';
+import { h, icon, qs, qsa, fmtNum, fmtShort, fmtMult, floor2, floorSafe, prefersReducedMotion } from '../core/dom.js?v=8';
+import { state, on, setInGame } from '../core/store.js?v=8';
+import { onSocket, request, onStatus } from '../core/socket.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { toast, avatar } from '../core/ui.js?v=8';
+import { sound } from '../core/sound.js?v=8';
+import { confetti, celebrate } from '../core/fx.js?v=8';
+import { introDone } from './intro.js?v=8';
+import { initGame } from './shell.js?v=8';
+import { createScene, multFor, timeFor, heat } from './crash-scene.js?v=8';
 
 const G = {
   online: false, phase: 'idle', roundId: '', countdownEndsAt: 0, countdownMs: 5000, startedAt: 0, speed: 1, maxMultiplier: 100, crashPoint: 0, capped: false,
@@ -35,14 +35,14 @@ const rules = () => [
   ['Çıkış:', 'Tur başlayınca çarpan 1,00x\'ten yükselir. Patlamadan önce "Çıkış al" dersen bahsin o anki çarpanla çarpılarak hesabına geçer. Klavyede Boşluk tuşu birinci paneli yönetir.'],
   ['Otomatik çıkış:', 'Belirlediğin çarpana ulaşıldığında sunucu senin yerine çıkış alır; bağlantın kopsa bile çalışır.'],
   ['En yüksek çarpan:', `Tur en fazla ${fmtX(G.maxMultiplier)}'e çıkar. Bu çarpana ulaşılırsa açık bahisler ${fmtX(G.maxMultiplier)}'ten otomatik kapanır.`],
-  ...(G.limits.maxWinPerBet > 0 ? [['Kazanç sınırı:', `Tek bahisten en çok ${fmtNum(G.limits.maxWinPerBet)} MC alınır. Bahsin bu tutara ulaşınca kendiliğinden kapanır ve ödenir.`]] : []),
+  ['Kazanç sınırı:', `Tek bahisten en çok ${fmtNum(G.limits.maxWinPerBet)} MC alınır. Bahsin bu tutara ulaşınca kendiliğinden kapanır ve ödenir.`],
   ['Adil sonuç:', 'Patlama noktası tur başlamadan sunucuda belirlenir ve tur boyunca değişmez.'],
   ['Güvence:', 'Sunucu yeniden başlarsa yarım kalan bahisler otomatik iade edilir.'],
   ['Seviye:', 'Bu oyunda harcadığın her MC seviyene ve haftalık aktifliğine sayılır.']
 ];
 
 /** Metni yalnızca değiştiyse yazar: saniyede 60 kez çalışan alanlarda gereksiz yerleşim hesabı olmaz. */
-function setText(el, text) { if (el && el.__t !== text) { el.__t = text; el.textContent = text; } }
+function setText(el, text) { if (el.__t !== text) { el.__t = text; el.textContent = text; } }
 
 /* ------------------------------ Okuma alanı ------------------------------ */
 function stagePhase() { return G.online ? G.phase : 'offline'; }
@@ -117,7 +117,7 @@ function kick() { if (!raf) raf = requestAnimationFrame(loop); }
 
 /* ------------------------------ Geçmiş ve oyuncular ------------------------------ */
 function chipClass(p, capped) { return capped ? 'is-max' : p >= 10 ? 'is-high' : p >= 2 ? 'is-mid' : 'is-low'; }
-const histChip = (r, extra = '') => h('span', { class: `cr-chip ${chipClass(r.point, r.capped)} ${extra}`.trim(), title: `Tur ${String(r.roundId || '').slice(-6).toUpperCase()}` }, fmtMult(r.point));
+const histChip = (r, extra = '') => h('span', { class: `cr-chip ${chipClass(r.point, r.capped)} ${extra}`.trim(), title: `Tur ${r.roundId.slice(-6).toUpperCase()}` }, fmtMult(r.point));
 function paintHistory() { qs('#crHistory').replaceChildren(...G.history.slice(0, 30).map((r) => histChip(r))); }
 function pushHistory(r) {
   G.history = [r, ...G.history].slice(0, 50);
@@ -253,7 +253,6 @@ function savePrefs(p) {
 const clampAmount = (v) => Math.min(G.limits.maxBet, Math.max(G.limits.minBet, Math.trunc(Number(v) || G.limits.minBet)));
 const clampAuto = (v) => Math.min(G.maxMultiplier, Math.max(1.01, Math.round((Number(String(v).replace(',', '.')) || 2) * 100) / 100));
 
-/** 1000 → 1B, 2500 → 2,5B, 1000000 → 1M: pulun üstüne sığacak kısa tutar. */
 /** Yönetimdeki sınırlara uyan üç pul değeri (10–5.000 aralığında 100, 500, 1.000). */
 function chipValues() {
   const { minBet, maxBet } = G.limits;
@@ -407,16 +406,16 @@ function record(bet, won, mult) {
 function settleMine(slot, multiplier, payout, mode) {
   const bet = G.myBets[slot];
   if (!bet || bet.status === 'cashed') return;
-  const p = panels.find((x) => x.slot === slot);
+  const p = panels[slot - 1];
   Object.assign(bet, { status: 'cashed', cashedAt: multiplier, payout, cashedTs: performance.now() });
-  if (p) p.cashing = 0;
+  p.cashing = 0;
   record(bet, true, multiplier);
   scene.mark(multiplier, fmtMult(multiplier), true);
   popLabel([h('small', {}, mode === 'auto' ? 'Oto çıkış' : 'Çıkış alındı', ' ', fmtMult(multiplier)), h('b', {}, `+${fmtNum(payout)} MC`)], true);
   if (multiplier >= 10 || multiplier >= G.maxMultiplier) { sound.play('win'); celebrate(); }
-  else { sound.play('cashout'); if (multiplier >= 2) confetti({ el: p?.action, count: 46, power: 0.8 }); }
+  else { sound.play('cashout'); if (multiplier >= 2) confetti({ el: p.action, count: 46, power: 0.8 }); }
   paintPanels();
-  setTimeout(() => { if (p) paintPanel(p); }, 1350);
+  setTimeout(() => paintPanel(p), 1350);
 }
 
 async function placeBet(p) {
@@ -464,9 +463,8 @@ async function act(p) {
 }
 
 /* ------------------------------ Sunucu olayları ------------------------------ */
-function applyLimits(limits, maxMultiplier) {
-  if (limits) G.limits = { ...G.limits, ...limits };
-  if (maxMultiplier) G.maxMultiplier = maxMultiplier;
+function applyLimits({ limits, maxMultiplier }) {
+  Object.assign(G, { limits, maxMultiplier });
   for (const p of panels) {
     p.amountInput.min = G.limits.minBet; p.amountInput.max = G.limits.maxBet;
     p.paintChips();
@@ -477,14 +475,13 @@ function applyLimits(limits, maxMultiplier) {
 
 function applyState(s) {
   Object.assign(G, {
-    phase: s.phase, roundId: s.roundId, countdownEndsAt: s.countdownEndsAt, countdownMs: s.countdownMs || 5000, startedAt: s.startedAt, speed: s.speed || 1,
-    crashPoint: s.crashPoint || 0, capped: !!s.capped, history: s.history || [], players: s.players || [], playersCount: s.playersCount || 0, totals: s.totals || G.totals
+    phase: s.phase, roundId: s.roundId, countdownEndsAt: s.countdownEndsAt, countdownMs: s.countdownMs, startedAt: s.startedAt, speed: s.speed,
+    crashPoint: s.crashPoint, capped: s.capped, history: s.history, players: s.players, playersCount: s.playersCount, totals: s.totals, myBets: { 1: null, 2: null }
   });
-  applyLimits(s.limits, s.maxMultiplier || 100);
-  G.myBets = { 1: null, 2: null };
-  for (const b of s.myBets || []) G.myBets[b.slot] = { ...b, cashedTs: 0 };
+  applyLimits(s);
+  for (const b of s.myBets) G.myBets[b.slot] = { ...b, cashedTs: 0 };
   scene.reset();
-  for (const b of s.myBets || []) if (b.status === 'cashed') scene.mark(b.cashedAt, fmtMult(b.cashedAt), true);
+  for (const b of s.myBets) if (b.status === 'cashed') scene.mark(b.cashedAt, fmtMult(b.cashedAt), true);
   tint = ''; mile = G.phase === 'running' ? MILES.filter((x) => x <= liveMult()).length : 0;
   paintPhase(); paintHistory(); paintSide(); paintPanels(); kick();
 }
@@ -505,15 +502,15 @@ function wireSocket() {
     paintPhase(); paintPanels(); kick();
   });
   onSocket('crash:round', (d) => {
-    Object.assign(G, { phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs || Math.max(1000, d.countdownEndsAt - serverNow()), crashPoint: 0, capped: false, players: [], playersCount: 0, totals: { bets: 0, amount: 0, paid: 0 }, myBets: { 1: null, 2: null } });
-    applyLimits(d.limits, d.maxMultiplier);
+    Object.assign(G, { phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs, crashPoint: 0, capped: false, players: [], playersCount: 0, totals: { bets: 0, amount: 0, paid: 0 }, myBets: { 1: null, 2: null } });
+    applyLimits(d);
     for (const p of panels) p.cashing = 0;
     scene.reset(); lastBeep = 0; tint = ''; mile = 0;
     paintPhase(); paintSide(); paintPanels(); kick();
     if (loggedIn()) for (const p of panels) if ((p.queued || p.repeat) && !p.busy) { p.queued = false; placeBet(p); }
   });
   onSocket('crash:start', (d) => {
-    Object.assign(G, { phase: 'running', roundId: d.roundId, startedAt: d.startedAt, speed: d.speed || 1 });
+    Object.assign(G, { phase: 'running', roundId: d.roundId, startedAt: d.startedAt, speed: d.speed });
     paintPhase(); paintPanels(); paintSide(); kick();
   });
   onSocket('crash:tick', (d) => {
@@ -522,7 +519,7 @@ function wireSocket() {
     if (Math.abs(multFor(elapsedMs(), G.speed, G.maxMultiplier) - d.m) / d.m > 0.05) G.startedAt = serverNow() - timeFor(d.m, G.speed);
   });
   onSocket('crash:crash', (d) => {
-    Object.assign(G, { phase: 'crashed', crashPoint: d.point, capped: !!d.capped });
+    Object.assign(G, { phase: 'crashed', crashPoint: d.point, capped: d.capped });
     if (d.capped) scene.flyAway(); else { scene.explode(); sound.play('crash'); }
     let lost = false;
     for (const p of panels) {
@@ -534,12 +531,12 @@ function wireSocket() {
     paintPhase(); paintSide(); paintPanels(); kick();
   });
   onSocket('crash:players', (d) => {
-    if (d.roundId && d.roundId !== G.roundId) return;
+    if (d.roundId !== G.roundId) return;
     G.players = d.players; G.playersCount = d.playersCount; G.totals = d.totals;
     if (sideTab === 'round') paintSide(); else paintTotals();
   });
   onSocket('crash:cashout', (d) => {
-    if (d.roundId && d.roundId !== G.roundId) return;
+    if (d.roundId !== G.roundId) return;
     if (d.uid === state.profile?.uid) { settleMine(d.slot, d.multiplier, d.payout, d.mode); return; }
     scene.mark(d.multiplier, '', false);
     const who = G.players.find((x) => x.uid === d.uid);
@@ -580,16 +577,9 @@ async function main() {
   paintPhase(); paintPanels();
   wireSocket();
   kick();
-  let who = null;
-  on('balance', () => paintPanels());
-  // Hesap değişince kendi bahislerimiz sunucudan yeniden alınır
-  await initGame({ page: 'crash', rules, onReady: () => {
-    const uid = state.profile?.uid || '';
-    if (!uid) for (const p of panels) { p.queued = false; p.cashing = 0; }
-    paintPanels();
-    if (who !== uid && G.online) subscribe();
-    who = uid;
-  } });
+  on('balance', paintPanels);
+  // Hesap netleşince kendi bahislerimiz sunucudan yeniden alınır
+  await initGame({ page: 'crash', rules, onReady: () => { paintPanels(); if (G.online) subscribe(); } });
 }
 
 main().catch((error) => console.error('[Crash] başlatılamadı', error));

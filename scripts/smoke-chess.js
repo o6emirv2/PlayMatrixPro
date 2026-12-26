@@ -75,7 +75,7 @@ async function run({ connect, emit, step, wait, tokens }) {
     const t = T.activeTableOf(A);
     const white = t.state.colors.w;
     const sock = (i) => ((i % 2 === 0) === (white === A) ? sA : sB);
-    const ended = next(sA, 'chess:table', (x) => x.status === 'finished' && x.result && x.result.settled);
+    const ended = next(sA, 'chess:table', (x) => x.status === 'finished' && x.rematch);
     for (let i = 0; i < SCHOLAR.length; i += 1) {
       const [from, to] = SCHOLAR[i];
       const r = await emit(sock(i), 'chess:move', { from, to });
@@ -110,8 +110,9 @@ async function run({ connect, emit, step, wait, tokens }) {
   await step('satranç: ilk hamleler yapılmadan çıkış → iptal, iki tarafa tam iade', async () => {
     const a0 = await bal(A); const b0 = await bal(B);
     const r = await emit(sA, 'chess:resign');
-    assert.equal(r.ok, true, r.message); assert.equal(r.aborted, true);
+    assert.equal(r.ok, true, r.message);
     await wait(300);
+    assert.equal(T.activeTableOf(A).result.reason, 'aborted');
     assert.equal(await bal(A), a0 + 1000);
     assert.equal(await bal(B), b0 + 1000);
   });
@@ -174,6 +175,27 @@ async function run({ connect, emit, step, wait, tokens }) {
     assert.equal(T.activeTableOf(A).result.reason, 'agreement');
     assert.equal(await bal(A), a0 + 700);
     assert.equal(await bal(B), b0 + 700);
+  });
+
+  await step('satranç: hamle yapılınca açık beraberlik teklifi düşer ve teklif sahibine haber gider; üçlü tekrar berabere biter', async () => {
+    await emit(sA, 'chess:leave'); await emit(sB, 'chess:leave');
+    const r = await emit(sA, 'chess:create', { bet: 500, visibility: 'private' });
+    await emit(sB, 'chess:join', { code: r.table.code });
+    const t = T.activeTableOf(A);
+    const ws = t.state.colors.w === A ? sA : sB; const bs = ws === sA ? sB : sA;
+    const play = async (sock, from, to) => { const m = await emit(sock, 'chess:move', { from, to }); assert.equal(m.ok, true, `${from}${to}: ${m.message}`); };
+    await play(ws, 'g1', 'f3'); await play(bs, 'g8', 'f6');
+    const told = next(ws, 'chess:notice', (n) => /geçersiz kaldı/.test(n.text));
+    assert.equal((await emit(ws, 'chess:draw', { action: 'offer' })).ok, true);
+    await play(ws, 'f3', 'g1'); // teklif sahibi oynayınca teklif açık kalır
+    assert.ok(t.state.drawOffer);
+    await play(bs, 'f6', 'g8');
+    await told;
+    assert.equal(t.state.drawOffer, null);
+    const ended = next(sA, 'chess:table', (x) => x.status === 'finished');
+    await play(ws, 'g1', 'f3'); await play(bs, 'g8', 'f6'); await play(ws, 'f3', 'g1'); await play(bs, 'f6', 'g8');
+    const end = await ended;
+    assert.equal(end.result.draw, true); assert.equal(end.result.reason, 'threefold');
   });
 
   await step('satranç: süre biten oyuncu kaybeder', async () => {
@@ -243,8 +265,8 @@ async function run({ connect, emit, step, wait, tokens }) {
     }
     const res = await emit(sA, 'chess:resign');
     assert.equal(res.ok, true, res.message);
-    assert.equal(res.aborted, false);
     await wait(300);
+    assert.equal(T.activeTableOf(A).result.reason, 'resign');
     assert.equal(await bal(A), a0 - 500);
   });
 
@@ -290,7 +312,7 @@ async function run({ connect, emit, step, wait, tokens }) {
     await wait(300);
     assert.equal(await bal(A), a0);
     assert.equal(await bal(B), b0);
-    assert.ok(chess.admin.list().some((x) => x.id === t.id && x.result && x.result.reason === 'admin'));
+    assert.ok(chess.admin.list().some((x) => x.id === t.id && x.detail === 'Yönetici kapattı'));
   });
 
   await step('satranç: bakım açılınca bekleyen masa kapanır ve iade edilir', async () => {

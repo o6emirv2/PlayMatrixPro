@@ -36,7 +36,7 @@ const PALETTE = {
 let injected = false;
 
 export function injectPieceSprite() {
-  if (injected || document.getElementById('pmPieces')) return;
+  if (injected) return;
   injected = true;
   let defs = '';
   for (const c of ['w', 'b']) {

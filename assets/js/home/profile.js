@@ -1,20 +1,18 @@
 /* Profil çekmecesi: seviye, istatistik, görünüm (avatar/çerçeve), geçmiş, ayarlar, güvenlik. */
-import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import * as auth from '../core/auth.js?v=7';
-import { state, setProfile, on } from '../core/store.js?v=7';
-import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=7';
-import { sound, haptic } from '../core/sound.js?v=7';
-import { install } from '../core/appshell.js?v=7';
-import { checkVerification } from '../core/app.js?v=7';
+import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import * as auth from '../core/auth.js?v=8';
+import { state, setProfile, on } from '../core/store.js?v=8';
+import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=8';
+import { sound, haptic } from '../core/sound.js?v=8';
+import { install } from '../core/appshell.js?v=8';
+import { checkVerification, signOut } from '../core/app.js?v=8';
 
-const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti', game: 'Oyun' };
-const GAME_ICONS = { crash: 'trending-up', chess: 'chess-knight', pisti: 'layers', game: 'gamepad-2' };
+const GAMES = { crash: ['Crash', 'trending-up'], chess: ['Satranç', 'chess-knight'], pisti: ['Pişti', 'layers'] };
 const OUTCOME = { win: 'Kazandın', loss: 'Kaybettin', draw: 'Berabere', refund: 'İade' };
 
 function verifyCard(p) {
   if (p.emailVerified) return null;
-  const amount = p.rewards?.emailVerify?.amount || 2500;
   const sendBtn = h('button', { class: 'btn btn-gold btn-sm', type: 'button' }, 'Doğrulama e-postası gönder');
   const checkBtn = h('button', { class: 'btn btn-line btn-sm', type: 'button' }, 'Doğruladım');
   sendBtn.addEventListener('click', () => withLoading(sendBtn, async () => {
@@ -25,11 +23,11 @@ function verifyCard(p) {
     const ok = await checkVerification();
     if (!ok) toast({ title: 'Henüz doğrulanmamış', body: 'E-postadaki bağlantıya tıkladıktan sonra tekrar dene.', tone: 'error' });
   }));
-  const cfg = state.config || {};
-  const needs = [cfg.wheel?.requireVerified ? 'günlük çark' : '', cfg.promo?.requireVerified ? 'promosyon kodları' : '', cfg.chat?.requireVerified ? 'sohbet' : ''].filter(Boolean);
+  const { wheel, promo, chat } = state.config;
+  const needs = [wheel.requireVerified && 'günlük çark', promo.requireVerified && 'promosyon kodları', chat.requireVerified && 'sohbet'].filter(Boolean);
   const need = needs.length ? `Doğrulama, ${needs.length > 1 ? `${needs.slice(0, -1).join(', ')} ve ${needs[needs.length - 1]}` : needs[0]} için de gereklidir.` : 'Gelen kutundaki bağlantıya bir kez tıklaman yeterli.';
   return h('div', { class: 'verify-card' },
-    h('strong', {}, `E-postanı doğrula, ${fmtNum(amount)} MC kazan`),
+    h('strong', {}, `E-postanı doğrula, ${fmtNum(p.rewards.emailVerify.amount)} MC kazan`),
     h('span', { class: 'muted', style: { 'font-size': '14px' } }, need),
     h('div', { class: 'verify-actions' }, sendBtn, checkBtn));
 }
@@ -47,17 +45,17 @@ function levelCard(p) {
 }
 
 function statsGrid(p) {
-  const s = p.statsDetail || {};
+  const { crash, chess, pisti } = p.statsDetail;
   const cell = (label, value) => h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, label), h('div', { class: 'stat-value' }, value));
-  const played = (s.crash?.played || 0) + (s.chess?.played || 0) + (s.pisti?.played || 0);
-  const wins = (s.crash?.wins || 0) + (s.chess?.wins || 0) + (s.pisti?.wins || 0);
+  const { played, wins } = p.stats;
+  const record = (g) => `${g.wins || 0}/${g.draws || 0}/${g.losses || 0}`;
   return h('div', { class: 'stat-grid' },
     cell('Toplam oyun', fmtNum(played)),
     cell('Kazanç oranı', played ? fmtPct((wins / played) * 100) : '—'),
     cell('Harcanan MC', fmtNum(p.totalWagered)),
-    cell('Crash en iyi', s.crash?.best ? fmtMult(s.crash.best) : '—'),
-    cell('Satranç G/B/M', `${s.chess?.wins || 0}/${s.chess?.draws || 0}/${s.chess?.losses || 0}`),
-    cell('Pişti G/B/M', `${s.pisti?.wins || 0}/${s.pisti?.draws || 0}/${s.pisti?.losses || 0}`));
+    cell('Crash en iyi', crash.best ? fmtMult(crash.best) : '—'),
+    cell('Satranç G/B/M', record(chess)),
+    cell('Pişti G/B/M', record(pisti)));
 }
 
 function overviewTab(p) {
@@ -92,7 +90,6 @@ function appearanceTab(p, rerender) {
 }
 
 function historyTab(p) {
-  const games = p.recentGames || [];
   const ledgerBox = h('div', { class: 'row-list' }, h('div', { class: 'skel', style: { height: '42px' } }));
   api.get('/api/me/ledger').then((r) => {
     if (!r.items.length) { ledgerBox.replaceChildren(h('div', { class: 'empty' }, icon('history'), h('span', {}, 'Henüz ödül veya hesap hareketi yok.'))); return; }
@@ -101,11 +98,12 @@ function historyTab(p) {
       h('div', {}, h('div', {}, i.label), h('div', { class: 'faint', style: { 'font-size': '12px' } }, dateTime(i.at))),
       h('span', { class: i.delta >= 0 ? 'delta-plus' : 'delta-minus' }, `${i.delta >= 0 ? '+' : ''}${fmtNum(i.delta)} MC`))));
   }).catch(() => ledgerBox.replaceChildren(h('div', { class: 'faint' }, 'Hesap hareketleri yüklenemedi.')));
-  const gameRows = games.length ? games.map((g) => {
+  const gameRows = p.recentGames.length ? p.recentGames.map((g) => {
     const net = g.payout - g.amount;
+    const [name, ico] = GAMES[g.game] || ['Oyun', 'gamepad-2'];
     return h('div', { class: 'row-item' },
-      h('span', { class: 'game-ico' }, icon(GAME_ICONS[g.game] || 'gamepad-2')),
-      h('div', {}, h('div', {}, `${GAME_NAMES[g.game] || 'Oyun'} · ${OUTCOME[g.outcome] || g.outcome}${g.multiplier ? ` · ${fmtMult(g.multiplier)}` : ''}`), h('div', { class: 'faint', style: { 'font-size': '12px' } }, `${fmtNum(g.amount)} MC bahis · ${timeAgo(g.at)}${g.opponent ? ` · ${g.opponent}` : ''}${g.note ? ` · ${g.note}` : ''}`)),
+      h('span', { class: 'game-ico' }, icon(ico)),
+      h('div', {}, h('div', {}, `${name} · ${OUTCOME[g.outcome] || g.outcome}${g.multiplier ? ` · ${fmtMult(g.multiplier)}` : ''}`), h('div', { class: 'faint', style: { 'font-size': '12px' } }, `${fmtNum(g.amount)} MC bahis · ${timeAgo(g.at)}${g.opponent ? ` · ${g.opponent}` : ''}${g.note ? ` · ${g.note}` : ''}`)),
       h('span', { class: net > 0 ? 'delta-plus' : net < 0 ? 'delta-minus' : 'faint' }, `${net > 0 ? '+' : ''}${fmtNum(net)}`));
   }) : [h('div', { class: 'empty' }, icon('gamepad-2'), h('span', {}, 'Henüz oyun oynamadın. Bir masaya otur!'))];
   return h('div', { class: 'form' }, h('div', { class: 'subhead' }, 'Son oyunlar'), h('div', { class: 'row-list' }, ...gameRows), h('div', { class: 'subhead' }, 'Ödüller ve hesap hareketleri'), ledgerBox);
@@ -118,27 +116,31 @@ function settingsTab(p, rerender) {
     try { const r = await api.post('/api/me/username', { username: nameInput.value.trim() }); setProfile(r.profile); toast({ title: 'Kullanıcı adın güncellendi', tone: 'ok' }); rerender('settings'); }
     catch (error) { toastError(error); }
   }));
-  const fullInput = h('input', { class: 'input', id: 'setFull', value: p.fullName || '', maxlength: 60, placeholder: 'Yalnızca sen görürsün' });
+  const fullInput = h('input', { class: 'input', id: 'setFull', value: p.fullName, maxlength: 60, placeholder: 'Yalnızca sen görürsün' });
   const fullBtn = h('button', { class: 'btn btn-line', type: 'button' }, 'Kaydet');
   fullBtn.addEventListener('click', () => withLoading(fullBtn, async () => {
     try { const r = await api.patch('/api/me', { fullName: fullInput.value.trim() }); setProfile(r.profile); toast({ title: 'Kaydedildi', tone: 'ok' }); }
     catch (error) { toastError(error); }
   }));
-  const allowTheme = state.config?.theme?.allowUserChoice !== false;
+  const theme = state.config.theme;
   const current = document.documentElement.dataset.theme;
-  const themes = h('div', { class: 'theme-picks' }, ...THEMES.map((t) => h('button', { class: 'theme-pick', type: 'button', 'aria-pressed': String(t.id === current), on: { click: async () => { rememberTheme(t.id); applyTheme(state.config?.theme?.default, t.id); rerender('settings'); api.patch('/api/me', { settings: { theme: t.id } }).catch(() => null); } } },
+  const pickTheme = (id) => {
+    rememberTheme(id);
+    applyTheme(theme.default, id);
+    rerender('settings');
+    api.patch('/api/me', { settings: { theme: id } }).then((r) => setProfile(r.profile)).catch(toastError);
+  };
+  const themes = h('div', { class: 'theme-picks' }, ...THEMES.map((t) => h('button', { class: 'theme-pick', type: 'button', 'aria-pressed': String(t.id === current), on: { click: () => pickTheme(t.id) } },
     h('span', { class: 'theme-swatch', style: { background: `linear-gradient(135deg, ${t.swatch[0]} 55%, ${t.swatch[1]} 55%)` } }), t.name)));
-  const soundSwitch = h('input', { type: 'checkbox', checked: sound.enabled || undefined, 'aria-label': 'Sesler' });
-  const hapticSwitch = h('input', { type: 'checkbox', checked: haptic.enabled || undefined, 'aria-label': 'Titreşim' });
-  hapticSwitch.addEventListener('change', () => { haptic.set(hapticSwitch.checked); if (hapticSwitch.checked) haptic.play('notify'); });
-  soundSwitch.addEventListener('change', () => { sound.set(soundSwitch.checked); api.patch('/api/me', { settings: { sound: soundSwitch.checked } }).catch(() => null); });
-  const dmSwitch = h('input', { type: 'checkbox', checked: p.settings?.dmPolicy === 'all' || undefined, 'aria-label': 'Herkesten mesaj' });
-  dmSwitch.addEventListener('change', () => api.patch('/api/me', { settings: { dmPolicy: dmSwitch.checked ? 'all' : 'friends' } }).then((r) => { setProfile(r.profile); toast({ title: dmSwitch.checked ? 'Artık herkes sana mesaj yazabilir' : 'Yalnızca arkadaşların mesaj yazabilir', tone: 'ok' }); }).catch((error) => { dmSwitch.checked = !dmSwitch.checked; toastError(error); }));
-  const feedSwitch = h('input', { type: 'checkbox', checked: p.settings?.showInFeed !== false || undefined, 'aria-label': 'Canlı akışta görün' });
-  feedSwitch.addEventListener('change', () => api.patch('/api/me', { settings: { showInFeed: feedSwitch.checked } }).then((r) => { setProfile(r.profile); toast({ title: feedSwitch.checked ? 'Büyük anların canlı akışta görünecek' : 'Artık canlı akışta görünmeyeceksin', tone: 'ok' }); }).catch((error) => { feedSwitch.checked = !feedSwitch.checked; toastError(error); }));
+  /** Aç/kapat satırı; change(on) kaydı yapar, hata olursa düğme eski yerine döner. */
+  const switchRow = (title, text, checked, change) => {
+    const input = h('input', { type: 'checkbox', checked, 'aria-label': title });
+    input.addEventListener('change', async () => { try { await change(input.checked); } catch (error) { input.checked = !input.checked; toastError(error); } });
+    return h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, title), h('p', {}, text)), h('span', { class: 'switch' }, input, h('span')));
+  };
+  const saveSetting = async (settings, title) => { setProfile((await api.patch('/api/me', { settings })).profile); toast({ title, tone: 'ok' }); };
 
-  const pwBtn = h('button', { class: 'btn btn-line btn-sm', type: 'button' }, 'Şifreyi değiştir');
-  pwBtn.addEventListener('click', () => openPasswordChange());
+  const pwBtn = h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => openPasswordChange() } }, 'Şifreyi değiştir');
   const resetBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, 'Sıfırlama e-postası gönder');
   resetBtn.addEventListener('click', () => withLoading(resetBtn, async () => { try { await auth.resetPassword(p.email); toast({ title: 'E-posta gönderildi', body: 'Şifre sıfırlama bağlantısı e-postana gönderildi.', tone: 'ok' }); } catch (error) { toastError({ message: auth.authMessage(error) }); } }));
   const everywhere = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, 'Tüm cihazlardan çıkış yap');
@@ -156,39 +158,43 @@ function settingsTab(p, rerender) {
   return h('div', { class: 'form' },
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'setName' }, 'Kullanıcı adı'), h('div', { style: { display: 'flex', gap: '8px' } }, nameInput, nameBtn), h('div', { class: 'field-hint' }, `Kalan değiştirme hakkı: ${p.usernameChangesLeft}. Harf büyüklüğü değişikliği hak düşürmez.`)),
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'setFull' }, 'Ad soyad'), h('div', { style: { display: 'flex', gap: '8px' } }, fullInput, fullBtn)),
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'E-posta'), h('div', { class: 'muted' }, p.email || '—', ' ', p.emailVerified ? h('span', { class: 'chip chip-mint', style: { height: '22px' } }, 'Doğrulandı') : h('span', { class: 'chip chip-red', style: { height: '22px' } }, 'Doğrulanmadı'))),
-    allowTheme ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Tema'), themes) : null,
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'E-posta'), h('div', { class: 'muted' }, p.email, ' ', p.emailVerified ? h('span', { class: 'chip chip-mint', style: { height: '22px' } }, 'Doğrulandı') : h('span', { class: 'chip chip-red', style: { height: '22px' } }, 'Doğrulanmadı'))),
+    theme.allowUserChoice ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Tema'), themes) : null,
     h('div', {},
-      h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Oyun sesleri'), h('p', {}, 'Çark, kart ve çarpan sesleri.')), h('span', { class: 'switch' }, soundSwitch, h('span'))),
-      haptic.supported ? h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Titreşim'), h('p', {}, 'Kazanç, pişti ve çıkışta kısa titreşim.')), h('span', { class: 'switch' }, hapticSwitch, h('span'))) : null,
+      switchRow('Oyun sesleri', 'Çark, kart ve çarpan sesleri.', sound.enabled, (on) => sound.set(on)),
+      haptic.supported ? switchRow('Titreşim', 'Kazanç, pişti ve çıkışta kısa titreşim.', haptic.enabled, (on) => { haptic.set(on); if (on) haptic.play('notify'); }) : null,
       install.available ? h('div', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Uygulama olarak yükle'), h('p', {}, 'Ana ekrandan tam ekran açılır.')), h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => install.prompt() } }, icon('smartphone'), 'Yükle')) : null,
-      state.config?.chat?.dmFriendsOnly ? null : h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Herkesten mesaj al'), h('p', {}, 'Kapalıyken yalnızca arkadaşların yazabilir.')), h('span', { class: 'switch' }, dmSwitch, h('span'))),
-      h('label', { class: 'setting-row' }, h('div', {}, h('strong', {}, 'Canlı akışta görün'), h('p', {}, 'Büyük Crash çıkışların, masa galibiyetlerin ve seviye atlamaların ana sayfadaki canlı akışta adınla paylaşılır.')), h('span', { class: 'switch' }, feedSwitch, h('span')))),
+      state.config.chat.dmFriendsOnly ? null : switchRow('Herkesten mesaj al', 'Kapalıyken yalnızca arkadaşların yazabilir.', p.settings.dmPolicy === 'all',
+        (on) => saveSetting({ dmPolicy: on ? 'all' : 'friends' }, on ? 'Artık herkes sana mesaj yazabilir' : 'Yalnızca arkadaşların mesaj yazabilir')),
+      switchRow('Canlı akışta görün', 'Büyük Crash çıkışların, masa galibiyetlerin ve seviye atlamaların ana sayfadaki canlı akışta adınla paylaşılır.', p.settings.showInFeed,
+        (on) => saveSetting({ showInFeed: on }, on ? 'Büyük anların canlı akışta görünecek' : 'Artık canlı akışta görünmeyeceksin'))),
     h('div', { class: 'subhead' }, 'Güvenlik'),
     h('div', { style: { display: 'flex', gap: '8px', 'flex-wrap': 'wrap' } }, pwBtn, resetBtn, everywhere),
     h('hr', { class: 'divider' }),
-    h('button', { class: 'btn btn-danger btn-block', type: 'button', on: { click: async () => { await auth.logout(); toast({ title: 'Çıkış yapıldı', tone: 'ok' }); } } }, icon('log-out'), 'Çıkış yap'));
+    h('button', { class: 'btn btn-danger btn-block', type: 'button', on: { click: (e) => withLoading(e.currentTarget, signOut) } }, icon('log-out'), 'Çıkış yap'));
 }
 
 function openPasswordChange() {
   const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pwCur' });
-  const next = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pwNew', minlength: 8 });
+  const next = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pwNew' });
   const err = h('div', { class: 'form-error', role: 'alert' });
-  openModal({
-    title: 'Şifreyi değiştir',
-    content: h('div', { class: 'form' }, err,
-      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'pwCur' }, 'Mevcut şifre'), cur),
-      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'pwNew' }, 'Yeni şifre (en az 8 karakter)'), next)),
-    actions: [
-      { label: 'Vazgeç', variant: 'btn-ghost' },
-      { label: 'Şifreyi güncelle', variant: 'btn-gold', onClick: async (close) => {
-        err.classList.remove('is-visible');
-        if (next.value.length < 8) { err.textContent = 'Yeni şifre en az 8 karakter olmalı.'; err.classList.add('is-visible'); return; }
-        try { await auth.changePassword(cur.value, next.value); close(); toast({ title: 'Şifren güncellendi', tone: 'ok' }); }
-        catch (error) { err.textContent = auth.authMessage(error); err.classList.add('is-visible'); }
-      } }
-    ]
+  const fail = (text, field) => { err.textContent = text; err.classList.add('is-visible'); field?.focus(); };
+  const save = h('button', { class: 'btn btn-gold', type: 'submit' }, 'Şifreyi güncelle');
+  const form = h('form', { class: 'form', novalidate: true }, err,
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'pwCur' }, 'Mevcut şifre'), cur),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'pwNew' }, 'Yeni şifre (en az 8 karakter)'), next),
+    h('div', { class: 'dialog-actions' }, h('button', { class: 'btn btn-ghost', type: 'button', on: { click: () => modal.close() } }, 'Vazgeç'), save));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    err.classList.remove('is-visible');
+    if (!cur.value) { fail('Mevcut şifreni yaz.', cur); return; }
+    if (next.value.length < 8) { fail('Yeni şifre en az 8 karakter olmalı.', next); return; }
+    withLoading(save, async () => {
+      try { await auth.changePassword(cur.value, next.value); modal.close(); toast({ title: 'Şifren güncellendi', tone: 'ok' }); }
+      catch (error) { fail(auth.authMessage(error)); }
+    });
   });
+  const modal = openModal({ title: 'Şifreyi değiştir', content: form });
 }
 
 export function openProfile(tab = 'overview') {
@@ -200,11 +206,10 @@ export function openProfile(tab = 'overview') {
   let current = tab;
   const paintHead = () => {
     const prof = state.profile;
-    if (prof) head.replaceChildren(avatar({ avatar: prof.avatar, frame: prof.frame, size: 76 }), h('div', {}, h('div', { class: 'profile-name' }, prof.username), h('div', { class: 'profile-sub' }, `Seviye ${prof.level}, ${prof.tier} kademe`), h('div', { class: 'profile-sub' }, `Bakiye: ${fmtNum(prof.balance)} MC`)));
+    head.replaceChildren(avatar({ avatar: prof.avatar, frame: prof.frame, size: 76 }), h('div', {}, h('div', { class: 'profile-name' }, prof.username), h('div', { class: 'profile-sub' }, `Seviye ${prof.level}, ${prof.tier} kademe`), h('div', { class: 'profile-sub' }, `Bakiye: ${fmtNum(prof.balance)} MC`)));
   };
   const render = (t) => {
     const prof = state.profile;
-    if (!prof) return;
     current = t;
     paintHead();
     const names = [['overview', 'Genel'], ['appearance', 'Görünüm'], ['history', 'Geçmiş'], ['settings', 'Ayarlar']];

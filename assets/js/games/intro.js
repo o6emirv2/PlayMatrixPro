@@ -3,9 +3,9 @@
  * dosyalar + yazı tipi → yönetim ayarları → hesap → soket bağlantısı → oyunun sunucudaki güncel durumu → görseller.
  * Son adım bitince sahne kapanış hareketini oynatır ve oyun ekranı açılır.
  */
-import { h, qs, icon, prefersReducedMotion } from '../core/dom.js?v=7';
-import { state, on, emit } from '../core/store.js?v=7';
-import { onStatus } from '../core/socket.js?v=7';
+import { h, qs, icon, prefersReducedMotion } from '../core/dom.js?v=8';
+import { state, on } from '../core/store.js?v=8';
+import { onStatus } from '../core/socket.js?v=8';
 
 const WEIGHT = { files: 14, config: 22, auth: 20, socket: 14, state: 18, art: 12 };
 const ORDER = Object.keys(WEIGHT);
@@ -40,7 +40,7 @@ export const introDone = (step) => ctl?.done(step);
 export function afterIntro(fn) { if (ctl) ctl.waiters.push(fn); else fn(); }
 
 function loadArt(page) {
-  return Promise.all((ART[page]?.() || []).map((src) => {
+  return Promise.all(ART[page]().map((src) => {
     const img = new Image();
     img.src = src;
     return img.decode().catch(() => null); // görsel gelmezse oyun yine açılır
@@ -49,7 +49,6 @@ function loadArt(page) {
 
 export function startIntro(page) {
   const el = qs('#intro');
-  if (!el) return null;
   const t0 = performance.now();
   const stepEl = qs('#introStep', el); const pctEl = qs('#introPct', el); const noteEl = qs('#introNote', el); const actEl = qs('#introActions', el);
   qs('.intro-fallback', el)?.remove(); // betik çalıştı: "sayfayı yenile" yedeği gereksiz
@@ -69,7 +68,7 @@ export function startIntro(page) {
     pctEl.textContent = `%${n}`;
     el.setAttribute('aria-valuenow', String(n));
   };
-  const setNote = (text) => { noteEl.textContent = text || ''; noteEl.hidden = !text; };
+  const setNote = (text) => { noteEl.textContent = text; noteEl.hidden = !text; };
   const showActions = () => {
     if (!actEl.hidden) return;
     actEl.replaceChildren(
@@ -84,7 +83,7 @@ export function startIntro(page) {
     cancelAnimationFrame(raf);
     clearInterval(watch);
     paint(100);
-    setStep(READY[page] || 'Hazır');
+    setStep(READY[page]);
     setNote('');
     el.classList.add('is-out');
     document.body.classList.remove('has-intro');
@@ -93,7 +92,6 @@ export function startIntro(page) {
       const list = waiters.splice(0);
       ctl = null;
       for (const fn of list) { try { fn(); } catch (error) { console.error('[intro]', error); } }
-      emit('intro:done');
       if (page !== 'crash') (window.requestIdleCallback || ((fn) => setTimeout(fn, 1200)))(() => LATER.forEach((src) => { new Image().src = IMG + src; }));
     }, reduced ? 0 : 420);
     setTimeout(() => el.remove(), reduced ? 260 : 980);
@@ -115,11 +113,10 @@ export function startIntro(page) {
   }
 
   function done(step) {
-    if (!WEIGHT[step] || finished.has(step)) return;
+    if (finished.has(step)) return;
     finished.add(step);
-    if (failed) { failed = false; el.classList.remove('is-failed'); setNote(''); actEl.hidden = true; }
     const next = current();
-    if (next) setStep(label(next));
+    if (next && !failed) setStep(label(next)); // sonradan inen bir görsel hata bildirimini silmesin
   }
 
   function fail(title, text) {
@@ -139,13 +136,13 @@ export function startIntro(page) {
     else if (age > SLOW_MS && noteEl.hidden) setNote(navigator.onLine === false ? 'İnternet bağlantın yok. Bağlanınca devam edecek.' : 'Sunucu uyanıyor, birazdan hazır.');
   }, 1000);
 
-  ctl = { done, fail, setNote, waiters, el };
+  ctl = { done, fail, setNote, waiters };
   document.body.classList.add('has-intro');
   setStep(label('files'));
   raf = requestAnimationFrame((n) => { last = n; frame(n); });
 
   // Adımların gerçek kaynakları
-  (document.fonts?.ready || Promise.resolve()).then(() => done('files'));
+  document.fonts.ready.then(() => done('files'));
   loadArt(page).then(() => done('art'));
   on('config', () => done('config'));
   on('auth', () => { if (state.auth.status === 'ready') done('auth'); });

@@ -3,13 +3,13 @@
  * sayfadaki canlı panel kullanır. Tuval ölçüleri CSS pikseliyle hesaplanır; gölge bulanıklığı yerine katmanlı çizgi
  * kullanılır ki telefonlarda kare hızı düşmesin. Azaltılmış hareket ayarında yıldız, kıvılcım ve patlama durur.
  */
-import { prefersReducedMotion } from '../core/dom.js?v=7';
+import { prefersReducedMotion } from '../core/dom.js?v=8';
 
-export const GROWTH = 0.00006;
+const GROWTH = 0.00006; // sunucudaki büyüme katsayısıyla aynı
 const TAU = Math.PI * 2;
 const UP = -Math.PI / 2;
-export const multFor = (ms, speed = 1, max = Infinity) => Math.min(max, Math.exp(GROWTH * (speed || 1) * Math.max(0, ms)));
-export const timeFor = (m, speed = 1) => Math.log(Math.max(1, m || 1)) / (GROWTH * (speed || 1));
+export const multFor = (ms, speed, max) => Math.min(max, Math.exp(GROWTH * speed * Math.max(0, ms)));
+export const timeFor = (m, speed) => Math.log(Math.max(1, m)) / (GROWTH * speed);
 
 /** Çarpan büyüdükçe ısınan renk: limon → sarı → turuncu → pembe → mor → buz mavisi. */
 const HEAT = [[1, [188, 237, 5]], [1.6, [214, 255, 77]], [2.4, [255, 211, 77]], [4, [255, 140, 82]], [7, [255, 92, 150]], [14, [196, 110, 255]], [40, [122, 170, 255]], [100, [150, 235, 255]]];
@@ -237,7 +237,7 @@ export function createScene(canvas, { compact = false } = {}) {
   /** Kalkıştan önce rampada bekleyen roket: kalkışa yaklaştıkça motor ısınır, duman yayılır. */
   function drawPad(v, dt, now) {
     const y0 = H - pad.b; const x0 = wait.x; const S = R * wait.k;
-    const warm = v.phase === 'betting' ? Math.max(0, (v.ready || 0) - 0.5) * 1.15 : 0;
+    const warm = v.phase === 'betting' ? Math.max(0, v.ready - 0.5) * 1.15 : 0;
     const shake = !reduced && warm > 0.2 ? Math.sin(now / 22) * 0.9 * warm : 0;
     ctx.globalCompositeOperation = 'lighter';
     const g = ctx.createRadialGradient(x0, y0, 0, x0, y0, S * 0.8);

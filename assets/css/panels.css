@@ -37,11 +37,6 @@
 @keyframes stepIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
 /* Eski panellerde kullanılan bilgi kutuları */
-.form-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -4px; }
-.form-links .btn { padding-inline: 6px; color: var(--text-2); }
-.form-links .btn:hover { color: var(--lime); background: transparent; }
-.info-banner { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 13px; font-size: 13.5px; line-height: 1.5; color: var(--text-2); background: rgba(92, 184, 255, .07); border: 1px solid rgba(92, 184, 255, .24); }
-.info-banner .i { flex: none; margin-top: 1px; color: var(--blue); }
 
 /* ---------- Doğrulama / profil başlığı ---------- */
 .verify-card { display: grid; gap: 10px; padding: 16px; border-radius: 12px; background: rgba(255, 181, 71, .07); border: 1px solid rgba(255, 181, 71, .3); border-bottom-width: 2px; }

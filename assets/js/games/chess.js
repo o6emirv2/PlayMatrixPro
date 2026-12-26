@@ -1,15 +1,17 @@
 /* Satranç ekranı: mermer ya da ceviz tahta, 3B taşlar, sürükle-bırak ve tıkla-oyna, terfi seçimi, saatler, hamle şeridi,
    geçmişe bakma, görünüm seçimi, beraberlik ve PGN. Tahta her güncellemede yeniden kurulmaz; yalnızca değişen kareler çizilir. */
-import '../../../shared/chess-engine.js?v=7';
-import { h, icon, prefersReducedMotion } from '../core/dom.js?v=7';
-import { toast, openDrawer } from '../core/ui.js?v=7';
-import { createTableClient, ruleText, reasonText } from './tables.js?v=7';
-import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=7';
+import '../../../shared/chess-engine.js?v=8';
+import { h, icon, prefersReducedMotion } from '../core/dom.js?v=8';
+import { toast, openDrawer } from '../core/ui.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { sound } from '../core/sound.js?v=8';
+import { createTableClient, ruleText, reasonText } from './tables.js?v=8';
+import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=8';
 
-const Engine = () => window.PMChess;
+const Engine = window.PMChess;
 const FILES = 'abcdefgh';
 const TR = { K: 'Ş', Q: 'V', R: 'K', B: 'F', N: 'A' };
-const trSan = (s) => String(s || '').replace(/^[KQRBN]/, (m) => TR[m]).replace(/=([QRBN])/, (_, p) => `=${TR[p]}`);
+const trSan = (s) => s.replace(/^[KQRBN]/, (m) => TR[m]).replace(/=([QRBN])/, (_, p) => `=${TR[p]}`);
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const BOARDS = [
   { id: 'gece', name: 'Gece mavisi' },
@@ -25,7 +27,7 @@ const rules = (c) => {
     ['Oda kurma:', 'Bota karşı hemen oynayabilir, lobideki açık odalara girebilir ya da kodla özel oda açıp arkadaşını davet edebilirsin.'],
     ['Bahis:', `${t.bet} Odaya girdiğinde bahsin emanete alınır; oyun bitince kazanana ödenir.`],
     ['Kazanç:', `${t.prize} Beraberlik ve iptalde bahis iade edilir.`],
-    ['Saat:', `Her oyuncunun süresi ${c.clockMin || 10} dakikadır${c.incrementSec ? `; her hamlede ${c.incrementSec} saniye eklenir` : ''}. Saatler iki taraf da ilk hamlesini yapınca işlemeye başlar. Süresi biten kaybeder; rakibinde mat edecek taş yoksa oyun berabere biter.`],
+    ['Saat:', `Her oyuncunun süresi ${c.clockMin} dakikadır${c.incrementSec ? `; her hamlede ${c.incrementSec} saniye eklenir` : ''}. Saatler iki taraf da ilk hamlesini yapınca işlemeye başlar. Süresi biten kaybeder; rakibinde mat edecek taş yoksa oyun berabere biter.`],
     ['İlk hamle:', 'İlk hamle için 30 saniyen var. Yapılmazsa oyun iptal edilir ve bahisler iade edilir.'],
     ['Kurallar:', 'Rok, geçerken alma ve terfi dahil tüm resmi kurallar geçerlidir. Mat, pat, yetersiz taş, üçlü tekrar ve 50 hamle kuralı otomatik uygulanır.'],
     ['Bağlantı:', 'Oyun sırasında bağlantın koparsa 60 saniye içinde dönmelisin; dönmezsen oyunu hükmen kaybedersin.'],
@@ -42,14 +44,14 @@ const B = {
 /** Oyunun her hamleden sonraki konumları; geçmişe bakınca doldurulur, yeni hamlede yalnızca eksik kısım eklenir. */
 const past = { id: '', engine: null, list: [] };
 
-const myColor = (v = B.view) => v?.game?.myColor || null;
+const myColor = () => B.view.game.myColor;
 const orientation = () => {
   const base = myColor() === 'b' ? 'b' : 'w';
   return B.manualFlip ? (base === 'w' ? 'b' : 'w') : base;
 };
 const canMove = () => {
   const v = B.view;
-  return !!(v && v.status === 'playing' && myColor() && v.game.turn === myColor() && !B.pending && B.review === null);
+  return v.status === 'playing' && v.game.turn === myColor() && !B.pending && B.review === null;
 };
 const squareAt = (f, r) => `${FILES[f]}${r + 1}`;
 
@@ -78,7 +80,7 @@ function openLook() {
     const buttons = list.map((x) => h('button', { class: 'ch-look', type: 'button', 'aria-pressed': String(savedLook(key, list) === x.id), on: { click: () => {
       try { localStorage.setItem(key, x.id); } catch (_) { /* yoksay */ }
       apply(x.id);
-      B.ctx.sound.play('move');
+      sound.play('move');
       buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(list[i].id === x.id)));
     } } }, thumb(x.id), h('span', {}, x.name)));
     return [h('h3', {}, title), h('div', { class: 'ch-look-grid' }, buttons)];
@@ -109,7 +111,7 @@ function layout(o) {
 
 function positions() {
   const v = B.view; const hist = v.game.history;
-  if (past.id !== v.id) { past.id = v.id; past.engine = Engine().create(); past.list = [{ fen: past.engine.fen(), last: null }]; }
+  if (past.id !== v.id) { past.id = v.id; past.engine = Engine.create(); past.list = [{ fen: past.engine.fen(), last: null }]; }
   while (past.list.length <= hist.length) {
     const m = past.engine.move(hist[past.list.length - 1]);
     if (!m) break;
@@ -121,7 +123,7 @@ function positions() {
 /** Ekranda gösterilecek konum: canlı oyun ya da geçmişten seçilen hamle. */
 function shown() {
   const pos = B.review !== null ? positions()[B.review] : null;
-  if (pos) return { engine: Engine().create(pos.fen), last: pos.last };
+  if (pos) return { engine: Engine.create(pos.fen), last: pos.last };
   return { engine: B.engine, last: B.pending || B.view.game.lastMove };
 }
 
@@ -131,8 +133,8 @@ function kingSquare(engine, color) {
 }
 /** Sonuçlanan oyunda kaybedenin rengi: şahı tahtada devrilir. */
 function fallenColor() {
-  const v = B.view; const winner = v.status === 'finished' && !v.result?.aborted ? v.result?.winner : null;
-  return winner && B.review === null ? v.players.find((p) => p.uid !== winner)?.seat || null : null;
+  const winner = B.view.status === 'finished' && B.view.result.winner;
+  return winner && B.review === null ? B.view.players.find((p) => p.uid !== winner).seat : null;
 }
 
 /**
@@ -140,7 +142,7 @@ function fallenColor() {
  * @param {{from:string,to:string,at?:{x:number,y:number}}|null} move  at: sürükleyip bırakılan nokta
  */
 function render(move = null) {
-  if (!B.board || !B.engine || !B.view?.game) return;
+  if (!B.board) return; // terfi seçimi beklerken oyun ekranı kapanmış olabilir
   const o = orientation();
   if (B.layoutFor !== o) layout(o);
   const { engine, last } = shown();
@@ -182,7 +184,7 @@ function hopsOf(move, engine) {
   const out = [{ from: move.from, to: move.to, at: move.at }];
   const p = engine.get(move.to);
   const df = FILES.indexOf(move.to[0]) - FILES.indexOf(move.from[0]);
-  if (p?.type === 'k' && Math.abs(df) === 2) {
+  if (p.type === 'k' && Math.abs(df) === 2) {
     const r = move.to[1];
     out.push(df > 0 ? { from: `h${r}`, to: `f${r}` } : { from: `a${r}`, to: `d${r}` });
   }
@@ -191,7 +193,7 @@ function hopsOf(move, engine) {
 
 function slide(from, to, at = null) {
   const b = B.squares.get(to); const a = B.squares.get(from);
-  if (!b?.pc || (!a && !at)) return;
+  if (!b.pc) return;
   const rb = b.el.getBoundingClientRect();
   const ra = at ? null : a.el.getBoundingClientRect();
   const dx = at ? at.x - (rb.left + rb.width / 2) : ra.left - rb.left;
@@ -208,8 +210,8 @@ function slide(from, to, at = null) {
 
 /** Taşın konduğu karede kısa bir ışık halkası. */
 function ripple(name) {
+  if (prefersReducedMotion()) return;
   const s = B.squares.get(name);
-  if (!s || prefersReducedMotion()) return;
   s.el.querySelector('.ch-ripple')?.remove();
   const r = h('span', { class: 'ch-ripple', 'aria-hidden': 'true' });
   s.el.append(r);
@@ -221,7 +223,7 @@ function select(square) {
   const p = B.engine.get(square);
   if (!p || p.color !== myColor() || !canMove()) { clearSelection(); return; }
   B.selected = square;
-  B.targets = B.engine.moves({ square, verbose: true });
+  B.targets = B.engine.moves({ square });
   render();
 }
 
@@ -231,15 +233,14 @@ function clearSelection() {
 }
 
 async function tryMove(from, to, at = null) {
-  const candidates = B.targets.filter((m) => m.from === from && m.to === to);
-  if (!candidates.length || !canMove()) return;
+  const candidates = B.targets.filter((m) => m.to === to);
+  if (!canMove()) return;
   let promotion;
   if (candidates.some((m) => m.promotion)) {
     promotion = await choosePromotion(to);
     if (!promotion || !canMove()) { render(); return; }
   }
   const local = B.engine.move({ from, to, promotion });
-  if (!local) { render(); return; }
   const viewId = B.view.id;
   B.pending = { from, to };
   B.selected = null; B.targets = [];
@@ -250,8 +251,8 @@ async function tryMove(from, to, at = null) {
   if (!B.board || B.view?.id !== viewId) return;
   B.pending = null;
   if (!res.ok) {
-    toast({ title: res.message || 'Hamle yapılamadı.', tone: 'error' });
-    B.engine = Engine().create(B.view.game.fen);
+    toast({ title: res.message, tone: 'error' });
+    B.engine = Engine.create(B.view.game.fen);
   }
   render();
 }
@@ -278,16 +279,13 @@ function choosePromotion(to) {
   });
 }
 
-function playSound(mv) {
-  const s = B.ctx.sound;
-  if (/#$/.test(mv?.san || '')) s.play('capture'); // sonuç kartı kazanma ya da kaybetme sesini ayrıca çalar
-  else if (/\+$/.test(mv?.san || '')) s.play('notify');
-  else if (mv?.captured) s.play('capture');
-  else s.play('move');
+/** Şahta uyarı, almada tok ses. Matta da alma sesi çalar; kazanma ya da kaybetme sesi sonuç kartından gelir. */
+function playSound({ san }) {
+  sound.play(san.endsWith('+') ? 'notify' : /[x#]/.test(san) ? 'capture' : 'move');
 }
 
 /* ------------------------------ İşaretçi (sürükle / tıkla) ------------------------------ */
-const squareFromPoint = (x, y) => document.elementFromPoint(x, y)?.closest?.('.ch-sq')?.dataset.sq || null;
+const squareFromPoint = (x, y) => document.elementFromPoint(x, y)?.closest('.ch-sq')?.dataset.sq;
 
 function onPointerDown(e) {
   if ((e.button !== 0 && e.pointerType === 'mouse') || B.drag) return;
@@ -301,9 +299,7 @@ function onPointerDown(e) {
   e.preventDefault();
   const wasSelected = B.selected === name;
   select(name);
-  const s = B.squares.get(name);
-  if (!s?.pc) return;
-  B.drag = { from: name, startX: e.clientX, startY: e.clientY, ghost: null, pc: s.pc, over: null, moved: false, wasSelected, id: e.pointerId };
+  B.drag = { from: name, startX: e.clientX, startY: e.clientY, ghost: null, pc: B.squares.get(name).pc, over: null, moved: false, wasSelected, id: e.pointerId };
   B.board.setPointerCapture(e.pointerId);
   B.board.addEventListener('pointermove', onPointerMove);
   B.board.addEventListener('pointerup', onPointerUp);
@@ -324,7 +320,7 @@ function onPointerMove(e) {
   }
   d.ghost.style.setProperty('transform', `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, ${e.pointerType === 'touch' ? '-78%' : '-55%'})`);
   const at = squareFromPoint(e.clientX, e.clientY);
-  const over = at && B.targets.some((m) => m.to === at) ? at : null;
+  const over = B.targets.some((m) => m.to === at) ? at : null;
   if (over !== d.over) {
     B.squares.get(d.over)?.el.classList.remove('is-hover');
     B.squares.get(over)?.el.classList.add('is-hover');
@@ -350,7 +346,7 @@ function onPointerUp(e) {
   if (!d.moved) { if (d.wasSelected) clearSelection(); return; }
   const at = { x: e.clientX, y: e.clientY };
   const to = squareFromPoint(at.x, at.y);
-  if (to && to !== d.from && B.targets.some((m) => m.to === to)) tryMove(d.from, to, at);
+  if (B.targets.some((m) => m.to === to)) tryMove(d.from, to, at);
   else if (!prefersReducedMotion()) slide(d.from, d.from, at); // geçersiz kare: taş yerine döner
 }
 
@@ -365,8 +361,7 @@ function onKey(e) {
     const flip = orientation() === 'b' ? -1 : 1;
     const f = Math.min(7, Math.max(0, FILES.indexOf(B.focus[0]) + df * flip));
     const r = Math.min(7, Math.max(0, Number(B.focus[1]) - 1 + dr * flip));
-    const old = B.squares.get(B.focus);
-    if (old) old.el.tabIndex = -1;
+    B.squares.get(B.focus).el.tabIndex = -1;
     B.focus = squareAt(f, r);
     const next = B.squares.get(B.focus);
     next.el.tabIndex = 0;
@@ -390,9 +385,9 @@ function goTo(ply) {
   const from = B.review === null ? total : B.review;
   B.review = n === total ? null : n;
   B.selected = null; B.targets = [];
-  const step = n === from + 1 ? positions()[n]?.last : null; // ileri tek adımda hamle oynatılır
-  render(step ? { from: step.from, to: step.to } : null);
-  if (step) playSound({ san: step.san, captured: /x/.test(step.san) });
+  const played = n === from + 1 ? positions()[n].last : null; // ileri tek adımda hamle oynatılır
+  render(played);
+  if (played) playSound(played);
   B.ctx.repaintHud();
 }
 const step = (dir) => goTo((B.review === null ? B.view.game.history.length : B.review) + dir);
@@ -407,15 +402,13 @@ function fmtClock(ms) {
 }
 
 function clockRemaining(color) {
-  const v = B.view; const g = v?.game; if (!g) return 0;
-  const base = g.clocks[color];
-  if (v.status !== 'playing' || g.running !== color) return base;
-  return base - (B.ctx.serverNow() - v.serverNow);
+  const { game, serverNow: sentAt } = B.view;
+  return game.clocks[color] - (game.running === color ? serverNow() - sentAt : 0);
 }
 
 function paintClock(el) {
-  const v = B.view; const g = v?.game;
-  const playing = !!g && v.status === 'playing';
+  const g = B.view.game;
+  const playing = B.view.status === 'playing';
   const c = el.dataset.color;
   const ms = clockRemaining(c);
   const text = fmtClock(ms);
@@ -425,70 +418,64 @@ function paintClock(el) {
   // son 10 saniyede kendi sıranda her saniye uyarı sesi
   if (playing && c === myColor() && g.running === c && ms > 0 && ms < 10000) {
     const sec = Math.ceil(ms / 1000);
-    if (B.beep !== sec) { B.beep = sec; B.ctx.sound.play('count'); }
+    if (B.beep !== sec) { B.beep = sec; sound.play('count'); }
   }
 }
 function tickClocks() {
   for (const el of document.querySelectorAll('.ch-clock')) paintClock(el);
-  if (B.view?.game?.firstMoveUntil) B.ctx.repaintStatus();
+  if (B.view?.game.firstMoveUntil) B.ctx.repaintStatus();
 }
 
 /* ------------------------------ Masa arayüzü sözleşmesi ------------------------------ */
 const ui = {
   mount(stage, ctx) {
     B.ctx = ctx;
-    B.manualFlip = false;
-    B.review = null;
     buildBoard(stage);
-    clearInterval(B.clockTimer);
     B.clockTimer = setInterval(tickClocks, 100);
   },
   unmount() {
     clearInterval(B.clockTimer);
     B.promo?.close(null);
     endDrag();
-    B.board = null; B.frame = null; B.engine = null; B.view = null; B.pending = null; B.selected = null; B.targets = []; B.lastKey = ''; B.review = null;
-    B.squares.clear(); B.layoutFor = '';
+    B.board = null; B.view = null;
   },
   update(view, ctx, prev) {
-    B.ctx = ctx;
     const g = view.game;
-    if (!g) return;
     const prevPlies = prev?.game?.plies ?? -1;
     const newGame = B.view?.id !== view.id;
     B.view = view;
     if (newGame) { B.manualFlip = false; B.pending = null; B.selected = null; B.targets = []; B.review = null; B.lastKey = ''; B.promo?.close(null); }
     const offered = view.status === 'playing' && g.drawOffer && g.drawOffer !== view.you && prev?.game?.drawOffer !== g.drawOffer;
     if (offered) {
-      ctx.sound.play('notify');
+      sound.play('notify');
       toast({ title: 'Rakibin beraberlik teklif ediyor', tone: 'gold', timeout: 9000, actions: [{ label: 'Kabul et', primary: true, onClick: () => ctx.act('draw', { action: 'accept' }) }, { label: 'Reddet', onClick: () => ctx.act('draw', { action: 'decline' }) }] });
     }
     if (B.pending && view.status === 'playing' && g.plies <= Math.max(0, prevPlies)) return; // kendi hamlemizin onayı bekleniyor
-    B.engine = Engine().create(g.fen);
+    B.engine = Engine.create(g.fen);
     const key = `${view.id}:${g.plies}`;
     let move = null;
     if (B.lastKey && key !== B.lastKey && g.lastMove) {
       B.review = null; // yeni hamle gelince canlı konuma dönülür
       const ours = g.turn !== myColor();
-      if (!ours && g.plies === prevPlies + 1) { move = { from: g.lastMove.from, to: g.lastMove.to }; playSound({ san: g.lastMove.san, captured: /x/.test(g.lastMove.san) }); }
+      if (!ours && g.plies === prevPlies + 1) { move = g.lastMove; playSound(move); }
     }
     if (!B.lastKey) B.focus = myColor() === 'b' ? 'e7' : 'e2';
     B.lastKey = key;
     if (view.status !== 'playing') B.promo?.close(null);
     if (B.selected && (view.status !== 'playing' || g.turn !== myColor())) { B.selected = null; B.targets = []; }
-    else if (B.selected) B.targets = B.engine.moves({ square: B.selected, verbose: true });
+    else if (B.selected) B.targets = B.engine.moves({ square: B.selected });
     if (B.drag && (view.status !== 'playing' || g.turn !== myColor())) endDrag();
     B.frame.classList.toggle('is-my-turn', view.status === 'playing' && g.turn === myColor());
     render(move);
   },
   /** Mat ya da son hamle görülsün diye sonuç kartı kısa süre bekler. */
-  resultDelay: (view) => (view.game?.plies ? 900 : 0),
-  isTurn(p, view) { return view.status === 'playing' && view.game && p.seat === view.game.turn; },
-  canAbort(view) { return !!view.game && view.game.plies < 2; },
+  resultDelay: (view) => (view.game.plies ? 900 : 0),
+  isTurn: (p, view) => view.status === 'playing' && p.seat === view.game.turn,
+  canAbort: (view) => view.game.plies < 2,
   seatExtra(p, view) {
-    const g = view.game; if (!g || !p.seat) return null;
-    const caps = (g.captured?.[p.seat] || []).slice().sort((a, b) => VALUE[b] - VALUE[a]);
-    const diff = (g.material || 0) * (p.seat === 'w' ? 1 : -1);
+    const g = view.game;
+    const caps = g.captured[p.seat].slice().sort((a, b) => VALUE[b] - VALUE[a]);
+    const diff = g.material * (p.seat === 'w' ? 1 : -1);
     const enemy = p.seat === 'w' ? 'b' : 'w';
     const clock = h('div', { class: 'clock ch-clock', data: { color: p.seat } });
     paintClock(clock);
@@ -498,13 +485,13 @@ const ui = {
     ];
   },
   /** Durum yazısı: geçmiş, ilk hamle süresi, şah ya da sıra. */
-  status(view, ctx) {
-    const g = view.game; if (!g) return ['', ''];
-    if (B.review !== null) return [`Geçmiş: ${B.review}. konum`, 'past'];
+  status(view) {
+    const g = view.game;
+    if (B.review !== null) return [B.review ? `Geçmiş: ${B.review}. konum` : 'Başlangıç konumu', 'past'];
     if (view.status === 'finished') return [reasonText(view), ''];
-    const mine = g.turn === myColor(view);
+    const mine = g.turn === g.myColor;
     if (g.firstMoveUntil) {
-      const left = Math.max(0, Math.ceil((g.firstMoveUntil - ctx.serverNow()) / 1000));
+      const left = Math.max(0, Math.ceil((g.firstMoveUntil - serverNow()) / 1000));
       return mine ? [`İlk hamleni yap: ${left} sn`, left <= 10 ? 'check' : 'mine'] : [`Rakibin ilk hamlesi: ${left} sn`, ''];
     }
     if (mine) return g.check ? ['Şah! Sıra sende', 'check'] : ['Sıra sende', 'mine'];
@@ -513,7 +500,7 @@ const ui = {
   },
   /** Tek satırlık hamle şeridi: hamleye dokununca o konuma gidilir. */
   strip(view, ctx) {
-    const g = view.game; if (!g) return [];
+    const g = view.game;
     const total = g.history.length;
     if (!total) return [ctx.statusEl];
     const cur = B.review === null ? total : B.review;
@@ -534,7 +521,7 @@ const ui = {
   },
   /** Tahtanın altındaki araçlar; bekleyen beraberlik teklifi varken onun yanıtı görünür. */
   dock(view, ctx) {
-    const g = view.game; if (!g) return [];
+    const g = view.game;
     const live = view.status === 'playing';
     const draw = (action, label, cls) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', on: { click: () => ctx.act('draw', { action }) } }, label);
     if (live && g.drawOffer) {
@@ -552,23 +539,21 @@ const ui = {
     ];
   },
   resultExtra(view) {
-    const g = view.game; if (!g || !g.history.length) return null;
+    if (!view.game.history.length) return null;
     return h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: () => copyPgn(view) } }, icon('copy'), 'PGN olarak kopyala');
   }
 };
 
 function copyPgn(view) {
   const g = view.game;
-  const white = view.players.find((p) => p.seat === 'w')?.username || 'Beyaz';
-  const black = view.players.find((p) => p.seat === 'b')?.username || 'Siyah';
-  const r = view.result;
-  const winnerSeat = r?.winner ? view.players.find((p) => p.uid === r.winner)?.seat : null;
-  const result = r ? (r.draw ? '1/2-1/2' : winnerSeat === 'w' ? '1-0' : winnerSeat === 'b' ? '0-1' : '*') : '*';
-  const d = new Date(view.startedAt || Date.now());
+  const [white, black] = ['w', 'b'].map((seat) => view.players.find((p) => p.seat === seat));
+  const { draw, winner } = view.result;
+  const result = draw ? '1/2-1/2' : winner === white.uid ? '1-0' : winner === black.uid ? '0-1' : '*';
+  const d = new Date(view.startedAt);
   const date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
   let moves = '';
   g.history.forEach((san, i) => { moves += `${i % 2 === 0 ? `${i / 2 + 1}. ` : ''}${san} `; });
-  const pgn = `[Event "PlayMatrix Satranç"]\n[Site "playmatrix.com.tr"]\n[Date "${date}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n${moves}${result}\n`;
+  const pgn = `[Event "PlayMatrix Satranç"]\n[Site "playmatrix.com.tr"]\n[Date "${date}"]\n[White "${white.username}"]\n[Black "${black.username}"]\n[Result "${result}"]\n\n${moves}${result}\n`;
   const fail = () => toast({ title: 'Kopyalanamadı', body: 'Tarayıcın panoya yazmaya izin vermedi.', tone: 'error' });
   if (!navigator.clipboard) { fail(); return; }
   navigator.clipboard.writeText(pgn).then(() => toast({ title: 'PGN kopyalandı', tone: 'ok', timeout: 2200 })).catch(fail);

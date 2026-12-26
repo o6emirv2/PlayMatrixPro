@@ -16,15 +16,16 @@ const log = require('../lib/logger').child('auth');
 const users = require('../services/users');
 const { configService } = require('../services/configService');
 const { requireAuth } = require('../middleware/auth');
-const { limiter } = require('../middleware/security');
+const { limiter, visitorKey } = require('../middleware/security');
 const realtime = require('../realtime/socket');
 
 const router = express.Router();
-const signupsByIp = new TtlMap({ ttlMs: 24 * 3600000, max: 50000 });
+const signupsByVisitor = new TtlMap({ ttlMs: 24 * 3600000, max: 50000 });
 const failedByName = new TtlMap({ ttlMs: 30 * 60000, max: 50000 });
 
 const loginLimiter = limiter({ windowMs: 15 * 60000, max: 12, code: 'TOO_MANY_ATTEMPTS' });
 
+/** Şifreyi Firebase'e doğrulatır: doğruysa hesabın UID'si, yanlışsa boş metin döner. */
 async function verifyPasswordWithFirebase(email, password) {
   const url = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(env.firebase.web.apiKey)}`;
   let res;
@@ -44,9 +45,16 @@ async function verifyPasswordWithFirebase(email, password) {
   const code = String(data?.error?.message || '').split(' ')[0];
   if (code === 'TOO_MANY_ATTEMPTS_TRY_LATER') throw fail(429, 'TOO_MANY_ATTEMPTS');
   if (code === 'USER_DISABLED') throw fail(403, 'ACCOUNT_BANNED');
-  if (['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'INVALID_EMAIL'].includes(code)) throw fail(401, 'LOGIN_FAILED');
+  if (['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'INVALID_EMAIL'].includes(code)) return '';
   log.warn('Beklenmeyen Firebase giriş yanıtı', { status: res.status, code });
   throw fail(503, 'SERVICE_UNAVAILABLE', 'Giriş servisi şu an yanıt vermiyor. E-posta adresinle giriş yapmayı dene.');
+}
+
+async function passwordMatches(uid, password) {
+  const { auth } = fb.get();
+  if (auth.dev) return true; // geliştirme kimlik doğrulamasında şifre yoktur
+  const record = await auth.getUser(uid).catch((error) => { if (error.code !== 'auth/user-not-found') throw error; });
+  return !!record?.email && await verifyPasswordWithFirebase(record.email, password) === uid;
 }
 
 /** Kullanıcı adı + şifre ile giriş → custom token. */
@@ -55,25 +63,21 @@ router.post('/auth/login', loginLimiter, async (req, res) => {
   const password = String(req.body?.password || '');
   if (!identifier || !password || password.length > 128) throw fail(400, 'LOGIN_FAILED');
   if (identifier.includes('@')) throw fail(400, 'VALIDATION', 'E-posta ile giriş doğrudan yapılır.');
-  const nameKey = V.lowerTr(identifier);
-  if ((failedByName.get(nameKey) || 0) >= 8) throw fail(429, 'TOO_MANY_ATTEMPTS');
   const s = fb.get();
   if (!s.db || !s.auth) throw fail(503, 'SERVICE_UNAVAILABLE');
-  const nameSnap = await s.db.collection('usernames').doc(nameKey).get();
-  if (!nameSnap.exists) { failedByName.set(nameKey, (failedByName.get(nameKey) || 0) + 1); throw fail(401, 'LOGIN_FAILED'); }
-  const uid = nameSnap.data().uid;
-  if (s.auth.dev === true) return res.json({ ok: true, customToken: await s.auth.createCustomToken(uid) });
-  const record = await s.auth.getUser(uid).catch(() => null);
-  if (!record?.email) throw fail(401, 'LOGIN_FAILED');
-  try {
-    const verifiedUid = await verifyPasswordWithFirebase(record.email, password);
-    if (verifiedUid !== uid) throw fail(401, 'LOGIN_FAILED');
-  } catch (error) {
-    if (error.code === 'LOGIN_FAILED') failedByName.set(nameKey, (failedByName.get(nameKey) || 0) + 1);
-    throw error;
+  const name = V.lowerTr(identifier);
+  const failures = failedByName.get(name) || 0;
+  if (failures >= 8) throw fail(429, 'TOO_MANY_ATTEMPTS');
+  // "Ismail" hem "ısmail" hem "ismail" olabilir: şifre hangisine aitse o hesap açılır
+  const found = await Promise.all(V.nameKeys(identifier).map((key) => s.db.collection('usernames').doc(key).get()));
+  for (const { uid } of found.filter((snap) => snap.exists).map((snap) => snap.data())) {
+    if (await passwordMatches(uid, password)) {
+      failedByName.delete(name);
+      return res.json({ ok: true, customToken: await s.auth.createCustomToken(uid) });
+    }
   }
-  failedByName.delete(nameKey);
-  res.json({ ok: true, customToken: await s.auth.createCustomToken(uid) });
+  failedByName.set(name, failures + 1);
+  throw fail(401, 'LOGIN_FAILED');
 });
 
 router.get('/auth/username-available', limiter({ windowMs: 60000, max: 40 }), async (req, res) => {
@@ -93,9 +97,9 @@ router.post('/me/bootstrap', limiter({ windowMs: 3600000, max: 20 }), requireAut
     realtime.attachProfile(req.uid);
     return res.json({ ok: true, created: false, profile: users.privateProfile(existing) });
   }
-  const ip = req.ip || 'unknown';
-  const max = configService.get().security.maxSignupsPerIp;
-  if (env.isProduction && (signupsByIp.get(ip) || 0) >= max) throw fail(429, 'RATE_LIMITED', 'Bu ağdan bugün çok fazla hesap oluşturuldu. Yarın tekrar dene.');
+  const visitor = visitorKey(req);
+  const signups = signupsByVisitor.get(visitor) || 0;
+  if (env.isProduction && signups >= configService.get().security.maxSignupsPerIp) throw fail(429, 'RATE_LIMITED', 'Bu ağdan bugün çok fazla hesap oluşturuldu. Yarın tekrar dene.');
   const created = await users.createProfile({
     uid: req.uid,
     email: req.auth.email || '',
@@ -103,7 +107,7 @@ router.post('/me/bootstrap', limiter({ windowMs: 3600000, max: 20 }), requireAut
     username: req.body?.username,
     fullName: req.body?.fullName
   });
-  signupsByIp.set(ip, (signupsByIp.get(ip) || 0) + 1);
+  signupsByVisitor.set(visitor, signups + 1);
   realtime.attachProfile(req.uid);
   res.status(201).json({ ok: true, created: true, profile: users.privateProfile(created) });
 });

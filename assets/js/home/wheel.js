@@ -1,11 +1,11 @@
 /* Günlük çark: küçük önizleme + çevirme penceresi (sonuç sunucuda belirlenir, animasyon sonuca gider). */
-import { h, icon, fmtNum, withLoading, countdown, prefersReducedMotion } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { serverNow } from '../core/config.js?v=7';
-import { state, setBalance, holdBalance, emit } from '../core/store.js?v=7';
-import { openModal, toast, toastError } from '../core/ui.js?v=7';
-import { sound } from '../core/sound.js?v=7';
-import { confetti } from '../core/fx.js?v=7';
+import { h, icon, qs, fmtNum, withLoading, timeLeft, prefersReducedMotion } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { state, setBalance, holdBalance, emit } from '../core/store.js?v=8';
+import { openModal, toast, toastError } from '../core/ui.js?v=8';
+import { sound } from '../core/sound.js?v=8';
+import { confetti } from '../core/fx.js?v=8';
 
 /** Dilim renkleri: [iç, dış, yazı]. */
 const COLORS = [
@@ -33,7 +33,7 @@ function face(size, segments) {
   cv.width = size; cv.height = size;
   const c = cv.getContext('2d');
   const r = size / 2;
-  const n = segments.length || 8;
+  const n = segments.length;
   const arc = TAU / n;
   const edge = r * 0.9;
   c.translate(r, r);
@@ -50,7 +50,7 @@ function face(size, segments) {
     c.fillStyle = ink;
     c.textAlign = 'right'; c.textBaseline = 'middle';
     c.font = `800 ${Math.round(size * (n > 9 ? 0.046 : 0.054))}px Figtree, system-ui, sans-serif`;
-    c.fillText(fmtNum(segments[i]?.amount || 0), edge * 0.92, 0);
+    c.fillText(fmtNum(segments[i].amount), edge * 0.92, 0);
     c.restore();
   }
   // göbeğe doğru hafif gölge: yüzeye derinlik verir
@@ -63,12 +63,11 @@ function face(size, segments) {
 }
 
 /** lights: ışık zincirinin fazı; win: kazanan dilim (-1 yok); pulse: kazanan dilimin parlaklığı (0–1). */
-export function drawWheel(canvas, segments, rotation = 0, { lights = 0, win = -1, pulse = 0 } = {}) {
+export function drawWheel(canvas, segments, rotation, { lights = 0, win = -1, pulse = 0 } = {}) {
   const ctx = canvas.getContext('2d');
   const size = canvas.width;
   const r = size / 2;
-  const n = segments.length || 8;
-  const arc = TAU / n;
+  const arc = TAU / segments.length;
   ctx.clearRect(0, 0, size, size);
   ctx.save();
   ctx.translate(r, r);
@@ -83,7 +82,7 @@ export function drawWheel(canvas, segments, rotation = 0, { lights = 0, win = -1
     // kaybeden dilimler söner, kazanan dilim parlar
     const start = -Math.PI / 2 + win * arc - arc / 2;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r * 0.9, start + arc, start + TAU); ctx.closePath();
-    ctx.fillStyle = `rgba(10,12,15,${0.52})`; ctx.fill();
+    ctx.fillStyle = 'rgba(10,12,15,.52)'; ctx.fill();
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r * 0.9, start, start + arc); ctx.closePath();
     ctx.fillStyle = `rgba(255,255,255,${0.3 * pulse})`; ctx.fill();
     ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = size / 110; ctx.stroke();
@@ -102,32 +101,29 @@ export function drawWheel(canvas, segments, rotation = 0, { lights = 0, win = -1
   ctx.restore();
 }
 
-export function renderMiniWheel() {
-  const canvas = document.getElementById('wheelMini');
-  if (!canvas) return;
-  const segs = state.config?.wheel?.segments || [];
-  if (segs.length) drawWheel(canvas, segs, -0.2);
-}
+export function renderMiniWheel() { drawWheel(qs('#wheelMini'), state.config.wheel.segments, -0.2); }
 
-export function openWheel(onDone, { onVerify = null, onUsed = null } = {}) {
-  const segs = state.config?.wheel?.segments || state.wheel?.segments || [];
-  if (!segs.length) { toast({ title: 'Çark henüz hazır değil', body: 'Birkaç saniye sonra tekrar dene.' }); return null; }
+/** onVerify: "E-postamı doğrula" düğmesi. onUsed: günün hakkı başka bir cihazda kullanılmış. */
+export function openWheel({ onVerify, onUsed }) {
+  let segs = state.config.wheel.segments;
   const canvas = h('canvas', { width: 720, height: 720, 'aria-hidden': 'true' });
   const pin = h('span', { class: 'wheel-pin' });
   const stage = h('div', { class: 'wheel-stage' }, h('span', { class: 'wheel-rays', 'aria-hidden': 'true' }), canvas, pin, h('span', { class: 'wheel-hub' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' })));
   const result = h('div', { class: 'wheel-result', 'aria-live': 'polite' });
   const spinBtn = h('button', { class: 'btn btn-gold btn-lg wheel-spin', type: 'button' }, icon('zap'), 'Çevir');
   const actions = h('div', { class: 'wheel-actions' }, spinBtn);
+  const say = (text) => result.replaceChildren(h('span', { class: 'muted' }, text));
   const w = state.wheel;
   if (w && !w.available) {
     spinBtn.disabled = true;
-    result.replaceChildren(h('span', { class: 'muted' }, w.spunToday ? `Bugünkü hakkını kullandın (${fmtNum(w.lastPrize)} MC). Yeni hak ${countdown(w.nextResetAt - serverNow())} sonra.` : 'Çark şu an kapalı.'));
-  } else if (state.config?.wheel?.requireVerified && !state.profile?.emailVerified) {
+    say(`Bugünkü hakkını kullandın (${fmtNum(w.lastPrize)} MC). Yeni hak ${timeLeft(w.nextResetAt - serverNow())} sonra.`);
+  } else if (state.config.wheel.requireVerified && !state.profile.emailVerified) {
     spinBtn.disabled = true;
-    result.replaceChildren(h('span', { class: 'muted' }, 'Çarkı çevirmek için önce e-posta adresini doğrula.'));
-    if (onVerify) actions.append(h('button', { class: 'btn btn-line btn-lg', type: 'button', on: { click: () => { modal.close(); onVerify(); } } }, icon('mail-check'), 'E-postamı doğrula'));
+    say('Çarkı çevirmek için önce e-posta adresini doğrula.');
+    actions.append(h('button', { class: 'btn btn-line btn-lg', type: 'button', on: { click: () => { modal.close(); onVerify(); } } }, icon('mail-check'), 'E-postamı doğrula'));
   } else {
-    result.replaceChildren(h('span', { class: 'muted' }, `${fmtNum(Math.min(...segs.map((s) => s.amount)))} ile ${fmtNum(Math.max(...segs.map((s) => s.amount)))} MC arası bir ödül seni bekliyor.`));
+    const amounts = segs.map((s) => s.amount);
+    say(`${fmtNum(Math.min(...amounts))} ile ${fmtNum(Math.max(...amounts))} MC arası bir ödül seni bekliyor.`);
   }
   let rotation = 0;
   drawWheel(canvas, segs, rotation);
@@ -136,10 +132,9 @@ export function openWheel(onDone, { onVerify = null, onUsed = null } = {}) {
   const idle = (now) => {
     ambient = 0;
     if (!alive || spinning) return;
-    drawWheel(canvas, list, rotation, { lights: now / (win >= 0 ? 160 : 520), win, pulse: win >= 0 ? (Math.sin(now / 170) + 1) / 2 : 0 });
+    drawWheel(canvas, segs, rotation, { lights: now / (win >= 0 ? 160 : 520), win, pulse: win >= 0 ? (Math.sin(now / 170) + 1) / 2 : 0 });
     ambient = requestAnimationFrame(idle);
   };
-  let list = segs;
   const modal = openModal({ title: 'Günlük çark', content: h('div', { class: 'wheel-box' }, stage, result, actions), className: 'dialog-wheel', onClose: () => { alive = false; cancelAnimationFrame(ambient); } });
   if (!prefersReducedMotion()) ambient = requestAnimationFrame(idle);
 
@@ -150,32 +145,31 @@ export function openWheel(onDone, { onVerify = null, onUsed = null } = {}) {
       try { r = await api.post('/api/rewards/wheel/spin'); }
       catch (error) {
         toastError(error, 'Çark çevrilemedi');
-        if (error.code === 'WHEEL_USED') { modal.close(); onUsed?.(); }
+        if (error.code === 'WHEEL_USED') { modal.close(); onUsed(); }
       }
     });
     if (!r) { release(); return; }
     spinBtn.disabled = true;
     spinBtn.replaceChildren(h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Dönüyor');
-    if (r.segments?.length) list = r.segments;
+    segs = r.segments; // yönetici dilimleri az önce değiştirdiyse ödül sunucudaki dilime göre gösterilir
     spinning = true;
     stage.classList.add('is-spinning');
-    const n = list.length;
-    const arc = TAU / n;
+    const arc = TAU / segs.length;
     // seçilen dilimin merkezi üstteki işaretçinin altına gelsin
     const target = TAU * 7 - r.index * arc + (Math.random() - 0.5) * arc * 0.62;
     const duration = prefersReducedMotion() ? 300 : 5600;
     const t0 = performance.now();
-    let lastTick = Math.floor(0.5);
+    let lastTick = 0;
     await new Promise((resolve) => {
       const frame = (now) => {
         const t = Math.min(1, (now - t0) / duration);
         rotation = target * (1 - (1 - t) ** 4);
-        drawWheel(canvas, list, rotation, { lights: now / 90 });
+        drawWheel(canvas, segs, rotation, { lights: now / 90 });
         const tick = Math.floor((rotation + arc / 2) / arc);
         if (tick !== lastTick) {
           lastTick = tick;
           sound.play('tick');
-          if (!prefersReducedMotion() && pin.animate) pin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(-16deg)' }, { transform: 'rotate(0deg)' }], { duration: 110, easing: 'ease-out' });
+          if (!prefersReducedMotion()) pin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(-16deg)' }, { transform: 'rotate(0deg)' }], { duration: 110, easing: 'ease-out' });
         }
         if (t < 1) requestAnimationFrame(frame); else resolve();
       };
@@ -185,7 +179,7 @@ export function openWheel(onDone, { onVerify = null, onUsed = null } = {}) {
     win = r.index;
     stage.classList.remove('is-spinning');
     stage.classList.add('is-win');
-    drawWheel(canvas, list, rotation, { win, pulse: 1 });
+    drawWheel(canvas, segs, rotation, { win, pulse: 1 });
     if (alive && !prefersReducedMotion()) ambient = requestAnimationFrame(idle);
     release();
     setBalance(r.balance);
@@ -193,10 +187,8 @@ export function openWheel(onDone, { onVerify = null, onUsed = null } = {}) {
     confetti({ el: alive ? stage : null, count: 120 });
     result.replaceChildren(h('strong', {}, `+${fmtNum(r.amount)} MC`), h('span', { class: 'muted' }, 'Ödül hesabına eklendi. Yarın tekrar gel.'));
     spinBtn.replaceChildren(icon('check'), 'Yarın tekrar');
-    state.wheel = { ...(state.wheel || {}), available: false, spunToday: true, lastPrize: r.amount, nextResetAt: r.nextResetAt };
-    emit('wheel', state.wheel);
+    state.wheel = { available: false, lastPrize: r.amount, nextResetAt: r.nextResetAt };
+    emit('wheel');
     if (!alive) toast({ title: `Çarktan ${fmtNum(r.amount)} MC kazandın`, tone: 'gold' });
-    onDone?.(r);
   });
-  return modal;
 }

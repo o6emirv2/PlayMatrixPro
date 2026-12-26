@@ -1,7 +1,7 @@
 /* Pişti masası: deri kenarlı zümrüt çuha. Masadaki bütün ölçüler masanın kendi kutusuna (cqw/cqh) bağlıdır. */
 .page-pisti {
   --acc: 46 226 160;
-  --amb-1: 20 200 140; --amb-2: 255 196 64; --amb-3: 40 160 255;
+  --amb-1: 20 200 140; --amb-2: 255 196 64;
   --key-art: url('/assets/img/games/pisti-w.webp'); --key-pos: 50% 34%; --key-pos-m: 62% 34%; --key-ink: 3 36 25;
   --cloth: url('/assets/img/tables/felt.webp') 0 0 / 170px, radial-gradient(ellipse 74% 62% at 50% 44%, #24B583, #0F7A56 46%, #08503A 74%, #053324);
   --cloth-blend: soft-light, normal;
@@ -20,7 +20,7 @@
   --R: 96px; --rail: calc(var(--R) * .219); --plate: 56px;
   --top: calc((var(--plate) - var(--rail)) / 2); --bot: calc((var(--plate) - var(--rail)) / 2 + 6px);
   --hand-w: min(23cqw, 17cqh, 210px); --opp-w: calc(var(--hand-w) * .56); --deck-w: calc(var(--hand-w) * .7); --won-w: calc(var(--hand-w) * .36);
-  --card-w: calc(var(--hand-w) * .92);
+  --card-w: calc(var(--hand-w) * .92); --pad-x: calc(var(--rail) + 6px);
 }
 .ps-felt {
   position: absolute;
@@ -29,7 +29,7 @@
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   justify-items: center;
   gap: clamp(4px, 1.4cqh, 14px);
-  padding: calc(var(--plate) - var(--top) + 8px) calc(var(--rail) + 6px) calc(var(--plate) - var(--bot) + 14px);
+  padding: calc(var(--plate) - var(--top) + 8px) var(--pad-x) calc(var(--plate) - var(--bot) + 14px);
 }
 .ps-cloth { position: absolute; inset: calc(var(--rail) * .75); border-radius: calc(var(--R) - var(--rail) * .75); background: var(--cloth); background-blend-mode: var(--cloth-blend); }
 .ps-cloth::before { content: ''; position: absolute; inset: calc(var(--rail) * .7 + 5px); border-radius: calc(var(--R) - var(--rail) * 1.45 - 5px); border: 1.5px solid rgba(244, 206, 120, .3); }
@@ -129,6 +129,41 @@
 .ps-timer.is-low span { color: #fff; }
 @keyframes psLow { to { transform: scale(1.09); } }
 
+/* ---------------- Dört kişilik masa ---------------- */
+/* Dikey ekranda köşeleri açık masa: deste ve alınan kartlar köşelerde, rakipler iki yanda. */
+.is-four .ps-felt, .is-four .ps-fx { --R: clamp(96px, 15cqw, 150px); --rail: calc(var(--R) * .219); --hand-w: min(23cqw, 16.5cqh, 190px); --opp-w: calc(var(--hand-w) * .5); --deck-w: calc(var(--hand-w) * .46); --won-w: calc(var(--hand-w) * .34); --side-w: calc(var(--hand-w) * .4); }
+.is-four .ps-felt { width: auto; inset-inline: 4px; grid-template: "deck . them" auto "left spot right" minmax(0, 1fr) ". . us" auto "hand hand hand" auto / minmax(0, 1fr) auto minmax(0, 1fr); }
+.is-four .ps-rail { border-image: url('/assets/img/tables/rail.webp') 420 / var(--R) round; }
+.tb-play-pisti.is-four .tb-seat { min-width: 0; }
+/* Eşin eli ve durum yazısı sütunlara yayılır: genişlikleri değişince deste ve yığınlar yerinden oynamaz */
+.is-four .ps-opp-hand.is-top { grid-area: 1 / 1 / 2 / -1; align-self: start; }
+.is-four .ps-deck { grid-area: deck; align-self: start; }
+.is-four .ps-spot { grid-area: spot; z-index: 1; align-self: center; }
+.is-four .ps-spot:has(.is-sweeping) { z-index: 7; }
+.is-four .tb-status { grid-area: 3 / 1 / 4 / -1; align-self: end; max-width: max(146px, 46cqw); }
+.is-four .ps-hand { grid-area: hand; }
+.is-four .ps-wins { display: contents; }
+.is-four .ps-won { position: relative; z-index: 1; align-self: start; }
+.is-four .ps-won.is-opp { grid-area: them; justify-self: end; }
+.is-four .ps-won.is-me { grid-area: us; align-self: end; justify-self: end; }
+.ps-won-team { padding: 2px 9px; border-radius: 999px; font-size: 13.5px; font-weight: 850; white-space: nowrap; text-shadow: none; color: #fff; background: linear-gradient(180deg, #F0567E, #B4204C); }
+.is-me .ps-won-team { color: var(--gold-ink); background: linear-gradient(180deg, #E9FF8A, #B4E300); }
+/* Yandaki oyuncu: plakası masa kenarında, kartları arkasından ortaya uzanır */
+.ps-side { position: relative; z-index: 2; display: flex; align-items: center; align-self: center; }
+.ps-side.is-left { grid-area: left; justify-self: start; margin-left: calc(var(--pad-x) * -1); }
+.ps-side.is-right { grid-area: right; justify-self: end; flex-direction: row-reverse; margin-right: calc(var(--pad-x) * -1); }
+.tb-play-pisti .ps-side .tb-seat { flex-direction: column; gap: 9px; width: clamp(74px, 21cqw, 128px); padding: 5px 4px 8px; border-radius: 26px; border-color: rgba(255, 110, 146, .55); text-align: center; }
+.ps-side .seat-meta { width: 100%; padding: 0 2px; }
+.tb-play-pisti .ps-side .tb-seat .seat-name { font-size: clamp(13px, min(3.3cqw, 1.9cqh), 16px); }
+.ps-side .tb-seat .seat-sub { font-size: clamp(11.5px, min(2.9cqw, 1.5cqh), 13px); white-space: nowrap; }
+.ps-side .tb-seat-extra { display: contents; }
+.tb-play-pisti .ps-side .ps-timer { left: 50%; top: 1px; margin: 0; transform: translateX(-50%); }
+.ps-opp-hand.is-left, .ps-opp-hand.is-right { --card-w: var(--side-w); flex-direction: column; align-items: center; width: calc(var(--side-w) * 1.42); height: calc(var(--side-w) * 2.4); min-height: 0; }
+.ps-opp-hand.is-left { margin-left: calc(var(--side-w) * -.5); }
+.ps-opp-hand.is-right { margin-right: calc(var(--side-w) * -.5); }
+.ps-opp-hand.is-left .pc { margin: calc(var(--card-w) * -.48) 0; transform: rotate(calc(-90deg + var(--k, 0) * 5deg)) translateY(calc(var(--k, 0) * var(--k, 0) * -2px)); }
+.ps-opp-hand.is-right .pc { margin: calc(var(--card-w) * -.48) 0; transform: rotate(calc(90deg - var(--k, 0) * 5deg)) translateY(calc(var(--k, 0) * var(--k, 0) * -2px)); }
+
 /* ---------------- Skor çekmecesi ve sonuç ---------------- */
 .tb-details-body { display: grid; gap: 14px; }
 .tb-details-body h3 { font-size: 16px; font-weight: 750; }
@@ -179,12 +214,35 @@
   .tb-play-pisti > .is-top { margin: 6px 0 0 62px; }
   .tb-play-pisti > .is-bottom { margin: 0 0 8px 12px; }
   .tb-play-pisti .tb-seat { min-width: 0; }
-  .ps-felt, .ps-fx { --R: 40cqh; --rail: calc(var(--R) * .144); --top: 5px; --bot: 5px; --hand-w: min(21cqh, 15cqw); }
-  .ps-felt { inset-inline: 6px; gap: 2px; padding: calc(var(--rail) + 6px) calc(var(--rail) + 10px) calc(var(--rail) + 8px); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .ps-felt, .ps-fx { --R: 40cqh; --rail: calc(var(--R) * .144); --top: 5px; --bot: 5px; --hand-w: min(21cqh, 15cqw); --pad-x: calc(var(--rail) + 10px); }
+  .ps-felt { inset-inline: 6px; gap: 2px; padding: calc(var(--rail) + 6px) var(--pad-x) calc(var(--rail) + 8px); grid-template-rows: auto minmax(0, 1fr) auto; }
   .ps-rail { border-image-source: url('/assets/img/tables/rail-wide.webp'); border-image-slice: 448; }
   .ps-center { width: min(100%, calc(var(--hand-w) * 6)); }
   .ps-felt > .tb-status { position: absolute; right: calc(var(--rail) + 44px); bottom: calc(var(--rail) + 34px); }
   .ps-print { display: none; }
   .ps-wins { gap: 10px; }
   .ps-reveal { left: 15%; top: 30%; bottom: auto; }
+}
+/* Dört kişi, kısa telefon: ikinci satırlar gizlenir, koltuklar deste ve yığınlara değmez */
+@container table (max-height: 560px) and (max-aspect-ratio: 5 / 4) {
+  .is-four .ps-round, .is-four .ps-won-count, .ps-side .seat-sub:not(.is-warn) { display: none; }
+}
+/* Dört kişi, geniş ekran: oval masada deste, yer ve alınan kartlar yan yana */
+@container table (min-aspect-ratio: 5 / 4) {
+  .is-four .ps-felt, .is-four .ps-fx { --R: min(46cqh, 520px, 40cqw); --rail: calc(var(--R) * .144); --hand-w: min(17cqh, 200px); --opp-w: calc(var(--hand-w) * .56); --deck-w: calc(var(--hand-w) * .7); --won-w: calc(var(--hand-w) * .36); --side-w: calc(var(--hand-w) * .46); }
+  .is-four .ps-felt { width: min(100cqw - 40px, 2000px, 172cqh); inset-inline: 0; grid-template: ". . . . ." auto "left deck spot wins right" minmax(0, 1fr) ". . . . ." auto "hand hand hand hand hand" auto / minmax(0, 1fr) minmax(0, calc(var(--hand-w) * 2.5)) auto minmax(0, calc(var(--hand-w) * 2.5)) minmax(0, 1fr); }
+  .is-four .ps-rail { border-image-source: url('/assets/img/tables/rail-wide.webp'); border-image-slice: 448; }
+  .is-four .ps-deck { align-self: center; }
+  .is-four .ps-wins { grid-area: wins; display: grid; align-self: center; }
+  .is-four .ps-won.is-opp, .is-four .ps-won.is-me { grid-area: auto; align-self: center; justify-self: center; }
+}
+/* Dört kişi, yatay telefon: masa yine ekranın tamamı; yığın yazıları yanda, durum yazısı sağ altta */
+@media (max-height: 520px) and (orientation: landscape) {
+  .is-four .ps-felt, .is-four .ps-fx { --R: 40cqh; --hand-w: min(21cqh, 15cqw); --side-w: calc(var(--hand-w) * .4); }
+  .is-four .ps-felt { width: auto; inset-inline: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto minmax(0, 1.3fr) minmax(0, 1fr); }
+  .tb-play-pisti .ps-side .tb-seat { width: 84px; }
+  .is-four .tb-status { grid-area: auto; right: calc(var(--rail) + 14px); bottom: calc(var(--rail) + 44px); max-width: 146px; }
+  .is-four .ps-wins { gap: 14px; }
+  .is-four .ps-won { grid-template-columns: auto auto; justify-content: start; justify-items: start; column-gap: 8px; row-gap: 1px; }
+  .is-four .ps-won-stack { grid-row: span 2; align-self: center; }
 }

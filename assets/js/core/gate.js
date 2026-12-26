@@ -1,5 +1,5 @@
 /* Oyuna giriş denetimi: oyunlar yalnızca oturum açıkken açılır. Ana sayfa ve oyun sayfaları aynı kuralı kullanır. */
-import { h, icon, qs } from './dom.js?v=7';
+import { h, icon, qs } from './dom.js?v=8';
 
 export const GAMES = {
   crash: { name: 'Crash', art: '/assets/img/games/crash-t.webp' },
@@ -73,6 +73,6 @@ export function showGateTip({ game, title, body }) {
   place();
   requestAnimationFrame(place);
   const sheet = qs('.auth-sheet');
-  if (sheet && 'ResizeObserver' in window) { t.ro = new ResizeObserver(place); t.ro.observe(sheet); }
+  if (sheet) { t.ro = new ResizeObserver(place); t.ro.observe(sheet); }
   window.addEventListener('resize', place);
 }
