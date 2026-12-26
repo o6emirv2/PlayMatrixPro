@@ -2,55 +2,112 @@
  * Ortak önyükleme (ana sayfa + oyun sayfaları):
  * yapılandırma → tema → bakım/duyuru → kimlik → profil → soket → anlık olaylar → çerez onayı.
  */
-import { h, icon, qs } from './dom.js?v=5';
-import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js?v=5';
-import { api, setTokenProvider, onAuthError } from './api.js?v=5';
-import * as auth from './auth.js?v=5';
-import { state, emit, on, setProfile, setBalance, setUnread, setState } from './store.js?v=5';
-import { connectSocket, reauthSocket, onSocket } from './socket.js?v=5';
-import { toast, toastError, applyTheme, showWaking } from './ui.js?v=5';
-import { initAppShell } from './appshell.js?v=5';
+import { h, icon, qs, sleep } from './dom.js?v=6';
+import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js?v=6';
+import { api, setTokenProvider, onAuthError } from './api.js?v=6';
+import * as auth from './auth.js?v=6';
+import { state, emit, on, setProfile, setBalance, setUnread, setState, setProgress, balanceVersion } from './store.js?v=6';
+import { connectSocket, reauthSocket, onSocket } from './socket.js?v=6';
+import { toast, toastError, applyTheme, showWaking } from './ui.js?v=6';
+import { initAppShell } from './appshell.js?v=6';
+import { sound } from './sound.js?v=6';
 
 let pendingProfile = null;
 let booted = false;
+let inflight = null;
+let retryTimer = 0;
+let retryCount = 0;
+let retryToast = null;
 
 export function setPendingProfile(data) { pendingProfile = data; }
 
-export async function refreshProfile() {
+/** Oturum durumunu günceller; 'auth' olayı yalnızca durum gerçekten değişince yayılır. */
+function setAuth(next) {
+  const same = state.auth.status === next.status && state.auth.message === next.message;
+  if (same) state.auth = next; else setState({ auth: next }, 'auth');
+}
+
+/** Yöneticinin belirlediği tema kurallarıyla temayı uygular (oyuncu seçimi kapalıysa varsayılan). */
+function paintTheme() {
+  const t = state.config?.theme;
+  applyTheme(t?.default, state.profile?.settings?.theme || '', t?.allowUserChoice !== false);
+}
+
+/** Profili sunucudan yeniler. Aynı anda gelen çağrılar tek istekte birleşir; fresh: süren isteği bekleyip yeniden sorar. */
+export async function refreshProfile({ fresh = false } = {}) {
+  if (inflight && !fresh) return inflight;
+  if (inflight) await inflight.catch(() => null);
+  if (!inflight) inflight = loadProfile().finally(() => { inflight = null; });
+  return inflight;
+}
+
+function clearRetry() {
+  clearTimeout(retryTimer);
+  retryCount = 0;
+  retryToast?.close();
+  retryToast = null;
+}
+
+/** Geçici sunucu ya da ağ hatası: kullanıcı iskelet ekranda kalmasın, artan aralıklarla yeniden denensin. */
+function retryLoad(error) {
+  if (!auth.currentAuth().signedIn) return;
+  clearTimeout(retryTimer);
+  retryCount += 1;
+  if (!retryToast && !state.profile) {
+    retryToast = toast({ title: 'Hesap bilgilerin alınamadı', body: `${error.message} Otomatik olarak yeniden deneniyor.`, tone: 'error', timeout: 0, actions: [{ label: 'Şimdi dene', primary: true, onClick: () => { retryToast = null; refreshProfile(); } }] });
+  }
+  retryTimer = setTimeout(() => refreshProfile(), Math.min(30000, 2000 * 2 ** Math.min(4, retryCount - 1)));
+}
+
+async function loadProfile() {
+  const version = balanceVersion();
   try {
     const r = await api.get('/api/me');
     if (r.needsProfile) throw Object.assign(new Error('PROFILE_REQUIRED'), { code: 'PROFILE_REQUIRED' });
-    setProfile(r.profile);
+    // İstek sürerken soketten daha yeni bir bakiye geldiyse o korunur
+    if (balanceVersion() !== version && state.profile?.uid === r.profile.uid) r.profile.balance = state.profile.balance;
+    clearRetry();
     state.wheel = r.wheel;
+    setProfile(r.profile);
     setUnread(r.unread || {});
-    setState({ auth: { status: 'ready' } }, 'auth');
-    applyTheme(state.config?.theme?.default, state.config?.theme?.allowUserChoice ? r.profile.settings?.theme : '');
+    setAuth({ status: 'ready' });
+    paintTheme();
     return r.profile;
   } catch (error) {
     if (error.code === 'PROFILE_REQUIRED') {
+      clearRetry();
       if (pendingProfile) {
         const data = pendingProfile; pendingProfile = null;
         try {
-          const created = await api.post('/api/me/bootstrap', data);
-          setProfile(created.profile);
-          setState({ auth: { status: 'ready' } }, 'auth');
-          emit('registered', created.profile);
-          return refreshProfile();
+          const created = await createProfile(data);
+          if (created) return created;
         } catch (e) { toastError(e, 'Profil oluşturulamadı'); }
       }
       setProfile(null);
-      setState({ auth: { status: 'needsProfile' } }, 'auth');
+      setAuth({ status: 'needsProfile' });
       return null;
     }
     if (error.code === 'ACCOUNT_BANNED') {
+      clearRetry();
       setProfile(null);
-      setState({ auth: { status: 'banned', message: error.message } }, 'auth');
+      setAuth({ status: 'banned', message: error.message });
       return null;
     }
-    if (error.code === 'AUTH_INVALID') { await auth.logout().catch(() => null); return null; }
-    toastError(error, 'Hesap bilgileri alınamadı');
+    if (error.code === 'AUTH_INVALID') { clearRetry(); await auth.logout().catch(() => null); return null; }
+    retryLoad(error);
     return null;
   }
+}
+
+/** Firebase hesabı açılmış kullanıcının oyun profilini oluşturur; kayıt ödülü ve bekleyen promosyon kodu burada tetiklenir. */
+export async function createProfile(data) {
+  const created = await api.post('/api/me/bootstrap', data);
+  setProfile(created.profile);
+  setAuth({ status: 'ready' });
+  if (created.created) emit('registered', created.profile);
+  // Çark hakkı ve okunmamış sayıları profil yanıtında yok; arka planda tamamlanır
+  setTimeout(() => refreshProfile({ fresh: true }), 0);
+  return created.profile;
 }
 
 async function claimEmailBonusIfNeeded() {
@@ -86,10 +143,12 @@ function renderMaintenance(page) {
   if (page === 'admin') return; // yönetici bakım sırasında da panele erişebilmeli
   const m = state.config?.maintenance;
   const existing = qs('.maintenance');
-  const gameDown = page !== 'home' && m?.games?.[page];
+  const gameDown = page !== 'home' && (m?.games?.[page] || state.config?.games?.[page]?.enabled === false);
   const down = m?.site || gameDown;
   if (!down) { existing?.remove(); return; }
   if (existing) return;
+  // Süren maç ya da açık bahis varken perde inmez: oyun bitince ('ingame' olayı) yeniden değerlendirilir
+  if (state.inGame) { toast({ title: 'Bakım başladı', body: 'Oynadığın oyun bitene kadar devam edebilirsin.', tone: 'info', timeout: 8000 }); return; }
   const card = h('div', { class: 'maintenance', role: 'alert' },
     h('div', { class: 'maintenance-card' },
       h('img', { src: '/assets/img/crest-192.webp', alt: '' }),
@@ -147,39 +206,84 @@ function renderConsent(cfg) {
   document.body.append(bar);
 }
 
+/** Sosyal Merkez ilk açılışta yüklenir; her sayfadan (oyunlar dahil) açılabilir. */
+export async function openSocialCenter(tab = 'global', extra = {}) {
+  try {
+    const m = await import('../social/social.js?v=6');
+    await m.openSocial(tab, extra);
+  } catch (error) {
+    console.error('[Sosyal Merkez] açılamadı', error);
+    toast({ title: 'Sosyal Merkez açılamadı', body: 'İnternet bağlantını kontrol edip tekrar dene.', tone: 'error' });
+  }
+}
+
+/** Sunucunun kapattığı oturumların kullanıcıya açıklaması. */
+const SESSION_END = {
+  SIGNED_OUT: { title: 'Oturum kapatıldı', body: 'Hesabından tüm cihazlarda çıkış yapıldı.', tone: 'info' },
+  REVOKED: { title: 'Oturumun sonlandırıldı', body: 'Güvenlik için yeniden giriş yapman gerekiyor.', tone: 'error' },
+  ACCOUNT_DELETED: { title: 'Hesabın silindi', body: 'Bu hesap artık kullanılamıyor.', tone: 'error' },
+  KICKED: { title: 'Bağlantın yenileniyor', body: 'Bağlantın sıfırlandı, birkaç saniye içinde yeniden bağlanacaksın.', tone: 'info' }
+};
+
+function onSessionEnded({ reason } = {}) {
+  if (reason === 'SIGNED_OUT' && state.signingOut) return; // çıkışı başlatan cihaz kendi mesajını gösterir
+  if (reason === 'ACCOUNT_BANNED') { refreshProfile({ fresh: true }); return; } // sebep sunucudan alınır, ekranda gösterilir
+  const info = SESSION_END[reason] || SESSION_END.REVOKED;
+  toast({ ...info, timeout: 9000 });
+  if (reason !== 'KICKED') auth.logout().catch(() => null);
+}
+
 function wireRealtime() {
-  onSocket('wallet', (d) => { if (typeof d?.balance === 'number') setBalance(d.balance); emit('wallet', d); });
-  onSocket('level:up', (d) => {
-    toast({ title: `Seviye ${d.level}!`, body: 'Tebrikler, yeni seviyeye ulaştın. Yeni çerçeveler açılmış olabilir.', tone: 'gold', timeout: 7000 });
-    refreshProfile();
+  onSocket('wallet', (d) => {
+    if (typeof d?.balance === 'number') setBalance(d.balance);
+    if (d?.progress) setProgress(d.progress, d.totalWagered);
+    emit('wallet', d);
   });
+  onSocket('level:up', (d) => {
+    emit('levelup', d);
+    toast({ title: `Seviye ${d.level}!`, body: 'Tebrikler, yeni seviyeye ulaştın. Yeni çerçeveler açılmış olabilir.', tone: 'gold', timeout: 7000 });
+    refreshProfile({ fresh: true });
+  });
+  onSocket('profile:changed', (d) => { if (!(d?.at && state.profile?.updatedAt >= d.at)) refreshProfile({ fresh: true }); });
   onSocket('notify', (item) => {
     emit('notify', item);
     if (item.type === 'invite' && item.data?.roomCode) {
+      const respond = (accept) => api.post(`/api/social/invite/${item.data.inviteId}/respond`, { accept }).catch(() => null);
       toast({
         title: item.title, body: item.body, tone: 'gold', timeout: 30000,
         actions: [
-          { label: 'Reddet', onClick: () => api.post(`/api/social/invite/${item.data.inviteId}/respond`, { accept: false }).catch(() => null) },
-          { label: 'Katıl', primary: true, onClick: () => { api.post(`/api/social/invite/${item.data.inviteId}/respond`, { accept: true }).catch(() => null); location.href = item.link; } }
+          { label: 'Reddet', onClick: () => respond(false) },
+          // Yanıt sayfa değişmeden gönderilsin; sunucu yavaşsa en çok 1,5 sn beklenir
+          { label: 'Katıl', primary: true, onClick: async () => { await Promise.race([respond(true), sleep(1500)]); location.href = item.link; } }
         ]
       });
-    } else {
-      toast({ title: item.title, body: item.body, tone: item.type === 'reward' || item.type === 'level' ? 'gold' : 'info' });
+    } else if (item.type !== 'level') { // seviye atlama zaten kendi bildirimiyle gösteriliyor
+      toast({ title: item.title, body: item.body, tone: item.type === 'reward' ? 'gold' : 'info' });
     }
-    if (!item.ephemeral) setUnread({ notifications: (state.unread.notifications || 0) + 1 });
+    if (!item.ephemeral && state.profile) setUnread({ notifications: (state.unread.notifications || 0) + 1, ...(item.type === 'support' ? { support: (state.unread.support || 0) + 1 } : {}) });
   });
   onSocket('config', (cfg) => {
     setConfig(cfg);
     state.config = cfg;
     emit('config', cfg);
+    paintTheme();
     renderAnnouncement();
     renderMaintenance(state.page);
   });
-  onSocket('session:ended', () => {
-    toast({ title: 'Oturum sonlandırıldı', body: 'Hesabın yönetici tarafından kısıtlandı veya oturumun kapatıldı.', tone: 'error', timeout: 9000 });
-    auth.logout().catch(() => null);
+  on('ingame', () => renderMaintenance(state.page));
+  onSocket('session:ended', onSessionEnded);
+  onSocket('dm:new', (d) => {
+    emit('dm:new', d);
+    if (!state.profile || state.socialOpen || d.item.from === state.profile.uid) return;
+    setUnread({ dm: (state.unread.dm || 0) + 1 });
+    sound.play('notify');
+    toast({ title: d.from?.username || 'Yeni mesaj', body: d.item.text, icon: 'message-circle', timeout: 5000, actions: [{ label: 'Yanıtla', primary: true, onClick: () => openSocialCenter('dm', { uid: d.item.from }) }] });
   });
-  onSocket('dm:new', (d) => emit('dm:new', d));
+  // Mesajlar başka cihazda okundu: rozet sunucudaki sayıya eşitlenir (Sosyal Merkez açıkken kendi listesinden hesaplar)
+  onSocket('dm:seen', () => {
+    if (!state.profile || state.socialOpen || !state.unread.dm) return;
+    api.get('/api/social/summary').then((r) => setUnread({ dm: r.counts?.dmUnread || 0 })).catch(() => null);
+  });
   onSocket('friends:changed', () => emit('friends:changed'));
   onSocket('presence', (d) => emit('presence', d));
 }
@@ -194,7 +298,12 @@ export async function boot({ page = 'home' } = {}) {
   state.page = page;
   applyTheme('cuha');
   setTokenProvider(() => auth.getToken());
-  onAuthError((err) => { if (err.code === 'ACCOUNT_BANNED') setState({ auth: { status: 'banned', message: err.message } }, 'auth'); });
+  onAuthError((err) => {
+    const path = err.path || '';
+    if (path.startsWith('/api/admin') || path.startsWith('/api/me')) return; // panel oturumu ve profil isteği kendi akışında ele alınır
+    // Askıya alma ya da iptal edilmiş oturum: durum tek yerden (profil isteğinden) belirlenir
+    if (state.profile && auth.currentAuth().signedIn) refreshProfile();
+  });
 
   let cfg;
   try {
@@ -214,29 +323,47 @@ export async function boot({ page = 'home' } = {}) {
   state.config = cfg.config;
   state.firebase = cfg.firebase;
   state.live = cfg.live;
-  applyTheme(cfg.config.theme.default);
+  paintTheme();
   renderAnnouncement();
   renderMaintenance(page);
   emit('config', cfg.config);
 
-  await auth.initAuth(cfg);
   wireRealtime();
-  connectSocket({ page }).catch(() => null);
+  // Soket, kimlik netleşince tek sefer bağlanır; hesap değişirse yeni kimlikle yeniden bağlanır
+  let linked = false;
+  const linkSocket = () => {
+    if (linked) { reauthSocket(); return; }
+    linked = true;
+    connectSocket({ page }).catch(() => null);
+  };
+  try {
+    await auth.initAuth(cfg);
+  } catch (error) {
+    console.error('[PlayMatrix] kimlik doğrulama başlatılamadı', error);
+    setAuth({ status: 'guest' });
+    linkSocket();
+    toast({ title: 'Giriş servisi yüklenemedi', body: 'İnternet bağlantını kontrol edip sayfayı yenile.', tone: 'error', timeout: 0, actions: [{ label: 'Yenile', primary: true, onClick: () => location.reload() }] });
+  }
 
   let lastUid = null;
   auth.onAuth(async (a) => {
     if (!a.signedIn) {
+      const hadUser = lastUid !== null;
       lastUid = null;
+      clearRetry();
       setProfile(null);
-      setState({ auth: { status: 'guest' } }, 'auth');
-      reauthSocket();
+      setUnread({ notifications: 0, dm: 0, support: 0 });
+      state.wheel = null;
+      setAuth({ status: 'guest' });
+      if (hadUser || !linked) linkSocket();
       return;
     }
     const changed = a.uid !== lastUid;
-    lastUid = a.uid;
     if (changed) {
-      await refreshProfile();
-      reauthSocket();
+      if (lastUid !== null) { setProfile(null); setAuth({ status: 'loading' }); }
+      lastUid = a.uid;
+      linkSocket();
+      await refreshProfile({ fresh: true });
     }
     claimEmailBonusIfNeeded();
   });

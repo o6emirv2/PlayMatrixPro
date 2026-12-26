@@ -19,7 +19,7 @@ function normalize(input = {}) {
     type: TYPES.includes(input.type) ? input.type : 'system',
     title: cleanText(input.title || 'Bildirim', 90),
     body: cleanText(input.body || '', 300),
-    link: /^\/[a-zA-Z0-9/_?=&#.-]*$/.test(String(input.link || '')) ? String(input.link) : '',
+    link: /^\/(?!\/)[a-zA-Z0-9/_?=&#.-]*$/.test(String(input.link || '')) ? String(input.link) : '',
     data: input.data && typeof input.data === 'object' ? JSON.parse(JSON.stringify(input.data)) : {},
     at: Date.now(),
     read: false
@@ -98,8 +98,9 @@ async function clearAll(uid) {
 }
 
 async function broadcast({ title, body, link = '', actor }) {
-  const doc = { title: cleanText(title, 90), body: cleanText(body, 400), link: /^\/[a-zA-Z0-9/_?=&#.-]*$/.test(link) ? link : '', at: Date.now(), active: true, actor: actor ? { uid: actor.uid, email: actor.email } : null };
+  const doc = { title: cleanText(title, 90), body: cleanText(body, 400), link: /^\/(?!\/)[a-zA-Z0-9/_?=&#.-]*$/.test(String(link || '').trim()) ? String(link).trim() : '', at: Date.now(), active: true, actor: actor ? { uid: actor.uid, email: actor.email } : null };
   if (!doc.title || !doc.body) throw fail(400, 'VALIDATION', 'Başlık ve mesaj zorunlu.');
+  if (String(link || '').trim() && !doc.link) throw fail(400, 'VALIDATION', 'Bağlantı site içi bir yol olmalı, ör. /games/chess/');
   const ref = await db().collection('broadcasts').add(doc);
   events.emit('broadcast', { id: `b_${ref.id}`, type: 'system', title: doc.title, body: doc.body, link: doc.link, at: doc.at, read: false, scope: 'broadcast' });
   return { id: ref.id, ...doc };
@@ -111,7 +112,9 @@ async function listBroadcasts(limit = 30) {
 }
 
 async function setBroadcastActive(id, active) {
-  await db().collection('broadcasts').doc(String(id)).update({ active: !!active });
+  const ref = db().collection('broadcasts').doc(String(id));
+  if (!(await ref.get()).exists) throw fail(404, 'NOT_FOUND', 'Duyuru bulunamadı.');
+  await ref.update({ active: !!active });
   return true;
 }
 

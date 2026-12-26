@@ -1,12 +1,12 @@
 /* Profil çekmecesi: seviye, istatistik, görünüm (avatar/çerçeve), geçmiş, ayarlar, güvenlik. */
-import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=5';
-import { api } from '../core/api.js?v=5';
-import * as auth from '../core/auth.js?v=5';
-import { state, setProfile, on } from '../core/store.js?v=5';
-import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=5';
-import { sound, haptic } from '../core/sound.js?v=5';
-import { install } from '../core/appshell.js?v=5';
-import { checkVerification } from '../core/app.js?v=5';
+import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=6';
+import { api } from '../core/api.js?v=6';
+import * as auth from '../core/auth.js?v=6';
+import { state, setProfile, on } from '../core/store.js?v=6';
+import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=6';
+import { sound, haptic } from '../core/sound.js?v=6';
+import { install } from '../core/appshell.js?v=6';
+import { checkVerification } from '../core/app.js?v=6';
 
 const GAME_NAMES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti', game: 'Oyun' };
 const GAME_ICONS = { crash: 'trending-up', chess: 'chess-knight', pisti: 'layers', game: 'gamepad-2' };
@@ -25,9 +25,12 @@ function verifyCard(p) {
     const ok = await checkVerification();
     if (!ok) toast({ title: 'Henüz doğrulanmamış', body: 'E-postadaki bağlantıya tıkladıktan sonra tekrar dene.', tone: 'error' });
   }));
+  const cfg = state.config || {};
+  const needs = [cfg.wheel?.requireVerified ? 'günlük çark' : '', cfg.promo?.requireVerified ? 'promosyon kodları' : '', cfg.chat?.requireVerified ? 'sohbet' : ''].filter(Boolean);
+  const need = needs.length ? `Doğrulama, ${needs.length > 1 ? `${needs.slice(0, -1).join(', ')} ve ${needs[needs.length - 1]}` : needs[0]} için de gereklidir.` : 'Gelen kutundaki bağlantıya bir kez tıklaman yeterli.';
   return h('div', { class: 'verify-card' },
     h('strong', {}, `E-postanı doğrula, ${fmtNum(amount)} MC kazan`),
-    h('span', { class: 'muted', style: { 'font-size': '14px' } }, 'Doğrulama, günlük çark ve promosyon kodları için de gereklidir.'),
+    h('span', { class: 'muted', style: { 'font-size': '14px' } }, need),
     h('div', { class: 'verify-actions' }, sendBtn, checkBtn));
 }
 
@@ -130,7 +133,7 @@ function settingsTab(p, rerender) {
   hapticSwitch.addEventListener('change', () => { haptic.set(hapticSwitch.checked); if (hapticSwitch.checked) haptic.play('notify'); });
   soundSwitch.addEventListener('change', () => { sound.set(soundSwitch.checked); api.patch('/api/me', { settings: { sound: soundSwitch.checked } }).catch(() => null); });
   const dmSwitch = h('input', { type: 'checkbox', checked: p.settings?.dmPolicy === 'all' || undefined, 'aria-label': 'Herkesten mesaj' });
-  dmSwitch.addEventListener('change', () => api.patch('/api/me', { settings: { dmPolicy: dmSwitch.checked ? 'all' : 'friends' } }).then((r) => setProfile(r.profile)).catch(toastError));
+  dmSwitch.addEventListener('change', () => api.patch('/api/me', { settings: { dmPolicy: dmSwitch.checked ? 'all' : 'friends' } }).then((r) => { setProfile(r.profile); toast({ title: dmSwitch.checked ? 'Artık herkes sana mesaj yazabilir' : 'Yalnızca arkadaşların mesaj yazabilir', tone: 'ok' }); }).catch((error) => { dmSwitch.checked = !dmSwitch.checked; toastError(error); }));
   const feedSwitch = h('input', { type: 'checkbox', checked: p.settings?.showInFeed !== false || undefined, 'aria-label': 'Canlı akışta görün' });
   feedSwitch.addEventListener('change', () => api.patch('/api/me', { settings: { showInFeed: feedSwitch.checked } }).then((r) => { setProfile(r.profile); toast({ title: feedSwitch.checked ? 'Büyük anların canlı akışta görünecek' : 'Artık canlı akışta görünmeyeceksin', tone: 'ok' }); }).catch((error) => { feedSwitch.checked = !feedSwitch.checked; toastError(error); }));
 
@@ -141,8 +144,13 @@ function settingsTab(p, rerender) {
   const everywhere = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, 'Tüm cihazlardan çıkış yap');
   everywhere.addEventListener('click', async () => {
     if (!(await confirmDialog({ title: 'Tüm oturumlar kapatılsın mı?', body: 'Bu cihaz dahil her yerde yeniden giriş yapman gerekecek.', confirmText: 'Hepsini kapat', danger: true }))) return;
-    try { await api.post('/api/me/sign-out-everywhere'); await auth.logout(); toast({ title: 'Tüm oturumlar kapatıldı', tone: 'ok' }); }
-    catch (error) { toastError(error); }
+    state.signingOut = true;
+    try {
+      await api.post('/api/me/sign-out-everywhere');
+      await auth.logout();
+      toast({ title: 'Tüm oturumlar kapatıldı', body: 'Bütün cihazlarda yeniden giriş yapılması gerekecek.', tone: 'ok' });
+    } catch (error) { toastError(error); }
+    finally { setTimeout(() => { state.signingOut = false; }, 3000); }
   });
 
   return h('div', { class: 'form' },
@@ -189,17 +197,29 @@ export function openProfile(tab = 'overview') {
   const tabs = h('div', { class: 'tabs', role: 'tablist', style: { width: '100%', display: 'grid', 'grid-template-columns': 'repeat(4, 1fr)' } });
   const panel = h('div');
   const head = h('div', { class: 'profile-head' });
+  let current = tab;
+  const paintHead = () => {
+    const prof = state.profile;
+    if (prof) head.replaceChildren(avatar({ avatar: prof.avatar, frame: prof.frame, size: 76 }), h('div', {}, h('div', { class: 'profile-name' }, prof.username), h('div', { class: 'profile-sub' }, `Seviye ${prof.level}, ${prof.tier} kademe`), h('div', { class: 'profile-sub' }, `Bakiye: ${fmtNum(prof.balance)} MC`)));
+  };
   const render = (t) => {
     const prof = state.profile;
     if (!prof) return;
-    head.replaceChildren(avatar({ avatar: prof.avatar, frame: prof.frame, size: 76 }), h('div', {}, h('div', { class: 'profile-name' }, prof.username), h('div', { class: 'profile-sub' }, `Seviye ${prof.level}, ${prof.tier} kademe`), h('div', { class: 'profile-sub' }, `Bakiye: ${fmtNum(prof.balance)} MC`)));
+    current = t;
+    paintHead();
     const names = [['overview', 'Genel'], ['appearance', 'Görünüm'], ['history', 'Geçmiş'], ['settings', 'Ayarlar']];
     tabs.replaceChildren(...names.map(([id, label]) => h('button', { class: 'tab', role: 'tab', type: 'button', 'aria-selected': String(id === t), on: { click: () => render(id) } }, label)));
     panel.replaceChildren(t === 'appearance' ? appearanceTab(prof, render) : t === 'history' ? historyTab(prof) : t === 'settings' ? settingsTab(prof, render) : overviewTab(prof));
   };
-  const drawer = openDrawer({ title: 'Profilim', content: h('div', { class: 'form' }, head, tabs, panel) });
-  render(tab);
-  const off = on('profile', (prof) => { if (!prof) drawer.close(); });
-  const prevClose = drawer.close;
-  drawer.close = () => { off(); prevClose(); };
+  const offs = [
+    on('profile', (prof) => {
+      if (!prof) { drawer.close(); return; }
+      // Genel sekmesi canlı tazelenir; Ayarlar ve Görünüm'de yarım kalan girişler korunur
+      if (current === 'overview') render('overview'); else paintHead();
+    }),
+    on('balance', paintHead),
+    on('progress', () => { if (current === 'overview') render('overview'); else paintHead(); })
+  ];
+  const drawer = openDrawer({ title: 'Profilim', content: h('div', { class: 'form' }, head, tabs, panel), onClose: () => offs.forEach((off) => off()) });
+  render(['overview', 'appearance', 'history', 'settings'].includes(tab) ? tab : 'overview');
 }

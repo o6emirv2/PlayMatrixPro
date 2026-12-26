@@ -1,59 +1,13 @@
-/* Sosyal Merkez: genel sohbet, özel mesajlar, arkadaşlar, istekler, oyuncu arama, engellenenler, oyun daveti. */
-import { h, icon, fmtNum, timeAgo, clock, debounce, withLoading } from '../core/dom.js?v=5';
-import { api } from '../core/api.js?v=5';
-import { state, on, setUnread } from '../core/store.js?v=5';
-import { onSocket, request, send } from '../core/socket.js?v=5';
-import { toast, toastError, avatar, confirmDialog, openModal } from '../core/ui.js?v=5';
-import { sound } from '../core/sound.js?v=5';
-import { openPlayerCard } from '../home/panels.js?v=5';
-
-let root = null;
-let ui = null;
-const S = { tab: 'global', friends: null, threads: [], peer: null, global: [], dm: [], search: [], blocked: [], typingTimer: null, cleanup: [] };
-
-function ensureStyles() {
-  if (document.querySelector('link[data-social-css]')) return;
-  document.head.append(h('link', { rel: 'stylesheet', href: `${new URL('../../css/social.css', import.meta.url).pathname}?v=5`, 'data-social-css': '' }));
-}
-
-const isBlocked = (uid) => (state.profile?.blocked || []).includes(uid);
-const dayLabel = (ts) => {
-  const d = new Date(ts); const now = new Date();
-  const same = (a, b) => a.toDateString() === b.toDateString();
-  if (same(d, now)) return 'Bugün';
-  const y = new Date(now); y.setDate(now.getDate() - 1);
-  if (same(d, y)) return 'Dün';
-  return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
-};
-
-/* ---------------- İskelet ---------------- */
-function build() {
-  const rail = h('nav', { class: 'soc-rail', 'aria-label': 'Sosyal bölümler' });
-  const list = h('section', { class: 'soc-list' });
-  const main = h('section', { class: 'soc-main' });
-  const shell = h('div', { class: 'social', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sosyal Merkez' }, rail, list, main);
-  const overlay = h('div', { class: 'overlay social-overlay' }, shell);
-  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
-  document.addEventListener('keydown', onKey);
-  document.body.append(overlay);
-  document.documentElement.style.overflow = 'hidden';
-  return { overlay, shell, rail, list, main };
-}
-
-function onKey(e) { if (e.key === 'Escape' && root) close(); }
-
-function close() {
-  if (!root) return;
-  S.cleanup.forEach((fn) => fn());
-  S.cleanup = [];
-  send('chat:global:leave');
-  document.removeEventListener('keydown', onKey);
-  root.overlay.classList.add('is-leaving');
-  const el = root.overlay;
-  setTimeout(() => el.remove(), 180);
-  document.documentElement.style.overflow = '';
-  root = null;
-}
+/* Sosyal Merkez: genel sohbet, özel mesajlar, arkadaşlar, istekler ve davetler, oyuncu arama, engellenenler. */
+import { h, icon, fmtNum, timeAgo, clock, debounce, withLoading, replace, append, countdown, prefersReducedMotion } from '../core/dom.js?v=6';
+import { serverNow } from '../core/config.js?v=6';
+import { api } from '../core/api.js?v=6';
+import { state, on, setUnread } from '../core/store.js?v=6';
+import { onSocket, onStatus, request, send } from '../core/socket.js?v=6';
+import { toast, toastError, avatar, pushLayer, lockScroll, errorState } from '../core/ui.js?v=6';
+import { sound } from '../core/sound.js?v=6';
+import { openPlayerCard } from '../home/panels.js?v=6';
+import { isBlocked, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from './actions.js?v=6';
 
 const TABS = [
   ['global', 'messages-square', 'Genel sohbet'],
@@ -63,427 +17,820 @@ const TABS = [
   ['search', 'search', 'Oyuncu bul'],
   ['blocked', 'ban', 'Engellenenler']
 ];
+const EMOJI = ['😀', '😂', '😍', '😎', '🤔', '😅', '😢', '😡', '👍', '👎', '👏', '🙏', '💪', '🔥', '🎉', '❤️', '🚀', '♟️', '🃏', '🏆', '💰', '⭐', '👋', '🤝'];
+const GAME_NAMES = { chess: 'Satranç', pisti: 'Pişti' };
+const GROUP_MS = 3 * 60000;
 
-function renderRail() {
-  const counts = {
-    dm: S.threads.reduce((sum, t) => sum + (t.unread || 0), 0),
-    requests: S.friends?.counts?.incoming || 0,
-    friends: S.friends?.counts?.online || 0
-  };
-  root.rail.replaceChildren(
-    h('div', { class: 'soc-brand' }, h('h2', {}, 'Sosyal Merkez'), h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', on: { click: close } }, icon('x'))),
-    ...TABS.map(([id, ic, label]) => h('button', { class: 'soc-tab', type: 'button', 'aria-selected': String(S.tab === id), title: label, on: { click: () => switchTab(id) } },
-      icon(ic), h('span', {}, label),
-      counts[id] ? h('span', { class: `count ${id === 'friends' ? 'is-soft' : ''}` }, id === 'friends' ? `${counts[id]}` : counts[id] > 9 ? '9+' : String(counts[id])) : null)),
-    h('div', { class: 'soc-rail-foot' }, `Genel sohbet ${state.config?.chat?.retentionDays || 7} gün, özel mesajlar ${state.config?.chat?.dmRetentionDays || 30} gün saklanır.`));
-  const dm = counts.dm;
-  setUnread({ dm });
+let root = null;
+/**
+ * seq: her gezinmede artar; geç gelen yanıt eski görünümün üzerine yazmasın.
+ * dm: açık sohbet { uid, items, hasMore, peerUnread, note, loading, error }
+ */
+const S = { tab: 'global', seq: 0, peer: null, dm: null, global: null, friends: null, friendsError: null, threads: null, threadsError: null, invites: [], cleanup: [], coolUntil: 0 };
+
+const me = () => state.profile?.uid || '';
+const touchOnly = () => matchMedia('(hover: none)').matches;
+const isNarrow = () => matchMedia('(max-width: 720px)').matches;
+
+function ensureStyles() {
+  const found = document.querySelector('link[data-social-css]');
+  if (found) return Promise.resolve();
+  return new Promise((resolve) => {
+    const link = h('link', { rel: 'stylesheet', href: `${new URL('../../css/social.css', import.meta.url).pathname}?v=6`, 'data-social-css': '' });
+    link.addEventListener('load', resolve, { once: true });
+    link.addEventListener('error', resolve, { once: true });
+    setTimeout(resolve, 2500);
+    document.head.append(link);
+  });
 }
 
-function showMain(on = true) { root.shell.classList.toggle('show-main', on); }
+const dayLabel = (ts) => {
+  const d = new Date(ts); const now = new Date();
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  if (same(d, now)) return 'Bugün';
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (same(d, y)) return 'Dün';
+  return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+};
 
-function mainHead({ title, sub = '', av = null, actions = [] }) {
+/* ------------------------------ İskelet ------------------------------ */
+function build() {
+  const rail = h('nav', { class: 'soc-rail', 'aria-label': 'Sosyal bölümler' });
+  const list = h('section', { class: 'soc-list', 'aria-label': 'Liste' });
+  const main = h('section', { class: 'soc-main', 'aria-label': 'İçerik' });
+  const shell = h('div', { class: 'social', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sosyal Merkez' }, rail, list, main);
+  const overlay = h('div', { class: 'overlay social-overlay' }, shell);
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeSocial(); });
+  document.body.append(overlay);
+  document.documentElement.classList.add('has-social');
+  lockScroll(true);
+  const release = pushLayer(shell, () => { if (root?.emoji) root.emoji.close(); else closeSocial(); });
+  // Mobil klavye açılınca yazma alanı görünür kalsın diye yükseklik görünen alana uyar
+  const vv = window.visualViewport;
+  const fit = () => { overlay.style.setProperty('--vvh', `${Math.round(vv.height)}px`); overlay.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`); };
+  if (vv) { fit(); vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+  const unfit = () => { if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); } };
+  return { overlay, shell, rail, list, main, release, unfit, emoji: null };
+}
+
+export function closeSocial() {
+  if (!root) return;
+  const el = root.overlay;
+  S.cleanup.forEach((fn) => fn());
+  S.cleanup = [];
+  S.seq += 1;
+  S.peer = null; S.dm = null;
+  send('chat:global:leave');
+  root.unfit();
+  root.release();
+  lockScroll(false);
+  root = null;
+  state.socialOpen = false;
+  document.documentElement.classList.remove('has-social');
+  el.classList.add('is-leaving');
+  setTimeout(() => el.remove(), 200);
+}
+
+/** Sol menü bir kez kurulur; sonra yalnızca seçim ve sayaçlar güncellenir. */
+function buildRail() {
+  root.tabs = new Map();
+  const tabs = TABS.map(([id, ic, label]) => {
+    const count = h('span', { class: `count ${id === 'friends' ? 'is-soft' : ''}`.trim(), hidden: true });
+    const btn = h('button', { class: 'soc-tab', type: 'button', title: label, 'aria-label': label, data: { tab: id }, on: { click: () => go(id) } }, h('span', { class: 'soc-ico', 'aria-hidden': 'true' }, icon(ic)), h('span', { class: 'soc-tab-name' }, label), count);
+    root.tabs.set(id, { btn, count });
+    return btn;
+  });
+  const chat = state.config?.chat || {};
+  replace(root.rail,
+    h('div', { class: 'soc-brand' }, h('h2', {}, 'Sosyal Merkez'), h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Kapat', on: { click: closeSocial } }, icon('x'))),
+    h('div', { class: 'soc-tabs' }, tabs),
+    h('p', { class: 'soc-rail-foot' }, `Genel sohbet ${chat.retentionDays || 7} gün, özel mesajlar ${chat.dmRetentionDays || 30} gün saklanır.`));
+}
+
+function paintRail() {
+  if (!root) return;
+  const dm = S.threads ? S.threads.reduce((sum, t) => sum + (t.unread || 0), 0) : state.unread.dm || 0;
+  const counts = { dm, friends: S.friends?.counts?.online || 0, requests: (S.friends?.counts?.incoming || 0) + S.invites.length };
+  root.shell.dataset.tab = S.tab;
+  for (const [id, t] of root.tabs) {
+    t.btn.setAttribute('aria-current', S.tab === id ? 'page' : 'false');
+    const n = counts[id] || 0;
+    t.count.hidden = !n;
+    const text = n > 99 ? '99+' : String(n);
+    if (t.count.textContent !== text) { t.count.textContent = text; }
+    t.btn.setAttribute('aria-label', n ? `${t.btn.title} (${n}${id === 'friends' ? ' çevrimiçi' : ' yeni'})` : t.btn.title);
+  }
+  if (S.threads && state.unread.dm !== dm) setUnread({ dm });
+}
+
+/** Dar ekranda liste ile içerik arasında geçiş; sohbet açıkken üst sekmeler de gizlenir. */
+function showMain(open = true) {
+  root.shell.classList.toggle('show-main', open);
+  root.shell.classList.toggle('is-thread', open && S.tab !== 'global');
+}
+
+function mainHead({ title, sub = '', av = null, actions = [], back = null }) {
   return h('div', { class: 'soc-main-head' },
-    h('button', { class: 'icon-btn soc-back', type: 'button', 'aria-label': 'Geri', on: { click: () => showMain(false) } }, icon('chevron-left')),
-    av, h('div', { class: 'soc-main-title' }, h('strong', {}, title), sub ? h('span', {}, sub) : null), ...actions);
+    back ? h('button', { class: 'icon-btn soc-back', type: 'button', 'aria-label': 'Geri', on: { click: back } }, icon('chevron-left')) : null,
+    av,
+    h('div', { class: 'soc-main-title' }, h('strong', {}, title), h('span', { class: 'soc-main-sub' }, sub)),
+    actions);
+}
+const toList = () => { S.seq += 1; S.peer = null; S.dm = null; showMain(false); if (S.tab === 'dm') { paintThreads(); welcome('dm'); } if (S.tab === 'friends') { paintFriends(); welcome('friends'); } };
+
+const WELCOME = {
+  dm: ['Mesajlar', 'message-circle', 'Bir sohbet seç', 'Soldaki listeden bir arkadaşını seç ya da yeni sohbet başlat.'],
+  friends: ['Arkadaşlar', 'users', 'Arkadaş seç', 'Mesaj gönder, oyuna davet et ya da profiline bak.'],
+  requests: ['İstekler', 'user-plus', 'Masayı büyüt', 'Arkadaşlarınla özel mesajlaşabilir ve onları özel masalara davet edebilirsin.'],
+  search: ['Oyuncu bul', 'search', 'Rakibini bul', 'Kullanıcı adıyla ara, arkadaş olarak ekle, özel masaya çağır.'],
+  blocked: ['Engellenenler', 'ban', 'Rahatsız edilme', 'Engellediğin oyuncular sana mesaj ya da istek gönderemez.']
+};
+function welcome(tab) {
+  const [title, ic, head, text] = WELCOME[tab];
+  replace(root.main, mainHead({ title }), h('div', { class: 'soc-empty' }, h('span', { class: 'soc-empty-ico', 'aria-hidden': 'true' }, icon(ic)), h('strong', {}, head), h('span', {}, text)));
 }
 
-/* ---------------- Veri ---------------- */
+/** Liste gövdesini yeniler; kaydırma konumu korunur. */
+function paintList(head, ...body) {
+  const old = root.list.querySelector('.soc-list-body');
+  const key = `${S.tab}`;
+  const top = old && old.dataset.key === key ? old.scrollTop : 0;
+  const box = h('div', { class: 'soc-list-body', data: { key } }, body);
+  replace(root.list, h('div', { class: 'soc-list-head' }, head), box);
+  if (top) box.scrollTop = top;
+}
+const skeleton = (n = 6) => Array.from({ length: n }, () => h('div', { class: 'soc-item is-skel', 'aria-hidden': 'true' }, h('span', { class: 'skel soc-skel-av' }), h('span', { class: 'soc-skel-lines' }, h('span', { class: 'skel' }), h('span', { class: 'skel' }))));
+const emptyRow = (ic, title, text, action = null) => h('div', { class: 'empty' }, icon(ic), title ? h('strong', {}, title) : null, h('span', {}, text), action);
+
+/* ------------------------------ Veri ------------------------------ */
 async function loadFriends() {
-  try { S.friends = await api.get('/api/social/friends'); } catch (e) { S.friends = S.friends || { friends: [], incoming: [], outgoing: [], counts: {} }; }
+  try { S.friends = await api.get('/api/social/friends'); S.friendsError = null; } catch (error) { S.friendsError = error; }
 }
 async function loadThreads() {
-  try { const r = await api.get('/api/social/dm'); S.threads = r.items; } catch (_) { /* yoksay */ }
+  try { S.threads = (await api.get('/api/social/dm')).items; S.threadsError = null; } catch (error) { S.threadsError = error; }
+}
+async function loadInvites() {
+  try { S.invites = (await api.get('/api/social/invites')).items.filter((i) => i.expiresAt > serverNow()); } catch (_) { /* davetler bildirimle de gelir */ }
+}
+const friendList = () => S.friends?.friends || [];
+const findPeer = (uid) => S.threads?.find((t) => t.peer.uid === uid)?.peer || friendList().find((f) => f.uid === uid) || null;
+
+/* ------------------------------ Mesaj akışı (ortak) ------------------------------ */
+const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+function toBottom(el, smooth = false) { el.scrollTo({ top: el.scrollHeight, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' }); }
+
+/** Akış + "yeni mesaj" düğmesi. onTop: en üste gelince eski mesajları yükler. */
+function buildStream(cls, label, onTop = null) {
+  let missed = 0;
+  const jumpText = h('span', {}, 'En alta in');
+  const jump = h('button', { class: 'soc-jump', type: 'button', hidden: true, on: { click: () => toBottom(el, true) } }, icon('chevron-down'), jumpText);
+  const el = h('div', { class: `soc-stream ${cls}`.trim(), role: 'log', 'aria-live': 'polite', 'aria-label': label, tabindex: '0' });
+  const sync = () => {
+    const low = nearBottom(el);
+    if (low) missed = 0;
+    jump.hidden = low;
+    jumpText.textContent = missed ? `${missed} yeni mesaj` : 'En alta in';
+    jump.classList.toggle('has-new', missed > 0);
+  };
+  let pinned = true;
+  el.addEventListener('scroll', () => { pinned = nearBottom(el); sync(); if (onTop && el.scrollTop < 80) onTop(); }, { passive: true });
+  // Yazma alanı büyüdüğünde ya da klavye açıldığında son mesaj görünür kalır
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (pinned && el.isConnected) toBottom(el); sync(); }).observe(el);
+  return { el, wrap: h('div', { class: 'soc-stream-wrap' }, el, jump), sync, miss: () => { missed += 1; sync(); } };
 }
 
-/* ---------------- Genel sohbet ---------------- */
-function renderGlobalList() {
-  const online = (S.friends?.friends || []).filter((f) => f.online);
-  root.list.replaceChildren(
-    h('div', { class: 'soc-list-head' }, h('div', { class: 'soc-list-title' }, 'Çevrimiçi arkadaşlar', h('span', { class: 'chip' }, String(online.length)))),
-    h('div', { class: 'soc-list-body' },
-      online.length ? online.map((f) => friendRow(f, () => openDM(f.uid))) : h('div', { class: 'empty' }, icon('users'), h('span', {}, 'Şu an çevrimiçi arkadaşın yok.')),
-      h('div', { class: 'soc-section-label' }, 'Sohbet kuralları'),
-      h('div', { class: 'faint', style: { padding: '0 10px 12px', 'font-size': '13px', 'line-height': '1.5' } }, 'Saygılı ol, kişisel bilgi paylaşma, reklam ve bağlantı gönderme. Uygunsuz mesajları bayrak simgesiyle bildir.')));
+/** Günlere bölünmüş mesaj düğümleri. */
+function groupNodes(items, make) {
+  const nodes = []; let prev = null; let day = '';
+  for (const m of items) {
+    const d = dayLabel(m.at);
+    if (d !== day) { nodes.push(h('div', { class: 'soc-day', data: { day: d } }, h('span', {}, d))); day = d; prev = null; }
+    nodes.push(make(m, prev)); prev = m;
+  }
+  return nodes;
 }
 
-function msgEl(m, prev) {
-  const mine = m.uid === state.profile?.uid;
-  const cont = prev && prev.uid === m.uid && m.at - prev.at < 3 * 60000;
+/* ------------------------------ Yazma alanı ------------------------------ */
+function toggleEmoji(anchor, insert) {
+  if (root.emoji) { root.emoji.close(); return; }
+  const box = h('div', { class: 'soc-emoji', role: 'menu', 'aria-label': 'Emoji seç' }, EMOJI.map((e) => h('button', { type: 'button', role: 'menuitem', on: { click: () => insert(e) } }, e)));
+  const outside = (e) => { if (!box.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const close = () => { if (!root?.emoji) return; root.emoji = null; box.remove(); anchor.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside, true); };
+  root.emoji = { close };
+  anchor.setAttribute('aria-expanded', 'true');
+  anchor.closest('.composer').append(box);
+  document.addEventListener('pointerdown', outside, true);
+}
+
+/**
+ * onSend(text) → true ise alan temizlenir. optimistic: alan yanıt beklenmeden hemen temizlenir.
+ * cool(): saniye cinsinden bekleme (yavaş mod); düğmede geri sayım gösterilir.
+ */
+function composer({ placeholder, maxLength, onSend, onTyping = null, optimistic = false, cool = null }) {
+  const ta = h('textarea', { class: 'textarea', rows: 1, maxlength: maxLength, placeholder, 'aria-label': placeholder, enterkeyhint: 'send' });
+  const btn = h('button', { class: 'btn btn-gold btn-icon soc-send', type: 'button', 'aria-label': 'Gönder', disabled: true }, icon('send'));
+  const smile = h('button', { class: 'icon-btn soc-smile', type: 'button', 'aria-label': 'Emoji ekle', 'aria-expanded': 'false' }, icon('smile'));
+  const counter = h('span', { class: 'soc-counter', hidden: true });
+  const left = () => (cool ? Math.ceil((S.coolUntil - Date.now()) / 1000) : 0);
+  let busy = false; let timer = 0;
+  const paint = () => {
+    const wait = left();
+    btn.disabled = busy || wait > 0 || !ta.value.trim();
+    btn.classList.toggle('is-cooling', wait > 0);
+    if (wait > 0) replace(btn, h('span', { class: 'num' }, String(wait))); else if (!btn.querySelector('svg')) replace(btn, icon('send'));
+    clearTimeout(timer);
+    if (wait > 0 && btn.isConnected) timer = setTimeout(paint, 250);
+    counter.hidden = ta.value.length < maxLength * 0.7;
+    counter.textContent = `${ta.value.length}/${maxLength}`;
+  };
+  const grow = () => { ta.style.setProperty('height', 'auto'); ta.style.setProperty('height', `${Math.min(140, Math.max(46, ta.scrollHeight + 2))}px`); paint(); };
+  const submit = async () => {
+    const text = ta.value.trim();
+    if (!text || busy || left() > 0) return;
+    if (optimistic) { ta.value = ''; grow(); onSend(text); ta.focus({ preventScroll: true }); return; }
+    busy = true; paint();
+    const ok = await onSend(text).catch(() => false);
+    busy = false;
+    if (ok) { ta.value = ''; if (cool) S.coolUntil = Date.now() + cool() * 1000; }
+    grow();
+    ta.focus({ preventScroll: true });
+  };
+  ta.addEventListener('input', () => { grow(); if (ta.value) onTyping?.(); });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+  btn.addEventListener('click', submit);
+  smile.addEventListener('click', () => toggleEmoji(smile, (emoji) => { const at = ta.selectionStart ?? ta.value.length; if (ta.value.length + emoji.length > maxLength) return; ta.setRangeText(emoji, at, ta.selectionEnd ?? at, 'end'); grow(); if (!touchOnly()) ta.focus({ preventScroll: true }); }));
+  if (!touchOnly()) setTimeout(() => { if (ta.isConnected) ta.focus({ preventScroll: true }); }, 60);
+  setTimeout(paint, 0);
+  return h('div', { class: 'composer' }, h('div', { class: 'composer-row' }, smile, ta, btn), counter);
+}
+const composerNote = (text) => h('div', { class: 'composer-note', role: 'note' }, icon('lock'), h('span', {}, text));
+
+/* ------------------------------ Genel sohbet ------------------------------ */
+function paintOnlineList() {
+  const online = friendList().filter((f) => f.online);
+  const rows = !S.friends ? (S.friendsError ? errorState(S.friendsError, () => reload(loadFriends)) : skeleton(3))
+    : online.length ? online.map((f) => personRow(f, () => openDM(f.uid)))
+      : emptyRow('users', '', 'Şu an çevrimiçi arkadaşın yok.', h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => go('search') } }, icon('user-plus'), 'Arkadaş ekle'));
+  paintList(h('div', { class: 'soc-list-title' }, h('span', {}, 'Çevrimiçi arkadaşlar'), h('span', { class: 'chip chip-mint' }, String(online.length))),
+    rows,
+    h('div', { class: 'soc-rules' }, h('strong', {}, 'Sohbet kuralları'), h('ul', {}, h('li', {}, 'Saygılı ol, hakaret etme.'), h('li', {}, 'Kişisel bilgi ve şifre paylaşma.'), h('li', {}, 'Reklam ve bağlantı gönderme.'), h('li', {}, 'Uygunsuz mesajları bayrakla bildir.'))));
+}
+
+function globalMsg(m, prev) {
+  const mine = m.uid === me();
+  const cont = !!prev && prev.uid === m.uid && m.at - prev.at < GROUP_MS;
   const tools = h('div', { class: 'msg-tools' });
-  if (mine && Date.now() - m.at < 10 * 60000) tools.append(h('button', { type: 'button', title: 'Sil', 'aria-label': 'Mesajı sil', on: { click: async () => { try { await api.del(`/api/social/global/${m.id}`); } catch (e) { toastError(e); } } } }, icon('trash-2')));
+  if (mine && serverNow() - m.at < 10 * 60000) tools.append(h('button', { type: 'button', title: 'Sil', 'aria-label': 'Mesajı sil', on: { click: async (e) => { const b = e.currentTarget; b.disabled = true; try { await api.del(`/api/social/global/${m.id}`); } catch (error) { b.disabled = false; toastError(error); } } } }, icon('trash-2')));
   if (!mine) tools.append(h('button', { type: 'button', title: 'Bildir', 'aria-label': 'Mesajı bildir', on: { click: () => reportFlow({ targetUid: m.uid, username: m.username, scope: 'global', messageId: m.id, text: m.text }) } }, icon('flag')));
-  return h('div', { class: `msg ${mine ? 'is-mine' : ''} ${cont ? 'is-cont' : ''}`, data: { id: m.id } },
-    h('button', { class: 'msg-av', type: 'button', 'aria-label': `${m.username} profili`, on: { click: () => openPlayer(m.uid) } }, avatar({ avatar: m.avatar, frame: m.frame, size: 36 })),
-    h('div', {},
-      h('div', { class: 'msg-head' }, h('button', { class: 'msg-name', type: 'button', on: { click: () => openPlayer(m.uid) } }, m.username), h('span', { class: 'badge-level' }, m.level || 1), h('span', { class: 'msg-time' }, clock(m.at))),
+  return h('div', { class: `msg ${mine ? 'is-mine' : ''} ${cont ? 'is-cont' : ''}`.replace(/\s+/g, ' ').trim(), data: { id: m.id, uid: m.uid } },
+    h('button', { class: 'msg-av', type: 'button', 'aria-label': `${m.username} profili`, on: { click: () => openPlayer(m.uid) } }, avatar({ avatar: m.avatar, frame: m.frame, size: 38 })),
+    h('div', { class: 'msg-body' },
+      h('div', { class: 'msg-head' }, h('button', { class: 'msg-name', type: 'button', on: { click: () => openPlayer(m.uid) } }, m.username), h('span', { class: 'badge-level' }, String(m.level || 1)), h('time', { class: 'msg-time' }, clock(m.at))),
       h('div', { class: 'msg-text' }, m.text)),
     tools);
 }
 
-function renderGlobalStream(stream) {
-  const items = S.global.filter((m) => !isBlocked(m.uid));
-  const nodes = [];
-  let prev = null; let lastDay = '';
-  for (const m of items) {
-    const d = dayLabel(m.at);
-    if (d !== lastDay) { nodes.push(h('div', { class: 'soc-day' }, d)); lastDay = d; prev = null; }
-    nodes.push(msgEl(m, prev)); prev = m;
-  }
-  stream.replaceChildren(...(nodes.length ? nodes : [h('div', { class: 'soc-empty' }, icon('messages-square'), h('strong', {}, 'Sohbet sessiz'), h('span', {}, 'İlk mesajı sen yaz.'))]));
-  stream.scrollTop = stream.scrollHeight;
+const visibleGlobal = () => (S.global || []).filter((m) => !isBlocked(m.uid));
+function paintGlobal() {
+  const st = root?.stream; if (!st || S.tab !== 'global') return;
+  const items = visibleGlobal();
+  replace(st.el, items.length ? groupNodes(items, globalMsg) : h('div', { class: 'soc-empty' }, h('span', { class: 'soc-empty-ico', 'aria-hidden': 'true' }, icon('messages-square')), h('strong', {}, 'Sohbet sessiz'), h('span', {}, 'İlk mesajı sen yaz.')));
+  toBottom(st.el);
+  st.sync();
 }
 
-function composer({ placeholder, maxLength, onSend, note = null, onTyping = null }) {
-  if (note) return h('div', { class: 'composer-note' }, note);
-  const ta = h('textarea', { class: 'textarea', rows: 1, maxlength: maxLength, placeholder, 'aria-label': placeholder });
-  const btn = h('button', { class: 'btn btn-gold btn-icon', type: 'button', 'aria-label': 'Gönder' }, icon('send'));
-  const counter = h('span', {}, `0/${maxLength}`);
-  const meta = h('span', {}, 'Enter ile gönder, Shift+Enter yeni satır');
-  const autosize = () => { ta.style.setProperty('height', '46px'); ta.style.setProperty('height', `${Math.min(140, ta.scrollHeight + 2)}px`); counter.textContent = `${ta.value.length}/${maxLength}`; };
-  const submit = async () => {
-    const text = ta.value.trim();
-    if (!text) return;
-    btn.disabled = true;
-    const ok = await onSend(text).finally(() => { btn.disabled = false; });
-    if (ok) { ta.value = ''; autosize(); ta.focus(); }
-  };
-  ta.addEventListener('input', () => { autosize(); onTyping?.(); });
-  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
-  btn.addEventListener('click', submit);
-  setTimeout(() => ta.focus({ preventScroll: true }), 60);
-  return h('div', { class: 'composer' }, h('div', { class: 'composer-row' }, ta, btn), h('div', { class: 'composer-meta' }, meta, counter));
+function addGlobal(m) {
+  if (!S.global || S.global.some((x) => x.id === m.id)) return;
+  S.global.push(m);
+  if (S.global.length > 160) S.global = S.global.slice(-150);
+  const st = root?.stream;
+  if (!st || S.tab !== 'global' || isBlocked(m.uid)) return;
+  const items = visibleGlobal();
+  const prev = items[items.length - 2] || null;
+  const newDay = !prev || dayLabel(prev.at) !== dayLabel(m.at);
+  if (!prev) replace(st.el);
+  const stick = m.uid === me() || nearBottom(st.el);
+  if (newDay) st.el.append(h('div', { class: 'soc-day' }, h('span', {}, dayLabel(m.at))));
+  const el = globalMsg(m, newDay ? null : prev);
+  el.classList.add('is-new');
+  st.el.append(el);
+  if (stick) toBottom(st.el, true); else st.miss();
 }
 
-async function renderGlobal() {
-  renderGlobalList();
+function dropGlobal(id) {
+  if (S.global) S.global = S.global.filter((m) => m.id !== id);
+  const el = root?.main.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
+  if (!el) return;
+  // Grubun ilk mesajı silinince sonraki mesaj başlığı devralır
+  const next = el.nextElementSibling;
+  if (!el.classList.contains('is-cont') && next?.classList.contains('is-cont')) next.classList.remove('is-cont');
+  el.classList.add('is-gone');
+  setTimeout(() => { el.remove(); if (!visibleGlobal().length) paintGlobal(); }, prefersReducedMotion() ? 0 : 220);
+}
+
+const globalSub = () => {
   const cfg = state.config?.chat || {};
-  const stream = h('div', { class: 'soc-stream', role: 'log', 'aria-live': 'polite' });
-  let note = null;
-  if (!cfg.enabled) note = 'Genel sohbet şu an kapalı.';
-  else if (state.profile?.muted) note = `Sohbet yetkin ${new Date(state.profile.muted.until).toLocaleString('tr-TR')} tarihine kadar kısıtlı.`;
-  else if (cfg.requireVerified && !state.profile?.emailVerified) note = 'Genel sohbete yazmak için e-posta adresini doğrula.';
-  root.main.replaceChildren(
-    mainHead({ title: 'Genel sohbet', sub: `Yavaş mod: ${cfg.slowModeSec || 0} sn`, av: h('span', { class: 'game-ico' }, icon('messages-square')) }),
-    stream,
-    composer({ placeholder: 'Herkese yaz…', maxLength: cfg.maxLength || 280, note, onSend: async (text) => {
+  const online = state.live?.online;
+  return [online ? `${fmtNum(online)} kişi çevrimiçi` : '', cfg.slowModeSec ? `Yavaş mod ${cfg.slowModeSec} sn` : ''].filter(Boolean).join(' · ') || 'Herkese açık';
+};
+
+function globalFoot() {
+  const cfg = state.config?.chat || {};
+  const muted = state.profile?.muted;
+  if (!cfg.enabled) return composerNote('Genel sohbet şu an kapalı.');
+  if (muted) return composerNote(`Sohbet yetkin ${new Date(muted.until).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })} tarihine kadar kısıtlı.`);
+  if (cfg.requireVerified && !state.profile?.emailVerified) return composerNote('Genel sohbete yazmak için e-posta adresini doğrula.');
+  return composer({
+    placeholder: 'Herkese yaz…', maxLength: cfg.maxLength || 280, cool: () => state.config?.chat?.slowModeSec || 0,
+    onSend: async (text) => {
       const r = await request('chat:global:send', { text });
       if (!r.ok) { toast({ title: 'Mesaj gönderilemedi', body: r.message, tone: 'error' }); return false; }
+      if (r.item) addGlobal(r.item);
       return true;
-    } }));
-  send('chat:global:join');
-  try { const r = await api.get('/api/social/global'); S.global = r.items; } catch (_) { /* yoksay */ }
-  if (S.tab === 'global') renderGlobalStream(stream);
-  showMain(true);
+    }
+  });
 }
 
-/* ---------------- Özel mesajlar ---------------- */
-function renderThreads() {
-  const rows = S.threads.map((t) => h('button', { class: 'soc-item', type: 'button', 'aria-current': String(S.peer?.uid === t.peer.uid), on: { click: () => openDM(t.peer.uid) } },
-    avatar({ avatar: t.peer.avatar, frame: t.peer.frame, size: 42, online: t.peer.online }),
-    h('span', {}, h('div', { class: 'soc-item-name' }, t.peer.username), h('div', { class: 'soc-item-sub' }, t.last ? `${t.last.from === state.profile?.uid ? 'Sen: ' : ''}${t.last.text}` : 'Mesaj yok')),
-    h('span', { class: 'soc-item-side' }, t.updatedAt ? timeAgo(t.updatedAt) : '', t.unread ? h('span', { class: 'soc-unread' }, t.unread > 9 ? '9+' : String(t.unread)) : null)));
-  root.list.replaceChildren(
-    h('div', { class: 'soc-list-head' }, h('div', { class: 'soc-list-title' }, 'Mesajlar', h('button', { class: 'btn btn-ghost btn-xs', type: 'button', on: { click: () => switchTab('friends') } }, icon('plus', 'i-sm'), 'Yeni'))),
-    h('div', { class: 'soc-list-body' }, rows.length ? rows : h('div', { class: 'empty' }, icon('message-circle'), h('span', {}, state.config?.chat?.dmFriendsOnly ? 'Arkadaşlarına özel mesaj gönderebilirsin.' : 'Henüz mesajın yok.'))));
+async function viewGlobal(seq) {
+  paintOnlineList();
+  const st = root.stream = buildStream('', 'Genel sohbet mesajları');
+  append(replace(st.el), [h('div', { class: 'soc-loading' }, h('span', { class: 'spinner' }))]);
+  replace(root.main,
+    mainHead({ title: 'Genel sohbet', sub: globalSub(), av: h('span', { class: 'soc-room-ico', 'aria-hidden': 'true' }, icon('messages-square')), actions: [h('button', { class: 'icon-btn soc-only-narrow', type: 'button', 'aria-label': 'Çevrimiçi arkadaşlar', on: { click: () => root.shell.classList.toggle('show-main') } }, icon('users'))] }),
+    st.wrap, globalFoot());
+  showMain(true);
+  send('chat:global:join');
+  await loadGlobal(seq);
+}
+async function loadGlobal(seq) {
+  try {
+    const { items } = await api.get('/api/social/global');
+    if (!root || seq !== S.seq) return;
+    S.global = items;
+    paintGlobal();
+  } catch (error) {
+    if (!root || seq !== S.seq) return;
+    if (!S.global) replace(root.stream.el, errorState(error, () => { replace(root.stream.el, h('div', { class: 'soc-loading' }, h('span', { class: 'spinner' }))); loadGlobal(S.seq); }));
+  }
+}
+
+/* ------------------------------ Özel mesajlar ------------------------------ */
+const threadLine = (t) => (t.last ? `${t.last.from === me() ? 'Sen: ' : ''}${t.last.text}` : 'Mesaj yok');
+function paintThreads() {
+  const head = h('div', { class: 'soc-list-title' }, h('span', {}, 'Mesajlar'), h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: () => go('friends') } }, icon('plus', 'i-sm'), 'Yeni'));
+  if (!S.threads) { paintList(head, S.threadsError ? errorState(S.threadsError, () => reload(loadThreads)) : skeleton()); return; }
+  const rows = S.threads.map((t) => h('button', { class: `soc-item ${t.unread ? 'is-unread' : ''}`.trim(), type: 'button', data: { uid: t.peer.uid }, 'aria-current': String(S.peer?.uid === t.peer.uid), on: { click: () => openDM(t.peer.uid) } },
+    avatar({ avatar: t.peer.avatar, frame: t.peer.frame, size: 44, online: t.peer.online }),
+    h('span', { class: 'soc-item-text' }, h('span', { class: 'soc-item-name' }, t.peer.username), h('span', { class: 'soc-item-sub' }, t.typing ? h('em', { class: 'soc-typing-mini' }, 'yazıyor…') : threadLine(t))),
+    h('span', { class: 'soc-item-side' }, t.updatedAt ? h('span', {}, timeAgo(t.updatedAt)) : null, t.unread ? h('span', { class: 'soc-unread' }, t.unread > 9 ? '9+' : String(t.unread)) : null)));
+  paintList(head, rows.length ? rows : emptyRow('message-circle', 'Henüz mesajın yok', state.config?.chat?.dmFriendsOnly !== false ? 'Arkadaşlarına özel mesaj gönderebilirsin.' : 'Bir oyuncunun profilinden mesaj gönderebilirsin.', h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => go('friends') } }, icon('users'), 'Arkadaşlarım')));
+}
+
+function paintPeerHead() {
+  const p = S.peer; const old = root?.main.querySelector('.soc-main-head');
+  if (!p || !old || !S.dm) return;
+  old.replaceWith(mainHead({
+    title: p.username, back: toList,
+    sub: p.online ? (p.activityLabel || 'Çevrimiçi') : 'Çevrimdışı',
+    av: h('button', { class: 'soc-peer-av', type: 'button', 'aria-label': `${p.username} profili`, on: { click: () => openPlayer(p.uid) } }, avatar({ avatar: p.avatar, frame: p.frame, size: 42, online: !!p.online })),
+    actions: [
+      h('button', { class: 'icon-btn', type: 'button', title: 'Oyuna davet et', 'aria-label': 'Oyuna davet et', on: { click: () => inviteFlow(p) } }, icon('swords')),
+      h('button', { class: 'icon-btn', type: 'button', title: 'Profil', 'aria-label': 'Profil', on: { click: () => openPlayer(p.uid) } }, icon('user'))
+    ]
+  }));
+  root.main.querySelector('.soc-main-sub').classList.toggle('is-online', !!p.online);
 }
 
 async function openDM(uid) {
-  if (S.tab !== 'dm') { S.tab = 'dm'; renderRail(); renderThreads(); }
-  let peer = S.threads.find((t) => t.peer.uid === uid)?.peer || (S.friends?.friends || []).find((f) => f.uid === uid);
-  if (!peer) { try { const r = await api.get(`/api/public/player/${uid}`, { auth: false }); peer = r.player; } catch (e) { toastError(e); return; } }
-  S.peer = peer;
-  renderThreads();
-  const stream = h('div', { class: 'soc-stream dm', role: 'log', 'aria-live': 'polite' }, h('div', { class: 'spinner', style: { margin: 'auto' } }));
-  const typing = h('div', { class: 'typing', 'aria-live': 'polite' });
-  let lastTypingSent = 0;
-  root.main.replaceChildren(
-    mainHead({ title: peer.username, sub: peer.online ? (peer.activityLabel || 'Çevrimiçi') : 'Çevrimdışı', av: avatar({ avatar: peer.avatar, frame: peer.frame, size: 40, online: peer.online }), actions: [
-      h('button', { class: 'icon-btn', type: 'button', title: 'Oyuna davet et', 'aria-label': 'Oyuna davet et', on: { click: () => inviteFlow(peer) } }, icon('swords')),
-      h('button', { class: 'icon-btn', type: 'button', title: 'Profil', 'aria-label': 'Profil', on: { click: () => openPlayer(peer.uid) } }, icon('user'))
-    ] }),
-    stream, typing,
-    composer({ placeholder: `${peer.username} kullanıcısına yaz…`, maxLength: 500, onSend: async (text) => {
-      const r = await request('dm:send', { to: peer.uid, text });
-      if (!r.ok) { toast({ title: 'Mesaj gönderilemedi', body: r.message, tone: 'error' }); return false; }
-      return true;
-    }, onTyping: () => { if (Date.now() - lastTypingSent > 2500) { lastTypingSent = Date.now(); send('dm:typing', { to: peer.uid, typing: true }); } } }));
+  if (!uid || uid === me()) return;
+  S.tab = 'dm';
+  const seq = ++S.seq;
+  S.peer = findPeer(uid) || { uid, username: 'Oyuncu', loading: true };
+  const dm = S.dm = { uid, items: [], hasMore: false, peerUnread: 0, note: '', loading: true, older: false };
+  paintRail();
+  paintThreads();
+  const st = root.stream = buildStream('dm', 'Özel mesajlar', () => loadOlder(dm));
+  replace(st.el, h('div', { class: 'soc-loading' }, h('span', { class: 'spinner' })));
+  root.typing = h('div', { class: 'typing', 'aria-live': 'polite' });
+  replace(root.main, h('div', { class: 'soc-main-head' }), st.wrap, root.typing, h('div', { class: 'soc-foot' }));
+  paintPeerHead();
   showMain(true);
-  try {
-    const r = await api.get(`/api/social/dm/${uid}`);
-    S.dm = r.items;
-    renderDM(stream);
-    const t = S.threads.find((x) => x.peer.uid === uid);
-    if (t) { t.unread = 0; renderRail(); renderThreads(); }
-  } catch (error) { stream.replaceChildren(h('div', { class: 'soc-empty' }, icon('circle-alert'), h('span', {}, error.message))); }
-  ui.typing = typing;
-  ui.dmStream = stream;
-}
-
-function renderDM(stream) {
-  const me = state.profile?.uid;
-  const nodes = [];
-  let lastDay = '';
-  for (const m of S.dm) {
-    const d = dayLabel(m.at);
-    if (d !== lastDay) { nodes.push(h('div', { class: 'soc-day' }, d)); lastDay = d; }
-    nodes.push(h('div', { class: `dm-row ${m.from === me ? 'is-mine' : ''}` }, h('div', { class: 'dm-bubble' }, m.text, h('span', { class: 'dm-time' }, clock(m.at)))));
+  if (S.peer.loading) {
+    try {
+      const { player } = await api.get(`/api/public/player/${encodeURIComponent(uid)}`, { auth: false });
+      if (seq !== S.seq) return;
+      S.peer = player;
+      paintPeerHead();
+    } catch (error) {
+      if (seq !== S.seq) return;
+      replace(st.el, errorState(error, () => openDM(uid), 'user-x'));
+      return;
+    }
   }
-  stream.replaceChildren(...(nodes.length ? nodes : [h('div', { class: 'soc-empty' }, icon('message-circle'), h('strong', {}, 'Merhaba de'), h('span', {}, 'Bu sohbette henüz mesaj yok.'))]));
-  stream.scrollTop = stream.scrollHeight;
+  await loadDM(seq);
 }
 
-/* ---------------- Arkadaşlar ---------------- */
-function friendRow(f, onClick, extra = null) {
-  return h('div', { class: 'soc-item', role: 'button', tabindex: '0', 'aria-current': String(S.peer?.uid === f.uid), on: { click: (e) => { if (!e.target.closest('.soc-item-actions')) onClick(); }, keydown: (e) => { if (e.key === 'Enter') onClick(); } } },
-    avatar({ avatar: f.avatar, frame: f.frame, size: 42, online: f.online }),
-    h('span', {}, h('div', { class: 'soc-item-name' }, f.username), h('div', { class: `soc-item-sub ${f.online ? 'is-online' : ''}` }, f.online ? (f.activityLabel || 'Çevrimiçi') : `Seviye ${f.level}`)),
-    extra || h('span'));
-}
-
-function renderFriendsList() {
-  const fr = S.friends?.friends || [];
-  root.list.replaceChildren(
-    h('div', { class: 'soc-list-head' }, h('div', { class: 'soc-list-title' }, `Arkadaşlar (${fr.length})`, h('button', { class: 'btn btn-ghost btn-xs', type: 'button', on: { click: () => switchTab('search') } }, icon('user-plus', 'i-sm'), 'Ekle'))),
-    h('div', { class: 'soc-list-body' }, fr.length ? fr.map((f) => friendRow(f, () => showFriend(f))) : h('div', { class: 'empty' }, icon('users'), h('strong', {}, 'Henüz arkadaşın yok'), h('span', {}, 'Oyuncu bul sekmesinden kullanıcı adıyla arayıp ekle.'))));
-}
-
-function showFriend(f) {
-  S.peer = f;
-  renderFriendsList();
-  root.main.replaceChildren(
-    mainHead({ title: f.username, sub: f.online ? (f.activityLabel || 'Çevrimiçi') : 'Çevrimdışı' }),
-    h('div', { class: 'friend-panel' },
-      avatar({ avatar: f.avatar, frame: f.frame, size: 112, online: f.online }),
-      h('div', {}, h('div', { class: 'profile-name' }, f.username), h('div', { class: 'profile-sub' }, `Seviye ${f.level}${f.since ? `, ${timeAgo(f.since)} arkadaş oldunuz` : ''}`)),
-      h('div', { class: 'friend-actions' },
-        h('button', { class: 'btn btn-gold', type: 'button', on: { click: () => openDM(f.uid) } }, icon('message-circle'), 'Mesaj gönder'),
-        h('button', { class: 'btn btn-line', type: 'button', on: { click: () => inviteFlow(f) } }, icon('swords'), 'Oyuna davet et'),
-        h('button', { class: 'btn btn-line', type: 'button', on: { click: () => openPlayer(f.uid) } }, icon('user'), 'Profil')),
-      h('div', { class: 'friend-actions' },
-        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: () => removeFriend(f) } }, icon('user-x'), 'Arkadaşlıktan çıkar'),
-        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: () => blockUser(f) } }, icon('ban'), 'Engelle'))));
-  showMain(true);
-}
-
-async function removeFriend(f) {
-  if (!(await confirmDialog({ title: `${f.username} arkadaşlıktan çıkarılsın mı?`, body: 'Tekrar eklemek için yeni istek göndermen gerekir.', confirmText: 'Çıkar', danger: true }))) return;
-  try { await api.post('/api/social/friends/remove', { uid: f.uid }); await loadFriends(); switchTab('friends'); toast({ title: 'Arkadaşlıktan çıkarıldı', tone: 'ok' }); } catch (e) { toastError(e); }
-}
-
-async function blockUser(f) {
-  if (!(await confirmDialog({ title: `${f.username} engellensin mi?`, body: 'Sana mesaj ve istek gönderemez, genel sohbet mesajlarını görmezsin. Arkadaşlığınız da kaldırılır.', confirmText: 'Engelle', danger: true }))) return;
+async function loadDM(seq) {
+  const dm = S.dm; if (!dm) return;
   try {
-    await api.post('/api/social/block', { uid: f.uid });
-    if (state.profile) state.profile.blocked = [...(state.profile.blocked || []), f.uid];
-    await loadFriends(); switchTab('friends');
-    toast({ title: `${f.username} engellendi`, tone: 'ok' });
-  } catch (e) { toastError(e); }
+    const r = await api.get(`/api/social/dm/${encodeURIComponent(dm.uid)}`);
+    if (!root || seq !== S.seq || S.dm !== dm) return;
+    const open = dm.items.filter((m) => m.state); // gönderilemeyen ya da yoldaki mesajlar korunur
+    dm.items = [...r.items, ...open];
+    dm.hasMore = !!r.hasMore;
+    dm.peerUnread = Number(r.peerUnread) || 0;
+    dm.loading = false;
+    paintDM();
+    const foot = root.main.querySelector('.soc-foot');
+    if (r.note !== dm.note || !foot.firstElementChild) { dm.note = r.note || ''; replace(foot, dmFoot(dm)); }
+    const t = S.threads?.find((x) => x.peer.uid === dm.uid);
+    if (t?.unread) { t.unread = 0; paintRail(); paintThreads(); }
+  } catch (error) {
+    if (!root || seq !== S.seq || S.dm !== dm) return;
+    if (dm.loading) replace(root.stream.el, errorState(error, () => openDM(dm.uid)));
+  }
 }
 
-/* ---------------- İstekler ---------------- */
-function renderRequests() {
-  const inc = S.friends?.incoming || [];
-  const out = S.friends?.outgoing || [];
-  const respond = async (f, accept, btn) => withLoading(btn, async () => {
-    try { await api.post('/api/social/friends/respond', { uid: f.uid, accept }); await loadFriends(); renderRail(); renderRequests(); toast({ title: accept ? `${f.username} ile artık arkadaşsınız` : 'İstek reddedildi', tone: 'ok' }); } catch (e) { toastError(e); }
-  });
-  const cancel = async (f, btn) => withLoading(btn, async () => { try { await api.post('/api/social/friends/remove', { uid: f.uid }); await loadFriends(); renderRequests(); } catch (e) { toastError(e); } });
-  root.list.replaceChildren(
-    h('div', { class: 'soc-list-head' }, h('div', { class: 'soc-list-title' }, 'Arkadaşlık istekleri')),
-    h('div', { class: 'soc-list-body' },
-      h('div', { class: 'soc-section-label' }, `Gelen (${inc.length})`),
-      inc.length ? inc.map((f) => friendRow(f, () => openPlayer(f.uid), h('div', { class: 'soc-item-actions' },
-        h('button', { class: 'btn btn-gold btn-xs', type: 'button', on: { click: (e) => respond(f, true, e.currentTarget) } }, 'Kabul'),
-        h('button', { class: 'btn btn-ghost btn-xs', type: 'button', on: { click: (e) => respond(f, false, e.currentTarget) } }, 'Reddet')))) : h('div', { class: 'faint', style: { padding: '4px 10px 10px', 'font-size': '13px' } }, 'Bekleyen istek yok.'),
-      h('div', { class: 'soc-section-label' }, `Gönderilen (${out.length})`),
-      out.length ? out.map((f) => friendRow(f, () => openPlayer(f.uid), h('div', { class: 'soc-item-actions' }, h('button', { class: 'btn btn-ghost btn-xs', type: 'button', on: { click: (e) => cancel(f, e.currentTarget) } }, 'Geri çek')))) : h('div', { class: 'faint', style: { padding: '4px 10px 10px', 'font-size': '13px' } }, 'Gönderilmiş istek yok.')));
-  root.main.replaceChildren(mainHead({ title: 'İstekler' }), h('div', { class: 'soc-empty' }, icon('user-plus'), h('strong', {}, 'Masayı büyüt'), h('span', {}, 'Arkadaşlarınla özel mesajlaşabilir ve onları özel masalara davet edebilirsin.')));
-}
-
-/* ---------------- Oyuncu arama ---------------- */
-function renderSearch() {
-  const input = h('input', { class: 'input', type: 'search', placeholder: 'Kullanıcı adı ara…', maxlength: 16, 'aria-label': 'Kullanıcı adı ara' });
-  const body = h('div', { class: 'soc-list-body' }, h('div', { class: 'empty' }, icon('search'), h('span', {}, 'En az 2 harf yaz.')));
-  const run = debounce(async () => {
-    const q = input.value.trim();
-    if (q.length < 2) { body.replaceChildren(h('div', { class: 'empty' }, icon('search'), h('span', {}, 'En az 2 harf yaz.'))); return; }
-    try {
-      const r = await api.get(`/api/social/search?q=${encodeURIComponent(q)}`);
-      if (!r.items.length) { body.replaceChildren(h('div', { class: 'empty' }, icon('user-x'), h('span', {}, 'Bu adla oyuncu bulunamadı.'))); return; }
-      body.replaceChildren(...r.items.map((u) => {
-        const btn = u.relation === 'none'
-          ? h('button', { class: 'btn btn-gold btn-xs', type: 'button', on: { click: (e) => addFriend(u, e.currentTarget) } }, 'Ekle')
-          : u.relation === 'incoming'
-            ? h('button', { class: 'btn btn-gold btn-xs', type: 'button', on: { click: (e) => addFriend(u, e.currentTarget) } }, 'Kabul')
-            : h('span', { class: 'chip' }, u.relation === 'friend' ? 'Arkadaş' : 'İstek gitti');
-        return friendRow(u, () => openPlayer(u.uid), h('div', { class: 'soc-item-actions' }, btn));
-      }));
-    } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, icon('circle-alert'), h('span', {}, e.message))); }
-  }, 300);
-  input.addEventListener('input', run);
-  root.list.replaceChildren(h('div', { class: 'soc-list-head' }, h('div', { class: 'soc-list-title' }, 'Oyuncu bul'), input), body);
-  root.main.replaceChildren(mainHead({ title: 'Oyuncu bul' }), h('div', { class: 'soc-empty' }, icon('search'), h('strong', {}, 'Rakibini bul'), h('span', {}, 'Kullanıcı adıyla ara, arkadaş olarak ekle, özel masaya çağır.')));
-  setTimeout(() => input.focus(), 50);
-}
-
-async function addFriend(u, btn) {
-  await withLoading(btn, async () => {
-    try {
-      const r = await api.post('/api/social/friends/request', { uid: u.uid });
-      toast({ title: r.outcome === 'accepted' ? `${u.username} ile artık arkadaşsınız` : 'Arkadaşlık isteği gönderildi', tone: 'ok' });
-      btn.replaceWith(h('span', { class: 'chip' }, r.outcome === 'accepted' ? 'Arkadaş' : 'İstek gitti'));
-      await loadFriends(); renderRail();
-    } catch (e) { toastError(e); }
+function dmFoot(dm) {
+  if (dm.note) return composerNote(dm.note);
+  let typedAt = 0;
+  return composer({
+    placeholder: `${S.peer.username} için mesaj yaz…`, maxLength: 500, optimistic: true,
+    onSend: (text) => { typedAt = 0; sendDM(dm, text); },
+    onTyping: () => { if (Date.now() - typedAt > 2500) { typedAt = Date.now(); send('dm:typing', { to: dm.uid, typing: true }); } }
   });
 }
 
-/* ---------------- Engellenenler ---------------- */
-async function renderBlocked() {
-  root.list.replaceChildren(h('div', { class: 'soc-list-head' }, h('div', { class: 'soc-list-title' }, 'Engellenenler')), h('div', { class: 'soc-list-body' }, h('div', { class: 'spinner', style: { margin: '20px auto' } })));
-  root.main.replaceChildren(mainHead({ title: 'Engellenenler' }), h('div', { class: 'soc-empty' }, icon('ban'), h('strong', {}, 'Rahatsız edilme'), h('span', {}, 'Engellediğin oyuncular sana mesaj veya istek gönderemez.')));
-  try {
-    const r = await api.get('/api/social/blocked');
-    const body = root.list.querySelector('.soc-list-body');
-    body.replaceChildren(...(r.items.length ? r.items.map((u) => friendRow(u, () => openPlayer(u.uid), h('div', { class: 'soc-item-actions' }, h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: async (e) => { await withLoading(e.currentTarget, async () => { await api.post('/api/social/unblock', { uid: u.uid }); if (state.profile) state.profile.blocked = (state.profile.blocked || []).filter((x) => x !== u.uid); renderBlocked(); }); } } }, 'Kaldır')))) : [h('div', { class: 'empty' }, icon('ban'), h('span', {}, 'Engellediğin kimse yok.'))]));
-  } catch (e) { toastError(e); }
+function bubble(m, prev) {
+  const mine = m.from === me();
+  const cont = !!prev && prev.from === m.from && m.at - prev.at < GROUP_MS;
+  const row = h('div', { class: `dm-row ${mine ? 'is-mine' : ''} ${cont ? 'is-cont' : ''}`.replace(/\s+/g, ' ').trim(), data: { id: m.id } });
+  if (m.state) row.classList.add(`is-${m.state}`);
+  append(row, [
+    h('div', { class: 'dm-bubble' }, m.text, h('span', { class: 'dm-time' }, clock(m.at), m.state === 'sending' ? icon('clock') : null)),
+    m.state === 'failed' ? h('button', { class: 'dm-retry', type: 'button', on: { click: () => { const dm = S.dm; dm.items = dm.items.filter((x) => x !== m); row.remove(); sendDM(dm, m.text, m.cid); } } }, icon('rotate-ccw'), h('span', {}, `${m.error || 'Gönderilemedi.'} Tekrar dene`)) : null
+  ]);
+  return row;
 }
 
-/* ---------------- Ortak akışlar ---------------- */
-function openPlayer(uid) {
-  openPlayerCard(uid, {
-    onAddFriend: async (p) => { try { const r = await api.post('/api/social/friends/request', { uid: p.uid }); toast({ title: r.outcome === 'accepted' ? 'Artık arkadaşsınız' : r.outcome === 'already' ? 'Zaten arkadaşsınız' : 'İstek gönderildi', tone: 'ok' }); await loadFriends(); renderRail(); } catch (e) { toastError(e); } },
-    onMessage: (p) => openDM(p.uid)
-  });
+function paintDM({ keep = false } = {}) {
+  const dm = S.dm; const st = root?.stream; if (!dm || !st) return;
+  const fromEnd = st.el.scrollHeight - st.el.scrollTop;
+  replace(st.el, dm.items.length ? groupNodes(dm.items, bubble) : h('div', { class: 'soc-empty' }, h('span', { class: 'soc-empty-ico', 'aria-hidden': 'true' }, icon('message-circle')), h('strong', {}, 'Merhaba de'), h('span', {}, 'Bu sohbette henüz mesaj yok.')));
+  if (dm.hasMore) st.el.prepend(h('div', { class: 'soc-older' }, dm.older ? h('span', { class: 'spinner' }) : 'Eski mesajlar için yukarı kaydır'));
+  paintSeen();
+  if (keep) st.el.scrollTop = st.el.scrollHeight - fromEnd; else toBottom(st.el);
+  st.sync();
 }
 
-function reportFlow({ targetUid, username, scope, messageId, text }) {
-  const reasons = ['Hakaret veya küfür', 'Spam / reklam', 'Dolandırıcılık girişimi', 'Kişisel bilgi paylaşımı', 'Diğer'];
-  let reason = reasons[0];
-  const group = h('div', { class: 'form' }, ...reasons.map((r, i) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'reportReason', value: r, checked: i === 0 || undefined, on: { change: () => { reason = r; } } }), h('span', {}, r))));
-  openModal({
-    title: `${username} bildirilsin mi?`,
-    content: h('div', { class: 'form' }, text ? h('div', { class: 'bubble bubble-admin', style: { 'max-width': '100%' } }, text) : null, group),
-    actions: [
-      { label: 'Vazgeç', variant: 'btn-ghost' },
-      { label: 'Bildir', variant: 'btn-danger', onClick: async (closeModal) => { try { await api.post('/api/social/report', { targetUid, scope, messageId, text, reason }); closeModal(); toast({ title: 'Bildirimin alındı', body: 'Moderasyon ekibi inceleyecek.', tone: 'ok' }); } catch (e) { toastError(e); } } }
-    ]
-  });
+/** Son mesaj bizimse ve karşı taraf okuduysa altına "Görüldü" yazılır. */
+function paintSeen() {
+  const dm = S.dm; const el = root?.stream?.el; if (!dm || !el) return;
+  el.querySelector('.dm-seen')?.remove();
+  const last = dm.items[dm.items.length - 1];
+  if (last && !last.state && last.from === me() && dm.peerUnread === 0) el.append(h('div', { class: 'dm-seen' }, icon('check'), 'Görüldü'));
 }
 
-function inviteFlow(peer) {
-  const cfg = state.config?.games || {};
-  let game = cfg.chess?.enabled !== false ? 'chess' : 'pisti';
-  const betInput = h('input', { class: 'input', type: 'number', inputmode: 'numeric', id: 'invBet' });
-  const hint = h('div', { class: 'field-hint' });
-  const games = h('div', { class: 'invite-games' });
-  const paint = () => {
-    const g = cfg[game] || { minBet: 500, maxBet: 5000 };
-    betInput.min = g.minBet; betInput.max = g.maxBet; if (!betInput.value) betInput.value = g.minBet;
-    hint.textContent = `Bahis ${fmtNum(g.minBet)} – ${fmtNum(g.maxBet)} MC arası olmalı.`;
-    games.replaceChildren(
-      h('button', { class: 'invite-game', type: 'button', 'aria-pressed': String(game === 'chess'), on: { click: () => { game = 'chess'; betInput.value = ''; paint(); } } }, icon('chess-knight'), 'Satranç'),
-      h('button', { class: 'invite-game', type: 'button', 'aria-pressed': String(game === 'pisti'), on: { click: () => { game = 'pisti'; betInput.value = ''; paint(); } } }, icon('layers'), 'Pişti'));
-  };
-  paint();
-  openModal({
-    title: `${peer.username} kullanıcısını davet et`,
-    content: h('div', { class: 'form' }, games, h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'invBet' }, 'Bahis (MC)'), betInput, hint), h('p', { class: 'faint', style: { 'font-size': '13px' } }, 'Özel masa açılır ve arkadaşına davet gider. Arkadaşın katılınca oyun başlar; katılmazsa bahsin iade edilir.')),
-    actions: [
-      { label: 'Vazgeç', variant: 'btn-ghost' },
-      { label: 'Masayı aç ve davet et', variant: 'btn-gold', onClick: (closeModal) => {
-        const g = cfg[game] || { minBet: 500, maxBet: 5000 };
-        const bet = Math.trunc(Number(betInput.value));
-        if (!Number.isFinite(bet) || bet < g.minBet || bet > g.maxBet) { hint.className = 'field-hint is-error'; return; }
-        closeModal();
-        location.href = `/games/${game}/?create=private&bet=${bet}&invite=${encodeURIComponent(peer.uid)}`;
-      } }
-    ]
-  });
+function appendDM(m) {
+  const dm = S.dm; const st = root.stream;
+  const prev = dm.items[dm.items.length - 2] || null;
+  const newDay = !prev || dayLabel(prev.at) !== dayLabel(m.at);
+  const mine = m.from === me();
+  const stick = mine || nearBottom(st.el);
+  if (!prev) replace(st.el);
+  if (newDay) st.el.append(h('div', { class: 'soc-day' }, h('span', {}, dayLabel(m.at))));
+  const el = bubble(m, newDay ? null : prev);
+  el.classList.add('is-new');
+  st.el.append(el);
+  paintSeen();
+  if (stick) toBottom(st.el, true); else st.miss();
 }
 
-/* ---------------- Sekme geçişi ---------------- */
-async function switchTab(tab) {
-  if (!root) return;
-  if (S.tab === 'global' && tab !== 'global') send('chat:global:leave');
-  S.tab = tab;
-  S.peer = null;
-  renderRail();
-  showMain(false);
-  if (tab === 'global') return renderGlobal();
-  if (tab === 'dm') {
-    renderThreads();
-    root.main.replaceChildren(mainHead({ title: 'Mesajlar' }), h('div', { class: 'soc-empty' }, icon('message-circle'), h('strong', {}, 'Bir sohbet seç'), h('span', {}, 'Soldaki listeden bir arkadaşını seç.')));
-    await loadThreads(); if (S.tab === 'dm') { renderRail(); renderThreads(); }
+let tmpId = 0;
+const newCid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+/** cid: tekrar denemede aynı kalır; sunucu mesajı ikinci kez yazmaz, ilkini döndürür. */
+async function sendDM(dm, text, cid = newCid()) {
+  const tmp = { id: `tmp${++tmpId}`, cid, from: me(), to: dm.uid, text, at: serverNow(), state: 'sending' };
+  dm.items.push(tmp);
+  if (S.dm === dm) appendDM(tmp);
+  const r = await request('dm:send', { to: dm.uid, text, cid });
+  if (r.ok && r.item) { settleDM(dm, r.item, cid); return; }
+  if (tmp.state !== 'sending') return;
+  tmp.state = 'failed'; tmp.error = r.message || 'Gönderilemedi.';
+  if (root && S.dm === dm) { const i = dm.items.indexOf(tmp); root.stream.el.querySelector(`[data-id="${tmp.id}"]`)?.replaceWith(bubble(tmp, dm.items[i - 1])); toBottom(root.stream.el); }
+  sound.play('lose');
+}
+
+/** Yoldaki balon, sunucudan gelen kesin mesajla yer değiştirir (yanıt ve soket olayı hangi sırayla gelirse gelsin). */
+function settleDM(dm, item, cid = '') {
+  const target = cid ? dm.items.find((m) => m.cid === cid && m.state) : null;
+  if (dm.items.some((m) => m.id === item.id)) {
+    // Geçmiş yeniden yüklenirken kesin mesaj zaten gelmiş: yoldaki balon kaldırılır
+    if (target) { dm.items = dm.items.filter((m) => m !== target); if (root && S.dm === dm) root.stream.el.querySelector(`[data-id="${target.id}"]`)?.remove(); }
     return;
   }
-  if (tab === 'friends') { renderFriendsList(); root.main.replaceChildren(mainHead({ title: 'Arkadaşlar' }), h('div', { class: 'soc-empty' }, icon('users'), h('strong', {}, 'Arkadaş seç'), h('span', {}, 'Mesaj gönder, oyuna davet et veya profiline bak.'))); return; }
-  if (tab === 'requests') return renderRequests();
-  if (tab === 'search') return renderSearch();
-  if (tab === 'blocked') return renderBlocked();
+  if (!target) { dm.items.push(item); dm.peerUnread += 1; if (root && S.dm === dm) appendDM(item); return; }
+  const oldId = target.id;
+  delete target.state; delete target.error;
+  Object.assign(target, item);
+  dm.peerUnread += 1;
+  if (!root || S.dm !== dm) return;
+  const i = dm.items.indexOf(target);
+  root.stream.el.querySelector(`[data-id="${oldId}"]`)?.replaceWith(bubble(target, dm.items[i - 1]));
+}
+
+async function loadOlder(dm) {
+  if (!root || S.dm !== dm || dm.loading || dm.older || !dm.hasMore) return;
+  const first = dm.items.find((m) => !m.state); if (!first) return;
+  dm.older = true;
+  const seq = S.seq;
+  try {
+    const r = await api.get(`/api/social/dm/${encodeURIComponent(dm.uid)}?before=${first.at}`);
+    if (seq !== S.seq || S.dm !== dm) return;
+    const known = new Set(dm.items.map((m) => m.id));
+    dm.items = [...r.items.filter((m) => !known.has(m.id)), ...dm.items];
+    dm.hasMore = !!r.hasMore;
+  } catch (error) { toastError(error, 'Eski mesajlar yüklenemedi'); } finally { dm.older = false; }
+  if (seq === S.seq && S.dm === dm) paintDM({ keep: true });
+}
+
+/* ------------------------------ Arkadaşlar ------------------------------ */
+function personRow(f, onClick, extra = null) {
+  const open = (e) => { if (!e.target.closest('.soc-item-actions')) onClick(); };
+  return h('div', { class: 'soc-item', role: 'button', tabindex: '0', data: { uid: f.uid }, 'aria-current': String(S.peer?.uid === f.uid), on: { click: open, keydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onClick(); } } } },
+    avatar({ avatar: f.avatar, frame: f.frame, size: 44, online: f.online ?? null }),
+    h('span', { class: 'soc-item-text' }, h('span', { class: 'soc-item-name' }, f.username), h('span', { class: `soc-item-sub ${f.online ? 'is-online' : ''}`.trim() }, f.online ? (f.activityLabel || 'Çevrimiçi') : `Seviye ${f.level}`)),
+    extra || h('span', { class: 'badge-level' }, String(f.level || 1)));
+}
+
+let friendFilter = '';
+function paintFriends() {
+  const all = friendList();
+  const title = h('div', { class: 'soc-list-title' }, h('span', {}, `Arkadaşlar (${all.length})`), h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: () => go('search') } }, icon('user-plus', 'i-sm'), 'Ekle'));
+  if (!S.friends) { paintList(title, S.friendsError ? errorState(S.friendsError, () => reload(loadFriends)) : skeleton()); return; }
+  if (!all.length) { paintList(title, emptyRow('users', 'Henüz arkadaşın yok', 'Kullanıcı adıyla arayıp ekleyebilirsin.', h('button', { class: 'btn btn-gold btn-sm', type: 'button', on: { click: () => go('search') } }, icon('search'), 'Oyuncu bul'))); return; }
+  const rows = () => {
+    const q = friendFilter.toLocaleLowerCase('tr');
+    const list = all.filter((f) => !q || f.username.toLocaleLowerCase('tr').includes(q)).sort((a, b) => Number(!!b.online) - Number(!!a.online) || a.username.localeCompare(b.username, 'tr'));
+    const on1 = list.filter((f) => f.online); const off1 = list.filter((f) => !f.online);
+    if (!list.length) return [emptyRow('user-x', '', 'Bu adla arkadaşın yok.')];
+    return [on1.length ? h('div', { class: 'soc-section-label' }, `Çevrimiçi (${on1.length})`) : null, on1.map((f) => personRow(f, () => showFriend(f))), off1.length ? h('div', { class: 'soc-section-label' }, `Çevrimdışı (${off1.length})`) : null, off1.map((f) => personRow(f, () => showFriend(f)))];
+  };
+  const keep = document.activeElement?.id === 'socFriendFilter';
+  const input = all.length > 6 ? h('input', { class: 'input', id: 'socFriendFilter', type: 'search', placeholder: 'Arkadaşlarında ara…', value: friendFilter, 'aria-label': 'Arkadaşlarında ara', on: { input: (e) => { friendFilter = e.target.value.trim(); replace(root.list.querySelector('.soc-list-body'), rows()); } } }) : null;
+  paintList([title, input], rows());
+  if (keep && input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+async function showFriend(f) {
+  S.tab = 'friends';
+  const seq = ++S.seq;
+  S.peer = f; S.dm = null;
+  paintFriends();
+  const stats = h('div', { class: 'stat-grid friend-stats' }, [1, 2, 3].map(() => h('div', { class: 'stat skel' })));
+  const after = async (job) => { if (await job) { await loadFriends(); if (root) go('friends'); } };
+  replace(root.main,
+    mainHead({ title: f.username, back: toList, sub: f.online ? (f.activityLabel || 'Çevrimiçi') : 'Çevrimdışı' }),
+    h('div', { class: 'friend-panel' },
+      h('div', { class: 'friend-hero' }, avatar({ avatar: f.avatar, frame: f.frame, size: 116, online: !!f.online }), h('div', { class: 'profile-name' }, f.username), h('div', { class: 'profile-sub' }, `Seviye ${f.level}${f.since ? ` · ${timeAgo(f.since)} arkadaş oldunuz` : ''}`)),
+      stats,
+      h('div', { class: 'friend-actions' },
+        h('button', { class: 'btn btn-gold', type: 'button', on: { click: () => openDM(f.uid) } }, icon('message-circle'), 'Mesaj gönder'),
+        h('button', { class: 'btn btn-line', type: 'button', on: { click: () => inviteFlow(f) } }, icon('swords'), 'Oyuna davet et')),
+      h('div', { class: 'friend-actions is-minor' },
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: () => openPlayer(f.uid) } }, icon('user'), 'Profil'),
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: () => after(removeFriend(f)) } }, icon('user-x'), 'Arkadaşlıktan çıkar'),
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', on: { click: () => after(blockUser(f)) } }, icon('ban'), 'Engelle'))));
+  showMain(true);
+  try {
+    const { player } = await api.get(`/api/public/player/${encodeURIComponent(f.uid)}`, { auth: false });
+    if (!root || seq !== S.seq) return;
+    const s = player.stats || {};
+    const cell = (label, value) => h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, label), h('div', { class: 'stat-value' }, value));
+    replace(stats, cell('Oyun', fmtNum(s.played)), cell('Galibiyet', fmtNum(s.wins)), cell('Crash en iyi', s.crash?.best ? `${s.crash.best.toFixed(2).replace('.', ',')}x` : '—'));
+  } catch (_) { if (root && seq === S.seq) stats.remove(); }
+}
+
+/* ------------------------------ İstekler ve davetler ------------------------------ */
+let inviteTimer = 0;
+function paintRequests() {
+  clearTimeout(inviteTimer);
+  const inc = S.friends?.incoming || [];
+  const out = S.friends?.outgoing || [];
+  const now = serverNow();
+  S.invites = S.invites.filter((i) => i.expiresAt > now);
+  const refresh = async () => { await loadFriends(); if (!root) return; paintRail(); if (S.tab === 'requests') paintRequests(); };
+  const answer = (f, accept) => (e) => withLoading(e.currentTarget, async () => { if (await respondRequest(f, accept)) await refresh(); });
+  const cancel = (f) => (e) => withLoading(e.currentTarget, async () => { try { await api.post('/api/social/friends/remove', { uid: f.uid }); await refresh(); } catch (error) { toastError(error); } });
+  const answerInvite = (inv, accept) => (e) => withLoading(e.currentTarget, async () => {
+    try {
+      await api.post(`/api/social/invite/${inv.id}/respond`, { accept });
+      S.invites = S.invites.filter((x) => x !== inv);
+      if (accept) { location.href = `/games/${inv.game}/?join=${inv.roomCode}`; return; }
+    } catch (error) { S.invites = S.invites.filter((x) => x !== inv); toastError(error); }
+    if (root) { paintRail(); if (S.tab === 'requests') paintRequests(); }
+  });
+  const none = (text) => h('p', { class: 'soc-none' }, text);
+  paintList(h('div', { class: 'soc-list-title' }, h('span', {}, 'İstekler ve davetler')),
+    S.invites.length ? [h('div', { class: 'soc-section-label' }, `Oyun davetleri (${S.invites.length})`), S.invites.map((i) => h('div', { class: 'soc-item soc-invite' },
+      avatar({ avatar: i.from.avatar, frame: i.from.frame, size: 44 }),
+      h('span', { class: 'soc-item-text' }, h('span', { class: 'soc-item-name' }, i.from.username), h('span', { class: 'soc-item-sub' }, `${GAME_NAMES[i.game] || 'Oyun'}, ${fmtNum(i.bet)} MC · ${countdown(i.expiresAt - now)}`)),
+      h('div', { class: 'soc-item-actions' }, h('button', { class: 'btn btn-gold btn-xs', type: 'button', on: { click: answerInvite(i, true) } }, 'Katıl'), h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: answerInvite(i, false) } }, 'Reddet'))))] : null,
+    h('div', { class: 'soc-section-label' }, `Gelen istekler (${inc.length})`),
+    !S.friends ? (S.friendsError ? errorState(S.friendsError, () => reload(loadFriends)) : skeleton(2)) : inc.length ? inc.map((f) => personRow(f, () => openPlayer(f.uid), h('div', { class: 'soc-item-actions' },
+      h('button', { class: 'btn btn-gold btn-xs', type: 'button', on: { click: answer(f, true) } }, 'Kabul'),
+      h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: answer(f, false) } }, 'Reddet')))) : none('Bekleyen istek yok.'),
+    h('div', { class: 'soc-section-label' }, `Gönderilen istekler (${out.length})`),
+    out.length ? out.map((f) => personRow(f, () => openPlayer(f.uid), h('div', { class: 'soc-item-actions' }, h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: cancel(f) } }, 'Geri çek')))) : S.friends ? none('Gönderilmiş istek yok.') : null);
+  if (S.invites.length) inviteTimer = setTimeout(() => { if (root && S.tab === 'requests' && !root.list.querySelector('.is-loading')) { paintRequests(); paintRail(); } }, 1000);
+}
+
+/* ------------------------------ Oyuncu arama ------------------------------ */
+let searchText = '';
+function viewSearch() {
+  const input = h('input', { class: 'input', type: 'search', placeholder: 'Kullanıcı adı ara…', maxlength: 16, value: searchText, 'aria-label': 'Kullanıcı adı ara', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
+  const hint = () => emptyRow('search', '', 'En az 2 harf yaz.');
+  let run = 0;
+  const load = async () => {
+    const q = searchText = input.value.trim();
+    const body = root?.list.querySelector('.soc-list-body');
+    if (!body || S.tab !== 'search') return;
+    const id = ++run;
+    if (q.length < 2) { replace(body, hint()); return; }
+    if (!body.querySelector('.soc-item')) replace(body, skeleton(3));
+    try {
+      const { items } = await api.get(`/api/social/search?q=${encodeURIComponent(q)}`);
+      if (id !== run || !root || S.tab !== 'search') return;
+      replace(body, items.length ? items.map((u) => personRow(u, () => openPlayer(u.uid), relationAction(u, load))) : emptyRow('user-x', '', 'Bu adla oyuncu bulunamadı.'));
+    } catch (error) { if (id === run && root && S.tab === 'search') replace(body, errorState(error, load)); }
+  };
+  input.addEventListener('input', debounce(load, 260));
+  paintList([h('div', { class: 'soc-list-title' }, h('span', {}, 'Oyuncu bul')), input], hint());
+  root.rerunSearch = load;
+  if (searchText) load();
+  if (!touchOnly()) setTimeout(() => input.focus({ preventScroll: true }), 50);
+}
+function relationAction(u, done) {
+  const chip = (text) => h('span', { class: 'chip' }, text);
+  if (u.relation === 'friend') return h('div', { class: 'soc-item-actions' }, h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: () => openDM(u.uid) } }, 'Mesaj'));
+  if (u.relation === 'outgoing') return chip('İstek gitti');
+  return h('div', { class: 'soc-item-actions' }, h('button', { class: 'btn btn-gold btn-xs', type: 'button', on: { click: (e) => withLoading(e.currentTarget, async () => { if (await addFriend(u)) { await loadFriends(); paintRail(); await done(); } }) } }, u.relation === 'incoming' ? 'Kabul' : 'Ekle'));
+}
+
+/* ------------------------------ Engellenenler ------------------------------ */
+async function viewBlocked(seq) {
+  const title = h('div', { class: 'soc-list-title' }, h('span', {}, 'Engellenenler'));
+  paintList(title, skeleton(3));
+  try {
+    const { items } = await api.get('/api/social/blocked');
+    if (!root || seq !== S.seq) return;
+    paintList(title, items.length ? items.map((u) => personRow(u, () => openPlayer(u.uid), h('div', { class: 'soc-item-actions' }, h('button', { class: 'btn btn-line btn-xs', type: 'button', on: { click: (e) => withLoading(e.currentTarget, () => unblockUser(u)) } }, 'Kaldır')))) : emptyRow('shield-check', '', 'Engellediğin kimse yok.'));
+  } catch (error) { if (root && seq === S.seq) paintList(title, errorState(error, () => go('blocked'))); }
+}
+
+/* ------------------------------ Gezinme ------------------------------ */
+const openPlayer = (uid) => openPlayerCard(uid, { onMessage: (p) => openDM(p.uid) });
+
+/** Listeyi besleyen veriyi yeniden ister ve açık görünümü tazeler. */
+async function reload(...loaders) {
+  await Promise.all(loaders.map((fn) => fn()));
+  repaintList();
+}
+function repaintList() {
+  if (!root) return;
+  paintRail();
+  if (S.tab === 'global') paintOnlineList();
+  else if (S.tab === 'dm') paintThreads();
+  else if (S.tab === 'friends') paintFriends();
+  else if (S.tab === 'requests') paintRequests();
+}
+
+function go(tab) {
+  if (!root) return;
+  root.emoji?.close();
+  if (S.tab === 'global' && tab !== 'global') send('chat:global:leave');
+  S.tab = tab; S.peer = null; S.dm = null; root.stream = null;
+  const seq = ++S.seq;
+  paintRail();
+  if (tab === 'global') { viewGlobal(seq); return; }
+  showMain(false);
+  welcome(tab);
+  if (tab === 'dm') { paintThreads(); reload(loadThreads); }
+  else if (tab === 'friends') { friendFilter = ''; paintFriends(); }
+  else if (tab === 'requests') { paintRequests(); reload(loadInvites, loadFriends); }
+  else if (tab === 'search') viewSearch();
+  else if (tab === 'blocked') viewBlocked(seq);
+}
+
+/* ------------------------------ Anlık olaylar ------------------------------ */
+function onDM({ item, from, cid }) {
+  const mine = item.from === me();
+  const peerUid = mine ? item.to : item.from;
+  const viewing = S.dm?.uid === peerUid;
+  if (!S.threads) S.threads = [];
+  const t = S.threads.find((x) => x.peer.uid === peerUid);
+  if (t) {
+    t.last = { text: item.text, from: item.from, at: item.at }; t.updatedAt = item.at; t.typing = false;
+    if (!viewing && !mine) t.unread = (t.unread || 0) + 1;
+  } else {
+    const peer = findPeer(peerUid) || (mine ? (viewing ? S.peer : null) : { ...from, online: true });
+    if (peer) S.threads.push({ peer, last: { text: item.text, from: item.from, at: item.at }, unread: viewing || mine ? 0 : 1, updatedAt: item.at });
+    else loadThreads().then(repaintList); // başka cihazdan yeni birine yazıldı
+  }
+  S.threads.sort((a, b) => b.updatedAt - a.updatedAt);
+  if (viewing) {
+    if (mine) settleDM(S.dm, item, cid);
+    else if (!S.dm.items.some((m) => m.id === item.id)) {
+      S.dm.items.push(item);
+      if (!S.dm.loading) appendDM(item);
+      root.typing.textContent = '';
+      if (document.visibilityState === 'visible') api.post(`/api/social/dm/${encodeURIComponent(peerUid)}/read`).catch(() => null);
+    }
+  }
+  if (!mine && (!viewing || document.visibilityState !== 'visible')) sound.play('notify');
+  paintRail();
+  if (S.tab === 'dm') paintThreads();
+}
+
+const typingTimers = new Map();
+function onTyping({ from, typing }) {
+  const t = S.threads?.find((x) => x.peer.uid === from);
+  const paint = (on1) => {
+    if (!root) return;
+    if (t && t.typing !== on1) { t.typing = on1; if (S.tab === 'dm') paintThreads(); }
+    if (S.dm?.uid === from) replace(root.typing, on1 ? [h('span', { class: 'soc-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), `${S.peer.username} yazıyor`] : null);
+  };
+  clearTimeout(typingTimers.get(from));
+  paint(!!typing);
+  if (typing) typingTimers.set(from, setTimeout(() => paint(false), 3500));
+}
+
+function onPresence({ uid, online, activity, activityLabel }) {
+  const patch = { online, activity, activityLabel: online ? activityLabel || 'Çevrimiçi' : '' };
+  const f = friendList().find((x) => x.uid === uid); if (f) Object.assign(f, patch);
+  const t = S.threads?.find((x) => x.peer.uid === uid); if (t) Object.assign(t.peer, patch);
+  if (S.friends) S.friends.counts.online = friendList().filter((x) => x.online).length;
+  if (S.peer?.uid === uid) {
+    Object.assign(S.peer, patch);
+    if (S.dm) paintPeerHead();
+    else if (S.tab === 'friends') { const sub = root.main.querySelector('.soc-main-sub'); if (sub) sub.textContent = online ? patch.activityLabel : 'Çevrimdışı'; root.main.querySelector('.friend-hero .presence')?.classList.toggle('is-on', !!online); }
+  }
+  repaintList();
 }
 
 function wire() {
-  S.cleanup.push(onSocket('chat:global:new', (m) => {
-    if (!root || S.tab !== 'global') return;
-    S.global.push(m); if (S.global.length > 150) S.global = S.global.slice(-150);
-    const stream = root.main.querySelector('.soc-stream');
-    if (stream && !isBlocked(m.uid)) {
-      const nearBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 120;
-      const prev = S.global.filter((x) => !isBlocked(x.uid)).slice(-2)[0];
-      stream.querySelector('.soc-empty')?.remove();
-      stream.append(msgEl(m, prev && prev.id !== m.id ? prev : null));
-      if (nearBottom || m.uid === state.profile?.uid) stream.scrollTop = stream.scrollHeight;
+  const own = (off) => S.cleanup.push(off);
+  let wasOnline = null;
+  own(onStatus((s) => {
+    const online = s === 'online';
+    root?.shell.classList.toggle('is-offline', s === 'offline' || s === 'connecting');
+    if (online && wasOnline === false && root) {
+      // Kopukluk sırasında kaçan mesajlar ve durumlar sunucudan yeniden alınır
+      reload(loadFriends, loadThreads, loadInvites);
+      if (S.tab === 'global') { send('chat:global:join'); loadGlobal(S.seq); }
+      if (S.dm) loadDM(S.seq);
     }
+    wasOnline = online;
   }));
-  S.cleanup.push(onSocket('chat:global:deleted', ({ id }) => { S.global = S.global.filter((m) => m.id !== id); root?.main.querySelector(`.msg[data-id="${CSS.escape(id)}"]`)?.remove(); }));
-  S.cleanup.push(onSocket('chat:global:cleared', () => { S.global = []; const st = root?.main.querySelector('.soc-stream'); if (st && S.tab === 'global') renderGlobalStream(st); }));
-  S.cleanup.push(on('dm:new', ({ item, from }) => {
+  own(onSocket('chat:global:new', addGlobal));
+  own(onSocket('chat:global:deleted', ({ id }) => dropGlobal(id)));
+  own(onSocket('chat:global:cleared', () => { S.global = []; paintGlobal(); }));
+  own(on('dm:new', onDM));
+  own(onSocket('dm:typing', onTyping));
+  own(onSocket('dm:read', ({ uid }) => { if (S.dm?.uid === uid) { S.dm.peerUnread = 0; paintSeen(); if (root && nearBottom(root.stream.el)) toBottom(root.stream.el, true); } }));
+  own(onSocket('dm:seen', ({ uid }) => { const t = S.threads?.find((x) => x.peer.uid === uid); if (t?.unread) { t.unread = 0; paintRail(); if (S.tab === 'dm') paintThreads(); } }));
+  own(on('presence', onPresence));
+  own(on('friends:changed', async () => { await loadFriends(); repaintList(); if (S.tab === 'search') root?.rerunSearch?.(); if (S.dm) loadDM(S.seq); }));
+  own(on('blocked:changed', async () => {
+    await Promise.all([loadFriends(), loadThreads()]);
     if (!root) return;
-    const me = state.profile?.uid;
-    const peerUid = item.from === me ? item.to : item.from;
-    const t = S.threads.find((x) => x.peer.uid === peerUid);
-    const viewing = S.tab === 'dm' && S.peer?.uid === peerUid;
-    if (t) { t.last = { text: item.text, from: item.from, at: item.at }; t.updatedAt = item.at; if (!viewing && item.from !== me) t.unread = (t.unread || 0) + 1; S.threads.sort((a, b) => b.updatedAt - a.updatedAt); }
-    else if (from) S.threads.unshift({ peer: { ...from, online: true }, last: { text: item.text, from: item.from, at: item.at }, unread: viewing || item.from === me ? 0 : 1, updatedAt: item.at });
-    if (viewing) {
-      S.dm.push(item);
-      if (ui.dmStream) renderDM(ui.dmStream);
-      if (item.from !== me) { api.post(`/api/social/dm/${peerUid}/read`).catch(() => null); if (ui.typing) ui.typing.textContent = ''; }
-    } else if (item.from !== me) sound.play('notify');
-    renderRail();
-    if (S.tab === 'dm') renderThreads();
+    if (S.tab === 'blocked') { go('blocked'); return; }
+    if (S.tab === 'global') paintGlobal();
+    if (S.tab === 'search') root.rerunSearch?.();
+    if (S.dm && isBlocked(S.dm.uid)) { go('dm'); return; }
+    if (S.dm) loadDM(S.seq);
+    repaintList();
   }));
-  S.cleanup.push(onSocket('dm:typing', ({ from, typing }) => {
-    if (!root || S.tab !== 'dm' || S.peer?.uid !== from || !ui.typing) return;
-    ui.typing.textContent = typing ? `${S.peer.username} yazıyor…` : '';
-    clearTimeout(S.typingTimer);
-    S.typingTimer = setTimeout(() => { if (ui.typing) ui.typing.textContent = ''; }, 3500);
-  }));
-  S.cleanup.push(on('presence', ({ uid, online, activity }) => {
-    const f = (S.friends?.friends || []).find((x) => x.uid === uid);
-    if (f) { f.online = online; f.activity = activity; f.activityLabel = online ? ({ home: 'Lobide', crash: 'Crash oynuyor', chess: 'Satranç oynuyor', pisti: 'Pişti oynuyor' }[activity] || 'Çevrimiçi') : ''; }
-    if (S.friends) S.friends.counts.online = (S.friends.friends || []).filter((x) => x.online).length;
-    if (!root) return;
-    renderRail();
-    if (S.tab === 'friends') renderFriendsList();
-    if (S.tab === 'global') renderGlobalList();
-  }));
-  S.cleanup.push(on('friends:changed', async () => { await loadFriends(); if (!root) return; renderRail(); if (S.tab === 'requests') renderRequests(); if (S.tab === 'friends') renderFriendsList(); }));
+  own(on('notify', (item) => { if (item.type === 'invite') loadInvites().then(() => { paintRail(); if (root && S.tab === 'requests') paintRequests(); }); }));
+  own(on('config', () => { if (!root || S.tab !== 'global') return; const foot = root.main.querySelector('.composer, .composer-note'); if (foot && !foot.querySelector('textarea')?.value) foot.replaceWith(globalFoot()); const sub = root.main.querySelector('.soc-main-sub'); if (sub) sub.textContent = globalSub(); }));
+  own(on('auth', () => { if (state.auth.status !== 'ready') closeSocial(); }));
+  const onVisible = () => { if (document.visibilityState === 'visible' && S.dm) api.post(`/api/social/dm/${encodeURIComponent(S.dm.uid)}/read`).catch(() => null); };
+  document.addEventListener('visibilitychange', onVisible);
+  own(() => document.removeEventListener('visibilitychange', onVisible));
+  own(() => clearTimeout(inviteTimer));
 }
 
-export async function openSocial(tab = 'global', extra = {}) {
-  ensureStyles();
-  if (root) { switchTab(tab); return; }
+export async function openSocial(tab = 'global', { uid = '' } = {}) {
+  const target = TABS.some(([id]) => id === tab) ? tab : 'global';
+  if (root) { if (target === 'dm' && uid) openDM(uid); else go(target); return; }
+  state.socialOpen = true;
+  await ensureStyles();
+  if (root) return;
   root = build();
-  ui = {};
+  buildRail();
+  S.tab = target;
+  if (isNarrow() && target !== 'global') root.shell.classList.remove('show-main');
   wire();
-  S.tab = tab;
-  renderRail();
-  root.list.replaceChildren(h('div', { class: 'soc-list-body' }, h('div', { class: 'spinner', style: { margin: '30px auto' } })));
-  await Promise.all([loadFriends(), loadThreads()]);
-  if (!root) return;
-  renderRail();
-  if (tab === 'dm' && extra.uid) openDM(extra.uid);
-  else switchTab(tab);
+  if (target === 'dm' && uid) openDM(uid); else go(target);
+  reload(loadFriends, ...(target === 'dm' && !uid ? [] : [loadThreads]), loadInvites);
 }

@@ -1,25 +1,30 @@
 /* Arayüz bileşenleri: toast, pencere, çekmece, onay, menü, avatar, tema. */
-import { h, icon, qs } from './dom.js?v=5';
-import '../../../shared/catalog.js?v=5';
+import { h, icon, qs } from './dom.js?v=6';
+import '../../../shared/catalog.js?v=6';
 
 const Catalog = () => window.PMCatalog;
 
 /* ---------------- Toast ---------------- */
 let toastRoot = null;
 const TOAST_ICONS = { ok: 'circle-check', error: 'circle-alert', gold: 'sparkles', info: 'info' };
-export function toast({ title, body = '', tone = 'info', timeout = 4500, actions = [] } = {}) {
+const shown = new Map(); // aynı içerikteki bildirim ekrandayken ikincisi açılmaz, mevcut olan tazelenir
+export function toast({ title, body = '', tone = 'info', timeout = 4500, actions = [], icon: iconName = '' } = {}) {
+  const key = `${title}|${body}`;
+  const twin = shown.get(key);
+  if (twin && !actions.length) { twin.bump(); return twin.api; }
   if (!toastRoot || !toastRoot.isConnected) { toastRoot = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.append(toastRoot); }
   let timer = 0; let left = timeout; let startedAt = 0; let closed = false;
   const close = () => {
     if (closed) return; closed = true;
     clearTimeout(timer);
+    shown.delete(key);
     el.classList.add('is-leaving');
     setTimeout(() => el.remove(), 260);
   };
   const run = () => { if (!timeout || closed) return; startedAt = Date.now(); timer = setTimeout(close, left); el.classList.remove('is-paused'); };
   const pause = () => { if (!timeout || closed || !startedAt) return; clearTimeout(timer); left = Math.max(800, left - (Date.now() - startedAt)); startedAt = 0; el.classList.add('is-paused'); };
   const el = h('div', { class: `toast ${timeout ? '' : 'is-sticky'}`.trim(), data: { tone }, style: { '--t': `${timeout || 0}ms` } },
-    h('span', { class: 'toast-icon' }, icon(TOAST_ICONS[tone] || 'info')),
+    h('span', { class: 'toast-icon' }, icon(iconName || TOAST_ICONS[tone] || 'info')),
     h('div', {},
       h('div', { class: 'toast-title' }, title),
       body ? h('div', { class: 'toast-body' }, body) : null,
@@ -50,36 +55,67 @@ export function toast({ title, body = '', tone = 'info', timeout = 4500, actions
   const all = toastRoot.querySelectorAll('.toast:not(.is-leaving)');
   if (all.length > 4) all[0].querySelector('.toast-close')?.click();
   run();
-  return { close };
+  const api = { close };
+  const bump = () => {
+    if (timeout) { clearTimeout(timer); left = timeout; run(); }
+    el.classList.remove('is-bump');
+    void el.offsetWidth;
+    el.classList.add('is-bump');
+  };
+  if (!actions.length) shown.set(key, { api, bump });
+  return api;
 }
 export const toastError = (error, title = 'İşlem tamamlanamadı') => toast({ title, body: error?.message || String(error || ''), tone: 'error', timeout: 6000 });
 
-/* ---------------- Odak tuzağı ---------------- */
-function trapFocus(container, onEscape) {
+/* ---------------- Katman yığını ----------------
+ * Üst üste açılan pencere, çekmece, menü ve Sosyal Merkez aynı yığına girer. Escape ve Tab yalnızca en üstteki
+ * katmanda çalışır; böylece Escape tek basışta tek pencere kapatır.
+ */
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const layers = [];
+const focusablesIn = (el) => [...el.querySelectorAll(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+
+document.addEventListener('keydown', (e) => {
+  const top = layers[layers.length - 1];
+  if (!top || e.defaultPrevented || e.isComposing) return;
+  if (e.key === 'Escape') { e.preventDefault(); top.onEscape?.(); return; }
+  if (e.key !== 'Tab' || !top.trap) return;
+  const list = focusablesIn(top.container);
+  if (!list.length) { e.preventDefault(); return; }
+  const first = list[0]; const last = list[list.length - 1];
+  const at = document.activeElement;
+  const inside = top.container.contains(at);
+  if (e.shiftKey && (!inside || at === first)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (!inside || at === last)) { e.preventDefault(); first.focus(); }
+});
+
+/** Yeni katman ekler; dönen fonksiyon katmanı kaldırır ve odağı önceki yerine verir. */
+export function pushLayer(container, onEscape, { trap = true, focus = true } = {}) {
   const previous = document.activeElement;
-  const focusables = () => [...container.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
-  const onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); onEscape(); return; }
-    if (e.key !== 'Tab') return;
-    const list = focusables();
-    if (!list.length) return;
-    const first = list[0]; const last = list[list.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  const layer = { container, onEscape, trap };
+  layers.push(layer);
+  if (focus) {
+    const touch = matchMedia('(hover: none)').matches;
+    requestAnimationFrame(() => {
+      if (layers[layers.length - 1] !== layer || container.contains(document.activeElement)) return;
+      // Dokunmatik cihazda klavyeyi kendiliğinden açmamak için yalnızca açıkça işaretlenen alana odaklan
+      const target = container.querySelector('[autofocus]') || (touch ? container : focusablesIn(container)[0]) || container;
+      if (target === container) container.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    });
+  }
+  return () => {
+    const i = layers.indexOf(layer);
+    if (i < 0) return;
+    const wasTop = i === layers.length - 1;
+    layers.splice(i, 1);
+    if (wasTop && previous?.isConnected && previous.focus) previous.focus({ preventScroll: true });
   };
-  document.addEventListener('keydown', onKey);
-  const touch = matchMedia('(hover: none)').matches;
-  requestAnimationFrame(() => {
-    // Dokunmatik cihazda klavyeyi kendiliğinden açmamak için yalnızca açıkça işaretlenen alana odaklan
-    const target = container.querySelector('[autofocus]') || (touch ? container : focusables()[0]);
-    if (target === container) container.setAttribute('tabindex', '-1');
-    target?.focus({ preventScroll: true });
-  });
-  return () => { document.removeEventListener('keydown', onKey); if (previous && previous.focus) previous.focus({ preventScroll: true }); };
 }
 
 let openLayers = 0;
-function lockScroll(on) { openLayers = Math.max(0, openLayers + (on ? 1 : -1)); document.documentElement.classList.toggle('is-locked', openLayers > 0); document.documentElement.style.overflow = openLayers > 0 ? 'hidden' : ''; }
+/** Arka plan kaydırmasını kilitler; iç içe pencerelerde sayaçla çalışır. */
+export function lockScroll(on) { openLayers = Math.max(0, openLayers + (on ? 1 : -1)); document.documentElement.classList.toggle('is-locked', openLayers > 0); document.documentElement.style.overflow = openLayers > 0 ? 'hidden' : ''; }
 
 /* ---------------- Alt sayfa sürükleme (mobil) ---------------- */
 const isSheet = () => matchMedia('(max-width: 760px)').matches;
@@ -138,13 +174,13 @@ export function openModal({ title, content, actions = [], wide = false, onClose,
     h('h2', { class: 'dialog-title', id: titleId }, title || ''),
     dismissible ? h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')) : null);
   dialog.append(handle || '', head, content instanceof Node ? content : h('div', {}, content || ''));
-  if (actions.length) dialog.append(h('div', { class: 'dialog-actions' }, actions.map((a) => h('button', { class: `btn ${a.variant || 'btn-line'}`, type: 'button', on: { click: () => (a.onClick ? a.onClick(close) : close(a.value)) } }, a.label))));
+  if (actions.length) dialog.append(h('div', { class: 'dialog-actions' }, actions.map((a) => h('button', { class: `btn ${a.variant || 'btn-line'}`, type: 'button', on: { click: (e) => (a.onClick ? a.onClick(close, e.currentTarget) : close(a.value)) } }, a.label))));
   overlay.append(dialog);
   overlay.addEventListener('mousedown', (e) => { if (dismissible && e.target === overlay) close(); });
   document.body.append(overlay);
   lockScroll(true);
   if (dismissible) enableSheetDrag(dialog, [handle, head], () => close());
-  const release = trapFocus(dialog, () => dismissible && close());
+  const release = pushLayer(dialog, () => dismissible && close());
   return { close, dialog, overlay };
 }
 
@@ -195,7 +231,7 @@ export function openDrawer({ title, content, onClose, headExtra = null, classNam
   document.body.append(overlay);
   lockScroll(true);
   enableSheetDrag(drawer, [head], close);
-  const release = trapFocus(drawer, close);
+  const release = pushLayer(drawer, close);
   activeDrawer = { close, body, drawer, setBack, setTitle: (t) => { titleEl.textContent = t; } };
   return activeDrawer;
 }
@@ -216,16 +252,42 @@ export function openMenu(anchor, items) {
   const r = anchor.getBoundingClientRect();
   const width = Math.max(240, menu.offsetWidth);
   const left = Math.min(window.innerWidth - width - 12, Math.max(12, r.right - width));
-  menu.style.setProperty('top', `${r.bottom + 8 + window.scrollY}px`);
+  // Altta yer yoksa menü düğmenin üstüne açılır
+  const height = menu.offsetHeight;
+  const up = r.bottom + 8 + height > window.innerHeight - 8 && r.top - 8 - height > 8;
+  menu.style.setProperty('top', `${(up ? r.top - 8 - height : r.bottom + 8) + window.scrollY}px`);
   menu.style.setProperty('left', `${left}px`);
   const onDoc = (e) => { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
-  setTimeout(() => { document.addEventListener('mousedown', onDoc); document.addEventListener('keydown', onKey); }, 0);
-  function close() { menu.remove(); document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); activeMenu = null; anchor.setAttribute('aria-expanded', 'false'); }
+  setTimeout(() => { if (!closed) document.addEventListener('pointerdown', onDoc); }, 0);
+  menu.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const list = [...menu.querySelectorAll('.menu-item')];
+    const at = list.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+    list[next]?.focus();
+  });
+  let closed = false;
+  function close() {
+    if (closed) return; closed = true;
+    release();
+    menu.classList.add('is-leaving');
+    setTimeout(() => menu.remove(), 140);
+    document.removeEventListener('pointerdown', onDoc);
+    activeMenu = null;
+    anchor.setAttribute('aria-expanded', 'false');
+  }
   anchor.setAttribute('aria-expanded', 'true');
-  menu.querySelector('button')?.focus({ preventScroll: true });
+  const release = pushLayer(menu, () => close(), { trap: false, focus: false });
+  menu.querySelector('.menu-item')?.focus({ preventScroll: true });
   activeMenu = { close };
   return activeMenu;
+}
+
+/** Yüklenemeyen içerik için ortak hata görünümü; onRetry verilirse "Tekrar dene" düğmesi çıkar. */
+export function errorState(error, onRetry = null, iconName = 'circle-alert') {
+  return h('div', { class: 'empty is-error', role: 'alert' }, icon(iconName), h('span', {}, error?.message || 'Bir şeyler ters gitti.'),
+    onRetry ? h('button', { class: 'btn btn-line btn-sm', type: 'button', on: { click: () => onRetry() } }, icon('refresh-cw'), 'Tekrar dene') : null);
 }
 
 /* ---------------- Avatar ---------------- */
@@ -250,11 +312,12 @@ export const THEMES = [
   { id: 'bordo', name: 'Bordo', swatch: ['#21151A', '#BCED05'] },
   { id: 'obsidyen', name: 'Obsidyen', swatch: ['#111214', '#BCED05'] }
 ];
-export function applyTheme(serverDefault, userChoice) {
+/** allowChoice: yönetici "oyuncular tema seçebilsin" ayarını kapattıysa kişisel seçim yok sayılır. */
+export function applyTheme(serverDefault, userChoice, allowChoice = true) {
   if (document.body?.classList.contains('admin-page')) { document.documentElement.dataset.theme = 'konsol'; return 'konsol'; }
   let local = '';
   try { local = localStorage.getItem('pm_theme') || ''; } catch (_) { /* yoksay */ }
-  const pick = [userChoice, local, serverDefault, 'cuha'].find((t) => THEMES.some((x) => x.id === t));
+  const pick = (allowChoice ? [userChoice, local, serverDefault, 'cuha'] : [serverDefault, 'cuha']).find((t) => THEMES.some((x) => x.id === t));
   document.documentElement.dataset.theme = pick;
   const meta = qs('meta[name="theme-color"]');
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg-1').trim();

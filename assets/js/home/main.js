@@ -1,31 +1,42 @@
 /* Ana sayfa (video düzeni): üst çubuk, bölüm hapları, kaydırmalı afiş, arama, kategori ve oyun kartları,
    Göz At sayfası, alt sekme çubuğu, ekranlar (Oyunlar, Ödüller, Sıralama, Canlı Akış) ve yönlendirme. */
-import { h, icon, qs, qsa, fmtNum, fmtMult, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=5';
-import { api } from '../core/api.js?v=5';
-import { boot, refreshProfile, checkVerification } from '../core/app.js?v=5';
-import { state, on, setBalance, setUnread } from '../core/store.js?v=5';
-import { toast, toastError, avatar, openMenu, openDrawer, closeDrawer, openModal } from '../core/ui.js?v=5';
-import { initLiveCrash, liveCrashState } from './livecrash.js?v=5';
-import { openAuth, openUsernameSetup } from './authui.js?v=5';
-import { openProfile } from './profile.js?v=5';
-import { openWheel, renderMiniWheel } from './wheel.js?v=5';
-import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=5';
-import { install, updateWallet } from '../core/appshell.js?v=5';
-import { initFeed, setOnline } from './feed.js?v=5';
+import { h, icon, qs, qsa, fmtNum, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=6';
+import { api } from '../core/api.js?v=6';
+import { boot, refreshProfile, checkVerification, openSocialCenter } from '../core/app.js?v=6';
+import * as auth from '../core/auth.js?v=6';
+import { state, on, setBalance } from '../core/store.js?v=6';
+import { toast, toastError, avatar, openMenu, openDrawer, closeDrawer, openModal, errorState } from '../core/ui.js?v=6';
+import { initLiveCrash } from './livecrash.js?v=6';
+import { mountArt, initTilt, initReveal } from './art.js?v=6';
+import { openAuth, openUsernameSetup, openBanned } from './authui.js?v=6';
+import { openProfile } from './profile.js?v=6';
+import { openWheel, renderMiniWheel } from './wheel.js?v=6';
+import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=6';
+import { install, updateWallet, animateNumber } from '../core/appshell.js?v=6';
+import { initFeed, setOnline, dative } from './feed.js?v=6';
 
-let socialModule = null;
-async function openSocial(tab, extra) {
-  if (!requireLogin('register')) return;
-  socialModule = socialModule || await import('../social/social.js?v=5');
-  socialModule.openSocial(tab, extra);
+function openSocial(tab, extra) {
+  if (requireLogin('login', () => openSocial(tab, extra))) openSocialCenter(tab, extra);
 }
 
-function requireLogin(mode = 'login') {
+/* Misafirin istediği işlem giriş yapınca kaldığı yerden sürer (ör. "Çarkı Çevir" → giriş → çark açılır). */
+let pending = null;
+function runPending() {
+  if (!pending || state.auth.status !== 'ready') return;
+  const { fn, at } = pending;
+  pending = null;
+  if (Date.now() - at < 10 * 60000) setTimeout(fn, 350); // giriş sayfası kapansın, sonra aç
+}
+
+/** Giriş gerekiyorsa uygun sayfayı açar; then verilirse giriş tamamlanınca çalıştırılır. */
+function requireLogin(mode = 'login', then = null) {
   const s = state.auth.status;
   if (s === 'ready') return true;
+  if (s === 'banned') { openBanned(); return false; }
+  pending = then ? { fn: then, at: Date.now() } : null;
   if (s === 'needsProfile') { openUsernameSetup(); return false; }
-  if (s === 'banned') { toast({ title: 'Hesap askıda', body: state.auth.message, tone: 'error' }); return false; }
-  openAuth(mode);
+  if (s === 'loading' && auth.currentAuth().signedIn) return false; // oturum açık, profil yolda: gelince sürer
+  openAuth(mode, { onClose: (signedIn) => { if (!signedIn) pending = null; } });
   return false;
 }
 
@@ -47,23 +58,27 @@ function renderTop() {
   qs('#topbar').classList.toggle('has-user', isReady());
   renderTabCta();
   if (!isReady()) {
+    top.uid = '';
     box.replaceChildren(...(s === 'needsProfile'
       ? [h('button', { class: 'hbtn hbtn-lime', type: 'button', on: { click: () => openUsernameSetup() } }, icon('user-add'), h('span', {}, 'Profili Tamamla'))]
-      : [
-        h('button', { class: 'hbtn hbtn-light', type: 'button', on: { click: () => openAuth('login') } }, icon('user-lock'), h('span', {}, 'Giriş')),
-        h('button', { class: 'hbtn hbtn-lime', type: 'button', on: { click: () => openAuth('register') } }, icon('user-add'), h('span', {}, 'Kayıt Ol'))
-      ]));
+      : s === 'banned'
+        ? [h('button', { class: 'hbtn hbtn-light', type: 'button', on: { click: () => openBanned() } }, icon('lock'), h('span', {}, 'Hesap askıda'))]
+        : [
+          h('button', { class: 'hbtn hbtn-light', type: 'button', on: { click: () => openAuth('login') } }, icon('user-lock'), h('span', {}, 'Giriş')),
+          h('button', { class: 'hbtn hbtn-lime', type: 'button', on: { click: () => openAuth('register') } }, icon('user-add'), h('span', {}, 'Kayıt Ol'))
+        ]));
     renderDots();
     return;
   }
+  if (top.uid !== state.profile.uid || !box.contains(top.me)) buildTop(box);
+  paintTop();
+  renderDots();
+}
+
+/** Hesap menüsü: açıldığı andaki güncel bilgilerle kurulur. */
+function accountMenu() {
   const p = state.profile;
-  const unreadN = state.unread.notifications || 0;
-  const unreadS = state.unread.dm || 0;
-  const amt = h('span', { class: 'wallet-amt', id: 'walletAmt', data: { value: String(p.balance) } }, fmtNum(p.balance));
-  const meBtn = h('button', { class: 'me-btn', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Hesap menüsü' },
-    avatar({ avatar: p.avatar, frame: p.frame, size: 38 }),
-    h('span', { class: 'me-meta' }, h('span', { class: 'me-name' }, p.username), h('span', { class: 'me-level' }, `Seviye ${p.level}`)));
-  meBtn.addEventListener('click', () => openMenu(meBtn, [
+  return [
     { node: h('div', { class: 'menu-profile' },
       h('div', { class: 'menu-profile-top' }, avatar({ avatar: p.avatar, frame: p.frame, size: 48 }), h('div', {}, h('div', { class: 'menu-profile-name' }, p.username), h('div', { class: 'menu-profile-sub' }, `Seviye ${p.level} (${p.tier})`))),
       h('div', { class: 'meter', style: { '--pct': `${p.progress.progressPct}%` } }, h('span')),
@@ -72,24 +87,50 @@ function renderTop() {
     { icon: 'user', label: 'Profilim', onClick: () => openProfile() },
     { icon: 'dices', label: 'Günlük çark', badge: state.wheel?.available ? 'Hazır' : '', onClick: () => doWheel() },
     { icon: 'ticket', label: 'Promosyon kodu', onClick: () => goPromo() },
-    { icon: 'users', label: 'Sosyal Merkez', badge: unreadS ? String(unreadS) : '', onClick: () => openSocial() },
+    { icon: 'users', label: 'Sosyal Merkez', badge: state.unread.dm ? String(state.unread.dm) : '', onClick: () => openSocial() },
     { icon: 'headset', label: 'Destek', badge: state.unread.support ? 'Yanıt' : '', onClick: () => openSupport() },
     { icon: 'palette', label: 'Görünüm ve ayarlar', onClick: () => openProfile('settings') },
     install.available ? { icon: 'smartphone', label: 'Uygulamayı yükle', onClick: () => install.prompt() } : null,
     'sep',
     { icon: 'log-out', label: 'Çıkış yap', danger: true, onClick: () => doLogout() }
-  ]));
-  box.replaceChildren(
-    h('button', { class: 'wallet', type: 'button', 'data-tip': 'Bakiye geçmişi', 'aria-label': `Bakiye: ${fmtNum(p.balance)} MC`, on: { click: () => openProfile('history') } }, icon('chip'), amt, h('span', { class: 'wallet-cur' }, 'MC')),
-    h('button', { class: 'icon-btn', type: 'button', 'data-tip': 'Bildirimler', 'aria-label': `Bildirimler${unreadN ? ` (${unreadN} okunmamış)` : ''}`, on: { click: () => openNotifications() } }, icon('bell'), unreadN ? h('span', { class: 'dot' }, unreadN > 9 ? '9+' : String(unreadN)) : null),
-    meBtn);
-  renderDots();
+  ];
+}
+
+/** Oturum açık üst çubuğun parçaları: her olayda yeniden kurulmaz ki bakiye sayacı ve açık menü yarıda kesilmesin. */
+const top = { uid: '' };
+function buildTop(box) {
+  const p = state.profile;
+  top.uid = p.uid; top.face = ''; top.unread = 0;
+  top.amt = h('span', { class: 'wallet-amt', id: 'walletAmt', data: { value: String(p.balance) } }, fmtNum(p.balance));
+  top.wallet = h('button', { class: 'wallet', type: 'button', 'data-tip': 'Bakiye geçmişi', on: { click: () => openProfile('history') } }, icon('chip'), top.amt, h('span', { class: 'wallet-cur' }, 'MC'));
+  top.dot = h('span', { class: 'dot', hidden: true });
+  top.bell = h('button', { class: 'icon-btn hdr-bell', type: 'button', 'data-tip': 'Bildirimler', on: { click: () => openNotifications() } }, icon('bell'), top.dot);
+  top.avatar = h('span', { class: 'me-av' });
+  top.name = h('span', { class: 'me-name' }); top.level = h('span', { class: 'me-level' });
+  top.me = h('button', { class: 'me-btn', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Hesap menüsü', on: { click: () => openMenu(top.me, accountMenu()) } }, top.avatar, h('span', { class: 'me-meta' }, top.name, top.level));
+  box.replaceChildren(top.wallet, top.bell, top.me);
+}
+function paintTop() {
+  const p = state.profile;
+  const face = `${p.avatar}|${p.frame}`;
+  if (top.face !== face) { top.face = face; top.avatar.replaceChildren(avatar({ avatar: p.avatar, frame: p.frame, size: 38 })); }
+  top.avatar.style.setProperty('--pct', String(p.progress.progressPct));
+  top.name.textContent = p.username;
+  top.level.textContent = `Seviye ${p.level}`;
+  top.wallet.setAttribute('aria-label', `Bakiye: ${fmtNum(p.balance)} MC`);
+  const n = state.unread.notifications || 0;
+  top.bell.setAttribute('aria-label', `Bildirimler${n ? ` (${n} okunmamış)` : ''}`);
+  top.dot.hidden = !n;
+  top.dot.textContent = n > 9 ? '9+' : String(n);
+  if (n > top.unread) { top.bell.classList.remove('is-ring'); void top.bell.offsetWidth; top.bell.classList.add('is-ring'); }
+  top.unread = n;
 }
 
 async function doLogout() {
-  const a = await import('../core/auth.js?v=5');
-  await a.logout();
-  toast({ title: 'Çıkış yapıldı', tone: 'ok' });
+  try {
+    await auth.logout();
+    toast({ title: 'Çıkış yapıldı', tone: 'ok' });
+  } catch (error) { toastError(error, 'Çıkış yapılamadı'); }
 }
 
 /** Ortadaki yükseltilmiş limon düğme: misafire "Giriş Yap!", oyuncuya "Oyna!". */
@@ -97,7 +138,7 @@ function renderTabCta() {
   const b = qs('#tabCta');
   if (!b) return;
   const s = state.auth.status;
-  const [ic, label, action] = s === 'ready' ? ['play-f', 'Oyna!', 'play'] : s === 'needsProfile' ? ['user-add', 'Profil', 'setup'] : ['user-lock', 'Giriş Yap!', 'login'];
+  const [ic, label, action] = s === 'ready' ? ['play-f', 'Oyna!', 'play'] : s === 'needsProfile' ? ['user-add', 'Profil', 'setup'] : s === 'banned' ? ['lock', 'Askıda', 'login'] : ['user-lock', 'Giriş Yap!', 'login'];
   b.dataset.action = action;
   b.replaceChildren(icon(ic), h('span', {}, label));
 }
@@ -115,9 +156,7 @@ function renderDots() {
 }
 
 function bumpWallet() {
-  const el = qs('#walletAmt');
-  if (!el || !state.profile) return;
-  updateWallet(el, el.closest('.wallet'), state.profile.balance);
+  if (state.profile && top.uid === state.profile.uid) updateWallet(top.amt, top.wallet, state.profile.balance);
 }
 
 /* ---------------- Kaydırmalı afiş ---------------- */
@@ -137,7 +176,7 @@ function renderPromo() {
     slide.classList.add('is-personal');
     kicker.textContent = greeting();
     big.textContent = p.username;
-    text.textContent = p.progress.isMax ? `Seviye ${p.level} · zirvedesin` : `Seviye ${p.level} · ${fmtNum(p.progress.remainingForNext)} MC sonra ${p.level + 1}`;
+    text.textContent = p.progress.isMax ? `Seviye ${p.level} · zirvedesin` : `Seviye ${dative(p.level + 1)} ${fmtNum(p.progress.remainingForNext)} MC kaldı`;
     text.after(h('span', { class: 'meter slide-meter', style: { '--pct': `${p.progress.progressPct}%` } }, h('span')));
     cta.textContent = 'Profilim';
     cta.dataset.action = 'profile';
@@ -158,11 +197,35 @@ function renderPromo() {
   const wCta = qs('#slideWheelCta');
   wCta.disabled = off;
   wCta.textContent = off ? 'Şu an kapalı' : isReady() && state.wheel && !state.wheel.available ? 'Yarın tekrar' : 'Çarkı Çevir';
+  // Canlı Crash: yöneticinin belirlediği en yüksek çarpan
+  const maxMult = cfg?.games?.crash?.maxMultiplier;
+  if (maxMult) for (const el of qsa('[data-maxmult]')) el.textContent = `${String(maxMult).replace('.', ',')}x`;
   // Haftalık yarış
   const prizes = r.weekly?.prizes || [2500, 1500, 500];
-  qs('#slideWeeklyBig').textContent = `${fmtNum(prizes.reduce((a, b) => a + (Number(b) || 0), 0))} MC`;
+  const weeklyOff = r.weekly?.enabled === false;
+  qs('#slideWeeklyBig').textContent = weeklyOff ? 'Ara verildi' : `${fmtNum(prizes.reduce((a, b) => a + (Number(b) || 0), 0))} MC`;
   const weeklyText = qs('.slide-weekly .slide-text');
-  if (weeklyText) weeklyText.textContent = myWeekly ? `Bu hafta ${myWeekly.rank}. sıradasın, ödül ilk üçe` : 'İlk üçe ödül, her bahis sayılır';
+  if (weeklyText) weeklyText.textContent = weeklyOff ? 'Yarış yeniden açılınca burada görünür' : myWeekly ? `Bu hafta ${myWeekly.rank}. sıradasın, ödül ilk üçe` : 'İlk üçe ödül, her bahis sayılır';
+}
+
+/** Yönetim panelinden değiştirilen karşılama metni ve iletişim bağlantıları. */
+function renderSiteInfo() {
+  const home = state.config?.home;
+  if (!home) return;
+  const title = qs('#heroTitle');
+  const text = qs('#heroText');
+  if (title && home.heroTitle) title.textContent = home.heroTitle;
+  if (text) { text.textContent = home.heroText || ''; text.hidden = !home.heroText; }
+  const c = home.contact || {};
+  const href = { telegram: c.telegram, instagram: c.instagram, tiktok: c.tiktok, email: c.email ? `mailto:${c.email}` : '' };
+  for (const a of qsa('[data-contact]')) {
+    const url = href[a.dataset.contact];
+    const box = a.closest('li') || a;
+    box.hidden = !url; // panelde boş bırakılan kanal sitede gösterilmez
+    if (!url) continue;
+    a.href = url;
+    if (a.dataset.contact === 'email') { a.title = c.email; if (a.classList.contains('soc')) a.setAttribute('aria-label', `E-posta: ${c.email}`); }
+  }
 }
 
 function wheelLine(off) {
@@ -210,24 +273,24 @@ function initPromo() {
 
 /* ---------------- Arama ---------------- */
 const SEARCH_ITEMS = [
-  { t: 'Crash', s: 'Canlı çarpan oyunu', k: 'crash roket carpan canli tur', ic: 'rocket', go: '/games/crash/' },
-  { t: 'Satranç', s: 'Bota ya da oyuncuya karşı', k: 'satranc chess bot masa', ic: 'chess-knight', go: '/games/chess/' },
-  { t: 'Pişti', s: 'Klasik 52 kart', k: 'pisti kart iskambil masa', ic: 'suit-spade', go: '/games/pisti/' },
-  { t: 'Tüm Oyunlar', s: 'Masalar ve bahis aralıkları', k: 'oyunlar oyun masalar', ic: 'gamepad-f', go: '#oyunlar' },
-  { t: 'Günlük Çark', s: 'Her gün ücretsiz çevir', k: 'cark gunluk odul bonus ucretsiz', ic: 'dices', act: 'wheel' },
-  { t: 'Haftalık Yarış', s: 'İlk üçe ödül', k: 'haftalik yaris odul', ic: 'trophy', act: 'weekly' },
-  { t: 'Promosyon Kodu', s: 'Kodunu kullan', k: 'promosyon kod kupon bonus', ic: 'ticket', act: 'promo' },
-  { t: 'Ödüller', s: 'Çark, yarış ve kodlar', k: 'oduller odul bonus', ic: 'gift-f', go: '#oduller' },
-  { t: 'Sıralama', s: 'En iyi oyuncular', k: 'siralama lider tablo seviye bakiye', ic: 'medal', go: '#siralama' },
-  { t: 'Canlı Akış', s: 'Masalarda şimdi', k: 'canli akis kazanc son', ic: 'activity', go: '#canli' },
-  { t: 'Sosyal Merkez', s: 'Arkadaşlar ve mesajlar', k: 'sosyal arkadas mesaj sohbet dm', ic: 'users', act: 'social' },
-  { t: 'Bildirimler', s: 'Son gelişmeler', k: 'bildirim zil', ic: 'bell', act: 'notifications' },
-  { t: 'Profil ve Ayarlar', s: 'Avatar, tema, güvenlik', k: 'profil ayar tema avatar cerceve sifre hesap', ic: 'user', act: 'profile' },
-  { t: 'Canlı Destek', s: 'Talep oluştur, yanıt al', k: 'destek yardim iletisim sorun canli', ic: 'headset', act: 'support' },
-  { t: 'Uygulamayı Yükle', s: 'Ana ekrana ekle', k: 'uygulama yukle indir ana ekran', ic: 'smartphone', feat: 'app' },
-  { t: 'Kullanım Koşulları', s: 'Kurallar ve şartlar', k: 'kullanim kosullari sartlar kurallar yasal', ic: 'list', go: '/legal/kullanim-kosullari.html' },
-  { t: 'Gizlilik ve KVKK', s: 'Kişisel verilerin', k: 'gizlilik kvkk kisisel veri cerez', ic: 'shield', go: '/legal/gizlilik.html' },
-  { t: 'Sorumlu Oyun', s: 'Mola ve sınırlar', k: 'sorumlu oyun limit mola', ic: 'shield-check', go: '/legal/sorumlu-oyun.html' }
+  { t: 'Crash', c: 'crash', s: 'Canlı çarpan oyunu', k: 'crash roket carpan canli tur', ic: 'rocket', go: '/games/crash/' },
+  { t: 'Satranç', c: 'chess', s: 'Bota ya da oyuncuya karşı', k: 'satranc chess bot masa', ic: 'chess-knight', go: '/games/chess/' },
+  { t: 'Pişti', c: 'pisti', s: 'Klasik 52 kart', k: 'pisti kart iskambil masa', ic: 'suit-spade', go: '/games/pisti/' },
+  { t: 'Tüm Oyunlar', c: 'social', s: 'Masalar ve bahis aralıkları', k: 'oyunlar oyun masalar', ic: 'gamepad-f', go: '#oyunlar' },
+  { t: 'Günlük Çark', c: 'wheel', s: 'Her gün ücretsiz çevir', k: 'cark gunluk odul bonus ucretsiz', ic: 'dices', act: 'wheel' },
+  { t: 'Haftalık Yarış', c: 'weekly', s: 'İlk üçe ödül', k: 'haftalik yaris odul', ic: 'trophy', act: 'weekly' },
+  { t: 'Promosyon Kodu', c: 'promo', s: 'Kodunu kullan', k: 'promosyon kod kupon bonus', ic: 'ticket', act: 'promo' },
+  { t: 'Ödüller', c: 'promo', s: 'Çark, yarış ve kodlar', k: 'oduller odul bonus', ic: 'gift-f', go: '#oduller' },
+  { t: 'Sıralama', c: 'weekly', s: 'En iyi oyuncular', k: 'siralama lider tablo seviye bakiye', ic: 'medal', go: '#siralama' },
+  { t: 'Canlı Akış', c: 'support', s: 'Masalarda şimdi', k: 'canli akis kazanc son', ic: 'activity', go: '#canli' },
+  { t: 'Sosyal Merkez', c: 'social', s: 'Arkadaşlar ve mesajlar', k: 'sosyal arkadas mesaj sohbet dm', ic: 'users', act: 'social' },
+  { t: 'Bildirimler', c: 'crash', s: 'Son gelişmeler', k: 'bildirim zil', ic: 'bell', act: 'notifications' },
+  { t: 'Profil ve Ayarlar', c: 'wheel', s: 'Avatar, tema, güvenlik', k: 'profil ayar tema avatar cerceve sifre hesap', ic: 'user', act: 'profile' },
+  { t: 'Canlı Destek', c: 'support', s: 'Talep oluştur, yanıt al', k: 'destek yardim iletisim sorun canli', ic: 'headset', act: 'support' },
+  { t: 'Uygulamayı Yükle', c: 'pisti', s: 'Ana ekrana ekle', k: 'uygulama yukle indir ana ekran', ic: 'smartphone', feat: 'app' },
+  { t: 'Kullanım Koşulları', c: 'chess', s: 'Kurallar ve şartlar', k: 'kullanim kosullari sartlar kurallar yasal', ic: 'list', go: '/legal/kullanim-kosullari.html' },
+  { t: 'Gizlilik ve KVKK', c: 'chess', s: 'Kişisel verilerin', k: 'gizlilik kvkk kisisel veri cerez', ic: 'shield', go: '/legal/gizlilik.html' },
+  { t: 'Sorumlu Oyun', c: 'pisti', s: 'Mola ve sınırlar', k: 'sorumlu oyun limit mola', ic: 'shield-check', go: '/legal/sorumlu-oyun.html' }
 ];
 const norm = (v) => String(v || '').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
 for (const it of SEARCH_ITEMS) it.hay = norm(`${it.t} ${it.s} ${it.k}`);
@@ -260,7 +323,7 @@ function wireSearch() {
     active = 0;
     box.replaceChildren(...(results.length
       ? results.map((it, i) => h('button', { class: `sres ${i === active ? 'is-active' : ''}`, type: 'button', role: 'option', 'aria-selected': String(i === active), on: { click: () => pick(it), mouseenter: () => setActive(i) } },
-        h('span', { class: 'sres-ico' }, icon(it.ic)),
+        h('span', { class: 'sres-ico', data: { tone: it.c } }, icon(it.ic)),
         h('span', { class: 'sres-text' }, h('strong', {}, it.t), h('span', {}, it.s))))
       : [h('div', { class: 'sres-empty' }, `"${input.value.trim()}" için sonuç yok. Oyun ya da bölüm adı yaz.`)]));
     box.hidden = false;
@@ -291,8 +354,19 @@ function wireFilters() {
       for (const x of btns) x.setAttribute('aria-selected', String(x === b));
       const f = b.dataset.filter;
       for (const li of qsa('#gcards > li')) li.hidden = !(f === 'all' || li.dataset.kind === f);
+      layoutCards();
+      if (prefersReducedMotion()) return;
+      qsa('#gcards > li:not([hidden])').forEach((li, i) => li.animate([{ opacity: 0, transform: 'translateY(14px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 60, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }));
     });
   }
+}
+
+/** İlk görünen kart büyük durur; kart sayısı değişince yerleşim boşluk bırakmaz. */
+function layoutCards() {
+  const list = qs('#gcards');
+  const shown = qsa(':scope > li:not([hidden])', list);
+  list.dataset.count = String(shown.length);
+  qsa(':scope > li', list).forEach((li) => li.classList.toggle('is-lead', li === shown[0]));
 }
 
 const isDown = (g) => { const gc = state.config?.games?.[g]; return !!gc && (!gc.enabled || !!state.config?.maintenance?.games?.[g]); };
@@ -303,13 +377,16 @@ function renderGameCards() {
   const order = cfg.home?.gameOrder || ['crash', 'chess', 'pisti'];
   const list = qs('#gcards');
   for (const g of order) { const li = qs(`[data-game-card="${g}"]`, list); if (li) list.append(li); }
+  layoutCards();
   for (const li of qsa('[data-game-card]', list)) {
     const g = li.dataset.gameCard;
     const extra = qs('[data-badge-extra]', li);
     const text = (cfg.home?.gameBadges?.[g] || '').toLocaleUpperCase('tr-TR');
     const down = isDown(g);
     // Yönetici rozeti karttaki sabit rozetle aynıysa (ör. "CANLI") ikinci kez gösterme
-    const fixed = qsa('.bdg:not([data-badge-extra])', li).map((b) => b.textContent.trim().toLocaleUpperCase('tr-TR'));
+    const own = qsa('.bdg:not([data-badge-extra])', li);
+    const fixed = own.map((b) => b.textContent.trim().toLocaleUpperCase('tr-TR'));
+    for (const b of own) b.hidden = down; // bakımdaki oyunda "CANLI" yazmasın
     const show = down || (!!text && !fixed.includes(text));
     extra.hidden = !show;
     extra.textContent = down ? 'BAKIMDA' : text;
@@ -321,7 +398,7 @@ function renderLiveFacts(live) {
   if (live && Number.isFinite(live.online)) {
     setOnline(live.online);
     const chip = qs('#homeOnline'); // "Oyunlar" başlığındaki çevrimiçi rozeti (kimse yoksa gizli)
-    if (chip) { chip.hidden = live.online <= 0; qs('b', chip).textContent = fmtNum(live.online); }
+    if (chip) { chip.hidden = live.online <= 0; animateNumber(qs('b', chip), live.online); }
   }
   if (!live?.games) return;
   renderQuick();
@@ -332,13 +409,6 @@ function renderLiveFacts(live) {
     const n = Number(d?.players) || 0;
     el.hidden = n <= 0; // boş masada "0" yerine sayaç gizlenir
     qs('b', el).textContent = fmtNum(n);
-  }
-  const cr = live.games.crash;
-  const crashCell = qs('.table[data-game="crash"] [data-live]');
-  if (crashCell && cr) {
-    const ls = liveCrashState();
-    crashCell.textContent = ls.phase === 'running' ? 'Tur sürüyor' : cr.lastPoint ? `Son tur ${fmtMult(cr.lastPoint)}` : '—';
-    crashCell.classList.add('is-live');
   }
   for (const g of ['chess', 'pisti']) {
     const cell = qs(`.table[data-game="${g}"] [data-live]`);
@@ -394,6 +464,7 @@ function renderRewards() {
   const wText = qs('#wheelText');
   const segs = cfg?.wheel?.segments || [];
   const range = segs.length ? `${fmtNum(Math.min(...segs.map((s) => s.amount)))} ile ${fmtNum(Math.max(...segs.map((s) => s.amount)))} MC arası.` : '';
+  qs('#rewardWeekly').classList.toggle('is-off', cfg?.rewards?.weekly?.enabled === false);
   if (cfg && !cfg.wheel?.enabled) { wBtn.disabled = true; wBtn.textContent = 'Şu an kapalı'; wText.textContent = 'Günlük çark geçici olarak kapalı.'; }
   else if (!ready) { wBtn.disabled = false; wBtn.textContent = 'Giriş yap ve çevir'; wText.textContent = `Her gün 00:00'da yenilenir. ${range}`; }
   else if (state.wheel?.available) { wBtn.disabled = false; wBtn.textContent = 'Çarkı çevir'; wText.textContent = `Bugünkü hakkın hazır. ${range}`; }
@@ -416,7 +487,10 @@ function renderRewards() {
   renderPromo();
 }
 
+let weeklyBusy = false;
 async function loadWeekly() {
+  if (weeklyBusy) return;
+  weeklyBusy = true;
   try {
     const data = await api.get('/api/public/leaderboard?tab=weekly', { auth: false });
     weeklyResetsAt = data.resetsAt;
@@ -428,17 +502,22 @@ async function loadWeekly() {
       step.querySelector('.av')?.remove();
       if (row) { step.insertBefore(avatar({ avatar: row.avatar, frame: row.frame, size: rank === 1 ? 52 : 44 }), name); name.textContent = row.username; }
       else name.textContent = 'Boş';
+      const block = qs(`.art-step[data-step="${rank}"]`);
+      block?.querySelector('.av')?.remove();
+      if (row) block?.prepend(avatar({ avatar: row.avatar, frame: row.frame, size: 34 }));
     }
     const me = state.profile && top.find((x) => x.uid === state.profile.uid);
     myWeekly = me || null;
     renderPromo();
-    qs('#weeklyMe').textContent = me ? `Bu hafta ${me.rank}. sıradasın (${fmtNum(me.value)} MC).` : state.profile ? 'Bu hafta henüz sıralamada değilsin. Her bahis sayılır.' : 'Sıralamaya girmek için oyna.';
-  } catch (_) { /* sessiz */ }
+    qs('#weeklyMe').textContent = state.config?.rewards?.weekly?.enabled === false ? 'Haftalık yarışa kısa bir ara verildi.' : me ? `Bu hafta ${me.rank}. sıradasın (${fmtNum(me.value)} MC).` : state.profile ? 'Bu hafta henüz sıralamada değilsin. Her bahis sayılır.' : 'Sıralamaya girmek için oyna.';
+  } catch (_) { /* sessiz: bir sonraki yenilemede tekrar denenir */ } finally { weeklyBusy = false; }
 }
 
 function tickCountdowns() {
   const c = qs('#weeklyCountdown');
-  if (c && weeklyResetsAt) c.textContent = `Bitişe ${countdown(weeklyResetsAt - Date.now())}`;
+  if (c && weeklyResetsAt) {
+    if (Date.now() >= weeklyResetsAt) { weeklyResetsAt = 0; c.textContent = 'Ödüller dağıtılıyor'; setTimeout(loadWeekly, 5000); } else c.textContent = `Bitişe ${countdown(weeklyResetsAt - Date.now())}`;
+  }
   const w = state.wheel;
   if (w && !w.available && w.nextResetAt) {
     if (Date.now() >= w.nextResetAt) { w.available = true; renderRewards(); renderTop(); renderDots(); }
@@ -447,8 +526,9 @@ function tickCountdowns() {
 }
 
 async function doWheel() {
-  if (!requireLogin('register')) return;
-  openWheel(() => { renderRewards(); renderTop(); });
+  if (state.config && !state.config.wheel?.enabled) { toast({ title: 'Günlük çark şu an kapalı', body: 'Yeniden açıldığında burada görünür.' }); return; }
+  if (!requireLogin('login', doWheel)) return;
+  openWheel(() => { renderRewards(); renderTop(); }, { onVerify: () => openProfile('overview'), onUsed: () => refreshProfile({ fresh: true }) });
 }
 
 function goPromo() {
@@ -464,7 +544,7 @@ function wirePromo() {
   input.addEventListener('input', () => { input.value = input.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''); hint.className = 'field-hint'; });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!requireLogin('register')) return;
+    if (!requireLogin('login', () => { location.hash = 'oduller'; form.requestSubmit(); })) return;
     const code = input.value.trim();
     if (code.length < 4) { hint.textContent = 'Kodu eksiksiz yaz.'; hint.className = 'field-hint is-error'; return; }
     withLoading(btn, async () => {
@@ -481,20 +561,29 @@ function wirePromo() {
 
 /* ---------------- Sıralama ---------------- */
 let boardTab = 'level';
+let boardSeq = 0;
 const BOARD_LEAD = {
   level: 'Seviye, oyunlarda harcanan toplam MC ile yükselir.',
   weekly: 'Bu hafta en çok MC harcayan oyuncular. İlk üçe haftalık ödül verilir.',
   balance: 'En yüksek MC bakiyesine sahip oyuncular.'
 };
 async function loadBoard(tab = boardTab) {
+  const changed = tab !== boardTab;
+  const seq = ++boardSeq; // hızlı sekme değişiminde eski yanıt yeni listeyi ezmesin
   boardTab = tab;
   qsa('#boardTabs .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   qs('#boardLead').textContent = BOARD_LEAD[tab];
   const list = qs('#boardList');
+  if (changed) list.classList.add('is-loading');
   try {
     const r = await api.get(`/api/public/leaderboard?tab=${tab}`, { auth: false });
+    if (seq !== boardSeq) return;
+    list.classList.remove('is-loading');
+    const podium = r.items.length >= 3;
+    paintBoardTop(podium ? r.items.slice(0, 3) : [], tab);
+    qs('#board').hidden = r.items.length === 3; // ilk üçten başka oyuncu yoksa boş kutu kalmasın
     if (!r.items.length) { list.replaceChildren(h('li', { class: 'empty' }, icon('trophy'), h('span', {}, 'Henüz sıralama oluşmadı. İlk sen ol!'))); return; }
-    list.replaceChildren(...r.items.map((row) => {
+    list.replaceChildren(...r.items.slice(podium ? 3 : 0).map((row) => {
       const isMe = state.profile && row.uid === state.profile.uid;
       const value = tab === 'level'
         ? h('span', { class: 'board-value' }, h('span', { class: 'badge-level' }, row.value))
@@ -505,22 +594,39 @@ async function loadBoard(tab = boardTab) {
         h('button', { class: 'board-name', type: 'button', on: { click: () => playerCard(row.uid) } }, h('strong', {}, row.username), h('span', {}, tab === 'level' ? (row.tier || '') : `Seviye ${row.level}`)),
         value);
     }));
-  } catch (error) { list.replaceChildren(h('li', { class: 'empty' }, icon('circle-alert'), h('span', {}, error.message))); }
+  } catch (error) {
+    if (seq !== boardSeq) return;
+    list.classList.remove('is-loading');
+    paintBoardTop([], tab);
+    qs('#board').hidden = false;
+    list.replaceChildren(h('li', {}, errorState(error, () => loadBoard(tab))));
+  }
 }
 
-function playerCard(uid) {
-  openPlayerCard(uid, {
-    onAddFriend: async (p) => { try { const r = await api.post('/api/social/friends/request', { uid: p.uid }); toast({ title: r.outcome === 'accepted' ? 'Artık arkadaşsınız' : r.outcome === 'sent' ? 'İstek gönderildi' : r.outcome === 'already' ? 'Zaten arkadaşsınız' : 'İstek zaten gönderildi', tone: 'ok' }); } catch (error) { toastError(error); } },
-    onMessage: (p) => openSocial('dm', { uid: p.uid })
-  });
+const playerCard = (uid) => openPlayerCard(uid);
+
+/** Sıralamanın ilk üçü kürsüde: ikinci solda, birinci ortada, üçüncü sağda. */
+let topKey = '';
+function paintBoardTop(rows, tab) {
+  const box = qs('#boardTop');
+  box.hidden = !rows.length;
+  const key = JSON.stringify([tab, state.profile?.uid, rows.map((r) => [r.uid, r.value, r.avatar, r.frame, r.username])]);
+  if (key === topKey) return; // aynı ilk üç: açılış hareketi tekrarlanmaz
+  topKey = key;
+  box.replaceChildren(...rows.map((row) => h('li', { class: `btop is-${row.rank} ${state.profile?.uid === row.uid ? 'is-me' : ''}`.trim() },
+    h('button', { class: 'btop-hit', type: 'button', 'aria-label': `${row.rank}. ${row.username}, oyuncu kartı`, on: { click: () => playerCard(row.uid) } },
+      h('span', { class: 'btop-av' }, row.rank === 1 ? icon('crown', 'btop-crown') : null, avatar({ avatar: row.avatar, frame: row.frame, size: row.rank === 1 ? 84 : 64 })),
+      h('strong', { class: 'btop-name' }, row.username),
+      h('span', { class: 'btop-value' }, tab === 'level' ? `Seviye ${row.value}` : `${fmtNum(row.value)} MC`),
+      h('span', { class: 'btop-step', 'aria-hidden': 'true' }, row.rank)))));
 }
 
 /* ---------------- Göz At sayfası ---------------- */
 function openBrowse() {
   const go = (fn) => () => { closeDrawer(); setTimeout(fn, 60); };
   const nav = (hash) => go(() => { location.hash = hash; });
-  const tile = (ic, label, fn, dot = false) => h('button', { class: 'cat', type: 'button', on: { click: fn } }, h('span', { class: 'cat-ico' }, icon(ic)), h('span', { class: 'cat-name' }, label), dot ? h('b', { class: 'cat-dot' }) : null);
-  const link = (ic, label, href) => h('a', { class: 'cat', href, on: { click: () => closeDrawer() } }, h('span', { class: 'cat-ico' }, icon(ic)), h('span', { class: 'cat-name' }, label));
+  const tile = (tone, ic, label, fn, dot = false) => h('button', { class: 'cat', type: 'button', data: { tone }, on: { click: fn } }, h('span', { class: 'cat-ico' }, icon(ic)), h('span', { class: 'cat-name' }, label), dot ? h('b', { class: 'cat-dot' }) : null);
+  const link = (tone, ic, label, href) => h('a', { class: 'cat', href, data: { tone }, on: { click: () => closeDrawer() } }, h('span', { class: 'cat-ico' }, icon(ic)), h('span', { class: 'cat-name' }, label));
   const row = (ic, label, fn, extra = null, cls = '') => h('button', { class: `browse-row ${cls}`.trim(), type: 'button', on: { click: fn } }, icon(ic), h('span', {}, label), extra);
   const ready = isReady();
   const p = state.profile;
@@ -538,15 +644,15 @@ function openBrowse() {
   const content = h('div', { class: 'browse' },
     head,
     h('div', { class: 'browse-cats' },
-      tile('home-f', 'Ana Sayfa', nav('')),
-      tile('gamepad-f', 'Oyunlar', nav('oyunlar')),
-      link('rocket', 'Crash', '/games/crash/'),
-      link('chess-knight', 'Satranç', '/games/chess/'),
-      link('suit-spade', 'Pişti', '/games/pisti/'),
-      tile('gift-f', 'Ödüller', nav('oduller'), ready && !!state.wheel?.available && !!state.config?.wheel?.enabled),
-      tile('medal', 'Sıralama', nav('siralama')),
-      tile('activity', 'Canlı Akış', nav('canli')),
-      tile('users', 'Sosyal Merkez', go(() => openSocial()), ready && (state.unread.dm || 0) > 0)),
+      tile('board', 'home-f', 'Ana Sayfa', nav('')),
+      tile('social', 'gamepad-f', 'Oyunlar', nav('oyunlar')),
+      link('crash', 'rocket', 'Crash', '/games/crash/'),
+      link('chess', 'chess-knight', 'Satranç', '/games/chess/'),
+      link('pisti', 'suit-spade', 'Pişti', '/games/pisti/'),
+      tile('promo', 'gift-f', 'Ödüller', nav('oduller'), ready && !!state.wheel?.available && !!state.config?.wheel?.enabled),
+      tile('weekly', 'medal', 'Sıralama', nav('siralama')),
+      tile('support', 'activity', 'Canlı Akış', nav('canli')),
+      tile('social', 'users', 'Sosyal Merkez', go(() => openSocial()), ready && (state.unread.dm || 0) > 0)),
     h('div', { class: 'browse-list' },
       row('dices', 'Günlük Çark', go(() => doWheel()), ready && state.wheel?.available ? h('span', { class: 'chip chip-gold' }, 'Hazır') : null),
       row('trophy', 'Haftalık Yarış', go(() => openWeekly())),
@@ -616,14 +722,17 @@ function handleRoute() {
   setParam('panel', null);
   const tab = q.get('tab'); setParam('tab', null);
   const ticket = q.get('ticket'); setParam('ticket', null);
-  if (panel === 'login') return openAuth('login');
-  if (panel === 'register') return openAuth('register');
-  if (!requireLogin()) return;
-  if (panel === 'profile') openProfile(tab || 'overview');
-  else if (panel === 'social') openSocial(tab || 'friends');
-  else if (panel === 'support') openSupport(ticket || '');
-  else if (panel === 'notifications') openNotifications();
-  else if (panel === 'wheel') doWheel();
+  if (panel === 'login' || panel === 'register') { if (!isReady()) openAuth(panel); return; }
+  if (panel === 'weekly') { openWeekly(); return; }
+  if (panel === 'promo') { goPromo(); return; }
+  const open = () => {
+    if (panel === 'profile') openProfile(tab || 'overview');
+    else if (panel === 'social') openSocial(tab || 'friends');
+    else if (panel === 'support') openSupport(ticket || '');
+    else if (panel === 'notifications') openNotifications();
+    else if (panel === 'wheel') doWheel();
+  };
+  if (requireLogin('login', open)) open();
 }
 
 /* ---------------- Ekranlar ---------------- */
@@ -637,7 +746,9 @@ const VIEW_TITLE = {
 };
 let currentView = 'home';
 function viewFromHash() {
-  const key = decodeURIComponent(location.hash.replace(/^#\/?/, '')).toLowerCase();
+  let key = location.hash.replace(/^#\/?/, '');
+  try { key = decodeURIComponent(key); } catch (_) { return null; } // bozuk % dizisi: ana ekran
+  key = key.toLowerCase();
   return Object.prototype.hasOwnProperty.call(VIEW_BY_HASH, key) ? VIEW_BY_HASH[key] : null;
 }
 function setView(name, { focus = false } = {}) {
@@ -669,7 +780,8 @@ function setView(name, { focus = false } = {}) {
 
 /** data-action düğmelerinin ortak eylemleri. */
 function runAction(a) {
-  if (a === 'register') openAuth('register');
+  if ((a === 'register' || a === 'login') && state.auth.status === 'banned') openBanned();
+  else if (a === 'register') openAuth('register');
   else if (a === 'login') openAuth('login');
   else if (a === 'setup') openUsernameSetup();
   else if (a === 'play') location.hash = 'oyunlar';
@@ -677,10 +789,10 @@ function runAction(a) {
   else if (a === 'wheel') doWheel();
   else if (a === 'weekly') openWeekly();
   else if (a === 'promo') goPromo();
-  else if (a === 'support') { if (requireLogin()) openSupport(); }
+  else if (a === 'support') { if (requireLogin('login', openSupport)) openSupport(); }
   else if (a === 'social') openSocial();
-  else if (a === 'profile') { if (requireLogin()) openProfile(); }
-  else if (a === 'notifications') { if (requireLogin()) openNotifications(); }
+  else if (a === 'profile') { if (requireLogin('login', openProfile)) openProfile(); }
+  else if (a === 'notifications') { if (requireLogin('login', openNotifications)) openNotifications(); }
   else return false;
   return true;
 }
@@ -696,7 +808,7 @@ function wireActions() {
   for (const card of qsa('.table')) {
     qs('[data-cta]', card).addEventListener('click', (e) => {
       if (e.currentTarget.getAttribute('aria-disabled') === 'true') { e.preventDefault(); toast({ title: 'Bu masa şu an kapalı', body: 'Bakım bitince tekrar açılacak.' }); return; }
-      if (state.auth.status !== 'ready') { e.preventDefault(); requireLogin('login'); }
+      if (state.auth.status !== 'ready') { const { href } = e.currentTarget; e.preventDefault(); requireLogin('login', () => { location.href = href; }); }
     });
   }
   document.addEventListener('click', (e) => {
@@ -719,18 +831,29 @@ async function main() {
   wireFooter();
   wirePromo();
   initPromo();
+  mountArt();
+  layoutCards();
   initLiveCrash();
+  initTilt();
+  initReveal();
   initFeed({ openPlayer: playerCard });
-  on('auth', () => { if (state.auth.status !== 'ready') myWeekly = null; renderTop(); renderTables(); renderRewards(); if (state.auth.status === 'ready') { loadBoard(); loadWeekly(); handleRoute(); } if (state.auth.status === 'needsProfile') openUsernameSetup(); });
+  on('auth', () => {
+    const s = state.auth.status;
+    if (s !== 'ready') myWeekly = null;
+    renderTop(); renderTables(); renderRewards();
+    if (s === 'ready') { loadBoard(); loadWeekly(); handleRoute(); runPending(); }
+    if (s === 'needsProfile') openUsernameSetup();
+    if (s === 'banned') openBanned();
+  });
   on('profile', () => { renderTop(); renderRewards(); });
+  on('progress', () => { renderTop(); renderPromo(); });
   on('balance', bumpWallet);
   on('unread', () => { renderTop(); renderDots(); });
   on('wheel', () => { renderRewards(); renderTop(); renderDots(); });
-  on('config', () => { renderTables(); renderRewards(); renderQuick(); renderDots(); });
+  on('config', () => { renderTables(); renderRewards(); renderQuick(); renderDots(); renderSiteInfo(); });
   on('registered', (p) => toast({ title: `Hoş geldin, ${p.username}!`, body: `${fmtNum(p.balance)} MC kayıt ödülün hesabında. E-postana gelen bağlantıyla hesabını doğrula, ${fmtNum(state.config?.rewards?.emailVerify || 2500)} MC daha kazan.`, tone: 'gold', timeout: 9000 }));
-  on('dm:new', (d) => { if (d.item.to === state.profile?.uid && !document.querySelector('.social')) setUnread({ dm: (state.unread.dm || 0) + 1 }); });
   await boot({ page: 'home' });
-  renderTop(); renderTables(); renderRewards(); renderQuick();
+  renderTop(); renderTables(); renderRewards(); renderQuick(); renderSiteInfo();
   renderLiveFacts(state.live);
   loadBoard();
   loadWeekly();
@@ -738,7 +861,12 @@ async function main() {
   setInterval(tickCountdowns, 1000);
   setInterval(pollLive, 15000);
   setInterval(() => { if (document.visibilityState === 'visible') { loadWeekly(); if (boardTab === 'weekly' && currentView === 'board') loadBoard('weekly'); } }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.auth.status === 'ready') refreshProfile(); });
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') { hiddenAt = Date.now(); return; }
+    // Kısa sekme geçişlerinde soket zaten güncel tutar; uzun aradan dönünce profil yenilenir
+    if (state.auth.status === 'ready' && Date.now() - hiddenAt > 20000) refreshProfile();
+  });
 }
 
 main().catch((error) => console.error('[PlayMatrix] ana sayfa başlatılamadı', error));

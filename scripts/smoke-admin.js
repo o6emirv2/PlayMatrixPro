@@ -1,10 +1,11 @@
 'use strict';
-/* Yönetim paneli API testleri (smoke-test.js tarafından çağrılır). */
+/* Yönetim paneli API testleri (smoke-test.js "yonetim" bölümü). */
 const assert = require('assert');
 
-async function run({ call, step, tokens, wait }) {
+async function run({ call, connect, emit, next, step, tokens, wait }) {
   const { ADM, A, B, C } = tokens;
   let session = null;
+  let adminSocket = null;
   const adm = (method, path, body) => call(method, path, { token: ADM, admin: session, body });
 
   await step('admin: oturum başlığı olmadan yönetim API\'si kapalı', async () => {
@@ -145,6 +146,86 @@ async function run({ call, step, tokens, wait }) {
     assert.equal(cl.ticket.status, 'closed');
   });
 
+  await step('admin: bekleyen iş sayıları anında güncellenir', async () => {
+    const count = async () => (await adm('GET', '/api/admin/pending')).pending;
+    const p0 = await count();
+    const t = await call('POST', '/api/support/tickets', { token: B, body: { category: 'Hesap', subject: 'Sayaç denemesi', message: 'Bekleyen sayacı artmalı.' } });
+    assert.equal((await count()).tickets, p0.tickets + 1);
+    await adm('POST', `/api/admin/support/${t.ticket.id}/reply`, { text: 'Bakıyoruz.' });
+    const p2 = await count();
+    assert.equal(p2.tickets, p0.tickets); assert.equal(p2.ticketsActive, p0.ticketsActive + 1);
+    await call('POST', '/api/social/report', { token: A, body: { targetUid: 'bobbyuid0', scope: 'profile', reason: 'Spam' } });
+    assert.equal((await count()).reports, p0.reports + 1);
+    const open = await adm('GET', '/api/admin/reports?status=open');
+    const res = await adm('POST', `/api/admin/reports/${open.reports[0].id}/resolve`, { action: 'dismiss' });
+    assert.equal(res.ok, true, res.message);
+    assert.equal((await count()).reports, p0.reports);
+    const done = await adm('GET', '/api/admin/reports?status=resolved');
+    assert.equal(done.reports[0].action, 'dismiss'); assert.equal(done.reports[0].resolvedBy.email, 'admin1@dev.local');
+  });
+
+  await step('admin: olmayan oyuncu, talep, şikâyet ve duyuru 404 döner', async () => {
+    const tries = [['POST', '/api/admin/users/yokuid0/mute', { minutes: 5 }], ['POST', '/api/admin/users/yokuid0/revoke'], ['POST', '/api/admin/users/yokuid0/verify-email'], ['POST', '/api/admin/users/yokuid0/ban', { banned: true }],
+      ['POST', '/api/admin/users/yokuid0/notify', { title: 'Merhaba', body: 'Deneme' }], ['POST', '/api/admin/users/yokuid0/balance', { mode: 'set', amount: 5, note: 'x' }], ['PATCH', '/api/admin/users/yokuid0', { fullName: 'X' }], ['GET', '/api/admin/users/yokuid0'],
+      ['GET', '/api/admin/support/yok1'], ['POST', '/api/admin/reports/yok1/resolve', { action: 'dismiss' }], ['POST', '/api/admin/broadcasts/yok1/active', { active: false }]];
+    for (const [m, path, body] of tries) { const r = await adm(m, path, body); assert.equal(r.status, 404, `${m} ${path} → ${r.status} ${r.message}`); }
+  });
+
+  await step('admin: geçersiz ayar anlaşılır mesajla reddedilir, kayıtlı ayar değişmez', async () => {
+    const bad = [
+      [{ games: { crash: { minBet: 900, maxBet: 100 } } }, /düşük bahis/i],
+      [{ home: { announcement: { enabled: true, text: ' ' } } }, /metni boş/],
+      [{ home: { announcement: { enabled: true, text: 'Deneme', link: 'javascript:alert(1)' } } }, /bağlantısı/],
+      [{ wheel: { segments: [{ amount: 100, weight: 1 }] } }, /en az 4 dilim/]
+    ];
+    const before = JSON.stringify((await adm('GET', '/api/admin/config')).config);
+    for (const [patch, text] of bad) { const r = await adm('PATCH', '/api/admin/config', { patch }); assert.equal(r.status, 400); assert.match(r.message, text); }
+    assert.equal(JSON.stringify((await adm('GET', '/api/admin/config')).config), before);
+  });
+
+  await step('admin: oyuncu süzgeçleri (yasaklı, susturulmuş, doğrulanmamış)', async () => {
+    await adm('POST', '/api/admin/users/bobbyuid0/mute', { minutes: 30 });
+    await adm('POST', '/api/admin/users/caroluid0/ban', { banned: true, reason: 'x' });
+    const uids = async (f) => (await adm('GET', `/api/admin/users?filter=${f}`)).users.map((u) => u.uid);
+    assert.deepEqual(await uids('muted'), ['bobbyuid0']); assert.deepEqual(await uids('banned'), ['caroluid0']); assert.deepEqual(await uids('unverified'), ['caroluid0']);
+    await adm('POST', '/api/admin/users/bobbyuid0/mute', { minutes: 0 }); await adm('POST', '/api/admin/users/caroluid0/ban', { banned: false });
+    assert.deepEqual(await uids('banned'), []);
+  });
+
+  await step('admin: hesap hareketleri sayfalanırken aynı andaki kayıt atlanmaz', async () => {
+    await Promise.all(Array.from({ length: 24 }, (_, i) => adm('POST', '/api/admin/users/aliceuid0/balance', { mode: 'add', amount: 1 + i, note: `sayfa ${i}` })));
+    const all = (await adm('GET', '/api/admin/ledger?limit=300')).entries.map((e) => e.id);
+    const seen = new Set(); let before = 0;
+    for (let i = 0; i < 40; i += 1) {
+      const r = await adm('GET', `/api/admin/ledger?limit=10${before ? `&before=${before}` : ''}`);
+      const fresh = r.entries.filter((e) => !seen.has(e.id)); fresh.forEach((e) => seen.add(e.id));
+      if (!r.more || !fresh.length) break;
+      before = r.entries[r.entries.length - 1].at;
+    }
+    assert.equal(seen.size, all.length);
+  });
+
+  await step('admin: bakım ayarı varsayılana dönünce bütün anahtarlar kapanır', async () => {
+    await adm('PATCH', '/api/admin/config', { patch: { maintenance: { games: { crash: true, chess: true } } } });
+    const r = await adm('POST', '/api/admin/config/reset', { section: 'maintenance' });
+    assert.equal(r.ok, true, r.message);
+    assert.deepEqual([r.config.maintenance.site, ...Object.values(r.config.maintenance.games)], [false, false, false, false]);
+  });
+
+  await step('admin: canlı yönetim odası yalnızca geçerli oturumla açılır, çıkışta kapanır', async () => {
+    const s = await connect(ADM, 'admin');
+    assert.equal((await emit(s, 'admin:join', { session: 'sahte' })).ok, false);
+    assert.equal((await emit(s, 'admin:join', { session })).ok, true);
+    const event = next(s, 'admin:event', (e) => e.type === 'ticket');
+    await call('POST', '/api/support/tickets', { token: B, body: { category: 'Hesap', subject: 'Canlı bildirim', message: 'Panele anında düşmeli.' } });
+    assert.equal((await event).subject, 'Canlı bildirim');
+    const player = await connect(A);
+    assert.equal((await emit(player, 'admin:join', { session })).ok, false, 'oyuncu yönetici oturumunu kullanamaz');
+    player.close();
+    s.once('admin:ended', (d) => { s.ended = d; });
+    adminSocket = s;
+  });
+
   await step('admin: duyuru yayınla ve kapat', async () => {
     const b = await adm('POST', '/api/admin/broadcasts', { title: 'Bakım duyurusu', body: 'Yarın 03:00\'te kısa bakım.' });
     assert.equal(b.ok, true, b.message);
@@ -177,6 +258,9 @@ async function run({ call, step, tokens, wait }) {
     assert.equal(out.ok, true);
     const after = await adm('GET', '/api/admin/dashboard');
     assert.equal(after.ok, false);
+    await wait(100);
+    assert.ok(adminSocket?.ended, 'panelden çıkınca canlı yönetim verisi de kesilmeli');
+    adminSocket.close();
   });
 }
 

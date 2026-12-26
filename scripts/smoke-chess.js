@@ -1,5 +1,5 @@
 'use strict';
-/* Satranç masa testleri (smoke-games.js tarafından çağrılır). */
+/* Satranç masa testleri (smoke-test.js "satranc" bölümü). */
 const assert = require('assert');
 
 async function run({ connect, emit, step, wait, tokens }) {
@@ -114,6 +114,36 @@ async function run({ connect, emit, step, wait, tokens }) {
     await wait(300);
     assert.equal(await bal(A), a0 + 1000);
     assert.equal(await bal(B), b0 + 1000);
+  });
+
+  await step('satranç: rakip masadan ayrılınca rövanş isteği kapanır', async () => {
+    const r = await emit(sA, 'chess:create', { bet: 500, visibility: 'private' });
+    if (!r.ok) { await emit(sA, 'chess:leave'); await emit(sB, 'chess:leave'); }
+    const t0 = r.ok ? r : await emit(sA, 'chess:create', { bet: 500, visibility: 'private' });
+    await emit(sB, 'chess:join', { code: t0.table.code });
+    const t = T.activeTableOf(A);
+    const ws = t.state.colors.w === A ? sA : sB; const bs = ws === sA ? sB : sA;
+    await emit(ws, 'chess:move', { from: 'e2', to: 'e4' }); await emit(bs, 'chess:move', { from: 'e7', to: 'e5' });
+    await emit(sB, 'chess:resign');
+    const closed = next(sA, 'chess:table', (x) => x.rematch && x.rematch.declined === B);
+    await emit(sB, 'chess:leave');
+    await closed;
+    const late = await emit(sA, 'chess:rematch');
+    assert.equal(late.ok, false);
+  });
+
+  await step('satranç: bağlantısı yenilenen oyuncu oyununa kaldığı yerden döner', async () => {
+    await emit(sA, 'chess:leave');
+    const r = await emit(sA, 'chess:create', { bet: 500, visibility: 'private' });
+    await emit(sB, 'chess:join', { code: r.table.code });
+    const t = T.activeTableOf(A);
+    const extra = await connect(tokens.A, 'chess');
+    const back = await emit(extra, 'chess:hello');
+    assert.equal(back.table.id, t.id); assert.equal(back.table.status, 'playing'); assert.equal(back.table.game.plies, 0);
+    extra.close();
+    await wait(80);
+    assert.equal(t.status, 'playing');
+    await emit(sA, 'chess:resign');
   });
 
   await step('satranç: açık masa lobide görünür, hızlı eşleşme aynı bahisli masaya oturtur', async () => {

@@ -61,7 +61,8 @@ function createDevAuth() {
       if (!u) { const e = new Error('auth/argument-error'); e.code = 'auth/argument-error'; throw e; }
       if (u.disabled) { const e = new Error('auth/user-disabled'); e.code = 'auth/user-disabled'; throw e; }
       const now = Math.floor(Date.now() / 1000);
-      return { uid: u.uid, user_id: u.uid, email: u.email, email_verified: !!u.emailVerified, iat: now, auth_time: now, exp: now + 3600, firebase: { sign_in_provider: 'password' } };
+      const issued = Math.floor(Number(String(tok).split(':')[4] || 0) / 1000) || now; // giriş anı (varsa): oturum kapatma testleri için
+      return { uid: u.uid, user_id: u.uid, email: u.email, email_verified: !!u.emailVerified, iat: issued, auth_time: issued, exp: now + 3600, firebase: { sign_in_provider: 'password' } };
     },
     async getUser(uid) {
       const u = users.get(uid);

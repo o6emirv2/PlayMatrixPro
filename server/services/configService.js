@@ -161,7 +161,12 @@ const clampInt = (v, min, max, d) => { const n = Math.trunc(Number(v)); return N
 const clampNum = (v, min, max, d, dec = 2) => { const n = Number(v); if (!Number.isFinite(n)) return d; const f = 10 ** dec; return Math.round(Math.min(max, Math.max(min, n)) * f) / f; };
 const text = (v, max, d = '') => (typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, max) : d);
 const bool = (v, d) => (typeof v === 'boolean' ? v : d);
-const url = (v, d = '') => { const t = text(v, 300, d); return !t || /^https:\/\/[^\s<>"']+$/i.test(t) || /^mailto:[^\s<>"']+$/i.test(t) ? t : d; };
+/** "t.me/playmatrix" gibi yazılan adresin başına https:// ekler. */
+const withScheme = (t) => (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(t) ? `https://${t}` : t);
+const url = (v, d = '') => { const t = withScheme(text(v, 300, d)); return !t || /^https:\/\/[^\s<>"']+$/i.test(t) || /^mailto:[^\s<>"']+$/i.test(t) ? t : d; };
+/** Dış bağlantı ya da site içi yol (ör. /games/crash/). */
+const isPath = (t) => /^\/(?!\/)[\w\-./?=&#%]*$/.test(t);
+const link = (v) => { const t = text(v, 300); return isPath(t) ? t : url(t); };
 
 function sanitizeBot(input, defaults, kind) {
   const b = isObj(input) ? input : {};
@@ -230,7 +235,7 @@ function sanitize(input) {
     announcement: {
       enabled: bool(c.home.announcement?.enabled, false),
       text: text(c.home.announcement?.text, 220),
-      link: url(c.home.announcement?.link),
+      link: link(c.home.announcement?.link),
       tone: ['info', 'gold', 'danger'].includes(c.home.announcement?.tone) ? c.home.announcement.tone : 'info'
     },
     heroTitle: text(c.home.heroTitle, 80, D.home.heroTitle) || D.home.heroTitle,
@@ -313,8 +318,33 @@ function sanitize(input) {
   return out;
 }
 
+/**
+ * Yönetici kaydından önce: temizleme sırasında sessizce değişecek ya da düşecek değerleri açıkça söyler.
+ * Sorun yoksa boş metin döner. next: güncel ayarlarla birleştirilmiş taslak.
+ */
+function explain(patch, current) {
+  const next = deepMerge(current, patch);
+  const home = patch.home || {};
+  if (home.announcement) {
+    const a = next.home.announcement;
+    if (a.enabled && !text(a.text, 220)) return 'Duyuru çubuğu açık ama metni boş. Metin yaz ya da çubuğu kapat.';
+    if (text(a.link, 300) && !link(a.link)) return 'Duyuru bağlantısı https:// ile ya da site içi bir yolla (ör. /games/crash/) başlamalı.';
+  }
+  if (home.contact) for (const [key, name] of [['telegram', 'Telegram'], ['instagram', 'Instagram'], ['tiktok', 'TikTok']]) if (text(next.home.contact[key], 300) && !url(next.home.contact[key])) return `${name} bağlantısı geçersiz. https:// ile başlayan tam adresi yaz.`;
+  if (home.contact && text(next.home.contact.email, 120) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(next.home.contact.email, 120))) return 'İletişim e-postası geçersiz.';
+  if (patch.wheel?.segments) {
+    const ok = (Array.isArray(next.wheel.segments) ? next.wheel.segments : []).filter((s) => Number(s?.amount) >= 1 && Number(s?.weight) > 0).length;
+    if (ok < 4) return "Çarkta ödülü ve ağırlığı 0'dan büyük en az 4 dilim olmalı.";
+  }
+  const crash = patch.games?.crash;
+  if (crash?.riskTable && !(Array.isArray(crash.riskTable) && crash.riskTable.some((r) => Number(r?.weight) > 0))) return "Risk tablosunda ağırlığı 0'dan büyük en az bir satır olmalı.";
+  if (crash?.riskTable?.some?.((r) => Number(r?.max) < Number(r?.min))) return 'Risk tablosunda "en çok" değeri "en az" değerinden küçük olamaz.';
+  for (const g of ['crash', 'chess', 'pisti']) if ((patch.games?.[g]?.minBet !== undefined || patch.games?.[g]?.maxBet !== undefined) && Number(next.games[g].minBet) > Number(next.games[g].maxBet)) return 'En düşük bahis, en yüksek bahisten büyük olamaz.';
+  return '';
+}
+
 class ConfigService extends EventEmitter {
-  constructor() { super(); this.current = sanitize({}); this.loaded = false; this.updatedAt = 0; }
+  constructor() { super(); this.current = sanitize({}); this.loaded = false; this.updatedAt = 0; this.chain = Promise.resolve(); }
 
   async load() {
     const { db } = fb.get();
@@ -331,8 +361,20 @@ class ConfigService extends EventEmitter {
 
   get() { return this.current; }
 
-  /** patch: kısmi ayar nesnesi. Diziler bütün olarak değiştirilir. */
-  async update(patch, actor = {}) {
+  /**
+   * patch: kısmi ayar nesnesi ya da (güncel ayarlar) => patch fonksiyonu; null dönerse yazılmaz.
+   * Diziler bütün olarak değiştirilir. Güncellemeler sıraya alınır: aynı anda gelen iki kayıt
+   * (ör. yönetici kaydı ile Crash kuyruğunun ilerlemesi) birbirini ezmez.
+   */
+  update(patch, actor = {}) {
+    const run = this.chain.then(() => this.apply(patch, actor));
+    this.chain = run.catch(() => null);
+    return run;
+  }
+
+  async apply(input, actor) {
+    const patch = typeof input === 'function' ? input(this.current) : input;
+    if (!patch) return this.current;
     const next = sanitize(deepMerge(this.current, patch));
     const { db } = fb.get();
     const updatedAt = Date.now();
@@ -419,4 +461,4 @@ class ConfigService extends EventEmitter {
 }
 
 const configService = new ConfigService();
-module.exports = { configService, DEFAULTS, sanitize, BOT_LEVELS, BOT_MODES, BOT_LABELS, THEMES };
+module.exports = { configService, DEFAULTS, sanitize, explain, BOT_LEVELS, BOT_MODES, BOT_LABELS, THEMES };

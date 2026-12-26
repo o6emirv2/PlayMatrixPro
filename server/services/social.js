@@ -22,6 +22,7 @@ events.setMaxListeners(50);
 const MAX_FRIENDS = 200;
 const MAX_PENDING_OUT = 50;
 const GLOBAL_BUFFER = 120;
+const DM_PAGE = 40;
 const friendCache = new TtlMap({ ttlMs: 60000, max: 20000 });
 const invites = new TtlMap({ ttlMs: 120000, max: 5000 });
 const lastMessageAt = new Map();
@@ -203,6 +204,21 @@ async function search(uid, query) {
   });
 }
 
+/** Oyuncu kartındaki düğmeler için iki oyuncu arasındaki durum. */
+async function relation(uid, otherUid) {
+  V.uid(otherUid);
+  if (uid === otherUid) return { relation: 'self', blocked: false, canMessage: false };
+  const [me, target, docs] = await Promise.all([requireActiveUser(uid), users.getUser(otherUid), friendDocs(uid)]);
+  if (!target) throw fail(404, 'NOT_FOUND', 'Oyuncu bulunamadı.');
+  const d = docs.find((x) => x.members.includes(otherUid));
+  const canMessage = await canDM(me, target).then(() => true, () => false);
+  return {
+    relation: !d ? 'none' : d.status === 'accepted' ? 'friend' : d.requester === uid ? 'outgoing' : 'incoming',
+    blocked: (me.blocked || []).includes(otherUid),
+    canMessage
+  };
+}
+
 /* ------------------------------ Genel sohbet ------------------------------ */
 async function loadGlobal() {
   try {
@@ -278,7 +294,24 @@ async function canDM(me, target) {
   return true;
 }
 
-async function sendDM(uid, peerUid, rawText) {
+/** Aynı istemci numarasıyla (cid) gelen mesaj bir kez yazılır: kopan bağlantıda "tekrar dene" mesajı çoğaltmaz. */
+const sentByCid = new Map();
+const CID_TTL_MS = 10 * 60 * 1000;
+function sendDM(uid, peerUid, rawText, cid = '') {
+  const id = String(cid || '').replace(/[^\w-]/g, '').slice(0, 40);
+  if (!id) return writeDM(uid, peerUid, rawText);
+  const key = `${uid}:${id}`;
+  const known = sentByCid.get(key);
+  if (known) return known.job;
+  const now = Date.now();
+  if (sentByCid.size > 500) for (const [k, v] of sentByCid) if (now - v.at > CID_TTL_MS) sentByCid.delete(k);
+  const job = writeDM(uid, peerUid, rawText, id);
+  sentByCid.set(key, { at: now, job });
+  job.catch(() => sentByCid.delete(key)); // reddedilen mesaj yeniden denenebilir
+  return job;
+}
+
+async function writeDM(uid, peerUid, rawText, cid = '') {
   V.uid(peerUid);
   if (peerUid === uid) throw fail(400, 'VALIDATION');
   if (!dmMinuteLimiter(uid)) throw fail(429, 'RATE_LIMITED');
@@ -304,26 +337,30 @@ async function sendDM(uid, peerUid, rawText) {
   }, { merge: true });
   await batch.commit();
   const item = { id: msgRef.id, threadId, ...msg };
-  events.emit('dm:new', { item, from: profileLite(me) });
+  events.emit('dm:new', { item, from: profileLite(me), cid });
   return item;
 }
 
+/** peerUnread: karşı tarafın henüz görmediği mesaj sayısı; note: yazmak mümkün değilse nedeni. */
 async function dmHistory(uid, peerUid, before = 0) {
   V.uid(peerUid);
   const threadRef = db().collection('dmThreads').doc(pairId(uid, peerUid));
   let q = threadRef.collection('messages').orderBy('at', 'desc');
   if (before) q = q.startAfter(Number(before));
-  const snap = await q.limit(40).get();
+  const [snap, thread, me, peer] = await Promise.all([q.limit(DM_PAGE).get(), threadRef.get(), users.getUser(uid), users.getUser(peerUid)]);
   const cutoff = Date.now() - configService.get().chat.dmRetentionDays * 86400000;
   const items = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.at >= cutoff).reverse();
-  threadRef.update({ [`unread.${uid}`]: 0 }).catch(() => null);
+  const unread = (thread.exists && thread.data().unread) || {};
+  if (Number(unread[uid] || 0) > 0) markDMRead(uid, peerUid).catch(() => null);
+  let note = '';
+  try { await canDM(me, peer); if (users.isMuted(me)) note = 'Mesaj yetkin şu an kısıtlı.'; } catch (error) { note = error.status ? error.message : ''; }
   // süresi dolmuş mesajları fırsat buldukça temizle
   if (snap.size && snap.docs.some((d) => d.data().at < cutoff)) {
     const batch = db().batch();
     snap.docs.filter((d) => d.data().at < cutoff).forEach((d) => batch.delete(d.ref));
     batch.commit().catch(() => null);
   }
-  return { items, hasMore: snap.size === 40 };
+  return { items, hasMore: snap.size === DM_PAGE && items.length === snap.size, peerUnread: Number(unread[peerUid] || 0), note };
 }
 
 async function dmThreads(uid) {
@@ -343,6 +380,7 @@ async function dmThreads(uid) {
 async function markDMRead(uid, peerUid) {
   V.uid(peerUid);
   await db().collection('dmThreads').doc(pairId(uid, peerUid)).update({ [`unread.${uid}`]: 0 }).catch(() => null);
+  events.emit('dm:read', { uid, peerUid });
   return true;
 }
 
@@ -371,17 +409,32 @@ async function report(uid, input) {
     if (m) doc.text = m.text;
   }
   await db().collection('reports').add(doc);
+  touchReports();
   events.emit('report', doc);
   return true;
 }
 
+/** Şikâyet listesi de destek talepleri gibi kısa süre bellekte tutulur; yeni şikâyet ve karar önbelleği sıfırlar. */
+const REPORT_CACHE_MS = 60000;
+let reportCache = null;
+let reportVersion = 0;
+function touchReports() { reportCache = null; reportVersion += 1; }
 async function listReports(status = 'open', limit = 100) {
-  const snap = await db().collection('reports').orderBy('at', 'desc').limit(300).get();
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => status === 'all' || r.status === status).slice(0, limit);
+  let rows = reportCache && Date.now() - reportCache.at < REPORT_CACHE_MS ? reportCache.rows : null;
+  if (!rows) {
+    const v = reportVersion;
+    const snap = await db().collection('reports').orderBy('at', 'desc').limit(300).get();
+    rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (v === reportVersion) reportCache = { at: Date.now(), rows };
+  }
+  return rows.filter((r) => status === 'all' || r.status === status).slice(0, limit);
 }
 
-async function resolveReport(id, actor, note = '') {
-  await db().collection('reports').doc(String(id)).update({ status: 'resolved', resolvedAt: Date.now(), resolvedBy: { uid: actor.uid, email: actor.email }, note: V.cleanText(note, 200) });
+async function resolveReport(id, actor, action, note = '') {
+  const ref = db().collection('reports').doc(String(id));
+  if (!(await ref.get()).exists) throw fail(404, 'NOT_FOUND', 'Şikâyet bulunamadı.');
+  await ref.update({ status: 'resolved', resolvedAt: Date.now(), resolvedBy: { uid: actor.uid, email: actor.email }, action, note: V.cleanText(note, 200) });
+  touchReports();
   return true;
 }
 
@@ -403,6 +456,9 @@ async function sendInvite(uid, input) {
   notifications.ephemeral(targetUid, { type: 'invite', title: `${gameName} daveti`, body: `${me.username} seni ${invite.bet ? `${invite.bet.toLocaleString('tr-TR')} MC bahisli ` : ''}bir ${gameName} masasına çağırıyor.`, link: `/games/${game}/?join=${roomCode}`, data: { inviteId: id, game, roomCode, bet: invite.bet, from: invite.from, expiresAt: invite.expiresAt } });
   return invite;
 }
+
+/** Oyuncuya gelen, süresi dolmamış davetler (bildirimi kaçıran Sosyal Merkez'den katılabilsin). */
+function pendingInvites(uid) { return invites.values().filter((i) => i.to === uid).sort((a, b) => b.at - a.at); }
 
 function respondInvite(uid, inviteId, accept) {
   const invite = invites.get(String(inviteId || ''));
@@ -443,8 +499,8 @@ function startMaintenance() {
 }
 
 module.exports = {
-  events, listFriends, friendUids, areFriends, sendRequest, respondRequest, removeFriend, block, unblock, blockedList, search,
+  events, listFriends, friendUids, areFriends, relation, sendRequest, respondRequest, removeFriend, block, unblock, blockedList, search,
   loadGlobal, globalHistory, sendGlobal, deleteGlobal, clearGlobal,
   sendDM, dmHistory, dmThreads, markDMRead, unreadDMCount, report, listReports, resolveReport,
-  sendInvite, respondInvite, startMaintenance, invalidateFriends, isBlockedBetween, profileLite
+  sendInvite, respondInvite, pendingInvites, startMaintenance, invalidateFriends, isBlockedBetween, profileLite
 };

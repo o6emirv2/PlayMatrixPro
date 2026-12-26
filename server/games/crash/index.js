@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { fail } = require('../../lib/errors');
 const V = require('../../lib/validate');
+const { floorSafe, floor2 } = require('../../lib/money');
 const log = require('../../lib/logger').child('crash');
 const fb = require('../../config/firebase');
 const economy = require('../../services/economy');
@@ -45,7 +46,7 @@ const st = {
 
 const cfg = () => configService.get().games.crash;
 const now = () => Date.now();
-const round2 = (n) => Math.floor(Number(n) * 100) / 100;
+const round2 = floor2;
 const multAt = (elapsedMs, speed) => Math.exp(GROWTH * speed * Math.max(0, elapsedMs));
 const timeFor = (m, speed) => Math.log(Math.max(1, m)) / (GROWTH * speed);
 const rand01 = () => crypto.randomBytes(6).readUIntBE(0, 6) / 2 ** 48; // [0, 1)
@@ -70,13 +71,20 @@ function pickFromTable(rows, max) {
 }
 
 async function nextCrashPoint() {
+  if (Array.isArray(cfg().queue) && cfg().queue.length) {
+    let first = null;
+    try {
+      await configService.update((cur) => {
+        const queue = cur.games.crash.queue;
+        if (!queue.length) return null;
+        first = queue[0];
+        return { games: { crash: { queue: queue.slice(1) } } };
+      }, { uid: 'crash-engine' });
+    } catch (error) { log.error('Kuyruk güncellenemedi', error); }
+    if (first !== null) return { point: Math.min(cfg().maxMultiplier, Math.max(1, round2(first))), source: 'manual' };
+  }
   const c = cfg();
   const max = c.maxMultiplier;
-  if (Array.isArray(c.queue) && c.queue.length) {
-    const [first, ...rest] = c.queue;
-    try { await configService.update({ games: { crash: { queue: rest } } }, { uid: 'crash-engine' }); } catch (error) { log.error('Kuyruk güncellenemedi', error); }
-    return { point: Math.min(max, Math.max(1, round2(first))), source: 'manual' };
-  }
   if (c.mode === 'table') return { point: pickFromTable(c.riskTable, max), source: 'table' };
   return { point: pickFromEdge(c.houseEdge, max), source: 'edge' };
 }
@@ -117,6 +125,7 @@ function publicState(uid = '') {
     phase: st.phase,
     roundId: r?.id || '',
     countdownEndsAt: r?.countdownEndsAt || 0,
+    countdownMs: r?.countdownMs || c.countdownSec * 1000,
     startedAt: r?.startedAt || 0,
     crashPoint: st.phase === 'crashed' ? r?.crashPoint : null,
     capped: st.phase === 'crashed' ? !!r?.capped : false,
@@ -160,13 +169,14 @@ async function startBetting() {
     source,
     speed: c.speed,
     maxMultiplier: c.maxMultiplier,
+    countdownMs: c.countdownSec * 1000,
     countdownEndsAt: now() + c.countdownSec * 1000,
     startedAt: 0,
     crashedAt: 0,
     bets: new Map()
   };
   st.phase = 'betting';
-  room()?.emit('crash:round', { roundId: st.round.id, countdownEndsAt: st.round.countdownEndsAt, serverTime: now(), maxMultiplier: c.maxMultiplier });
+  room()?.emit('crash:round', { roundId: st.round.id, countdownEndsAt: st.round.countdownEndsAt, countdownMs: st.round.countdownMs, serverTime: now(), maxMultiplier: c.maxMultiplier, limits: { minBet: c.minBet, maxBet: c.maxBet, maxWinPerBet: c.maxWinPerBet } });
   emitPlayers(true);
   st.timers.next = setTimeout(startRunning, c.countdownSec * 1000);
   realtime.emitToAdmins('crash:admin', adminState());
@@ -183,9 +193,11 @@ function startRunning() {
   for (const bet of r.bets.values()) {
     if (bet.status !== 'active') continue;
     let target = bet.autoCashout || 0;
-    const capTarget = round2(maxWin / bet.amount);
-    if (capTarget >= 1.01 && (!target || capTarget < target)) target = capTarget;
-    if (target && (target < r.crashPoint || (r.capped && target <= r.crashPoint))) {
+    const capTarget = Math.max(1.01, round2(maxWin / bet.amount));
+    bet.capTarget = capTarget;
+    if (!target || capTarget < target) target = capTarget;
+    // Hedef, patlama noktasına eşitse çıkış geçerlidir: P(çarpan ≥ x) = (1 − avantaj) / x dağılımıyla birebir uyumlu
+    if (target && target <= r.crashPoint) {
       const t = setTimeout(() => cashoutBet(bet, target, 'auto'), timeFor(target, r.speed));
       st.timers.auto.set(bet.key, t);
     }
@@ -214,6 +226,7 @@ async function crash({ forced = false } = {}) {
       if (r.capped) { cashoutBet(bet, r.crashPoint, 'max'); continue; }
       bet.status = 'lost';
       bet.payout = 0;
+      countBet(bet);
       settle.push(bet);
     } else if (bet.status === 'pending') bet.lateRefund = true;
   }
@@ -223,10 +236,7 @@ async function crash({ forced = false } = {}) {
   emitPlayers(true);
   st.timers.next = setTimeout(startBetting, CRASHED_HOLD_MS);
   // kayıpları toplu sonuçlandır
-  const roundStats = { wagered: 0 };
-  for (const b of r.bets.values()) if (['active', 'cashed', 'lost'].includes(b.status)) roundStats.wagered += b.amount;
   st.stats.rounds += 1;
-  st.stats.wagered += roundStats.wagered;
   for (let i = 0; i < settle.length; i += 10) {
     await Promise.all(settle.slice(i, i + 10).map((bet) => settleWithRetry(bet, 0, 'loss')));
   }
@@ -249,17 +259,24 @@ async function settleWithRetry(bet, payout, outcome, attempt = 0) {
   }
 }
 
+/** Kasa toplamları bahis sonuçlanınca işlenir: tur sürerken de oran ve kasa neti doğru kalır, iptal edilen bahis sayılmaz. */
+function countBet(bet) {
+  st.stats.bets += 1;
+  st.stats.wagered += bet.amount;
+  st.stats.paid += bet.payout;
+}
+
 function cashoutBet(bet, multiplier, mode) {
   const r = st.round;
   if (!r || bet.roundId !== r.id || bet.status !== 'active') return null;
   const m = round2(multiplier);
   bet.status = 'cashed';
   bet.cashedAt = m;
-  bet.payout = Math.floor(bet.amount * m);
+  bet.payout = floorSafe(bet.amount * m);
   bet.cashMode = mode;
   clearTimeout(st.timers.auto.get(bet.key));
   st.timers.auto.delete(bet.key);
-  st.stats.paid += bet.payout;
+  countBet(bet);
   room()?.emit('crash:cashout', { roundId: r.id, uid: bet.uid, username: bet.username, slot: bet.slot, multiplier: m, payout: bet.payout, mode });
   emitPlayers();
   settleWithRetry(bet, bet.payout, 'win').then((res) => {
@@ -288,7 +305,7 @@ async function placeBet(uid, input) {
   if (!user) throw fail(403, 'PROFILE_REQUIRED');
   if (users.isBanned(user)) throw fail(403, 'ACCOUNT_BANNED');
   const lite = users.publicProfile(user);
-  const bet = { key, roundId: r.id, uid, slot, amount, autoCashout, username: lite.username, avatar: lite.avatar, frame: lite.frame, level: lite.level, stakeId: `crash_${r.id}_${uid}_${slot}`, status: 'pending', placedAt: now(), payout: 0 };
+  const bet = { key, roundId: r.id, uid, slot, amount, autoCashout, username: lite.username, avatar: lite.avatar, frame: lite.frame, level: lite.level, stakeId: `crash_${r.id}_${uid}_${slot}_${crypto.randomBytes(3).toString('hex')}`, status: 'pending', placedAt: now(), payout: 0 };
   r.bets.set(key, bet);
   let res;
   try {
@@ -305,7 +322,6 @@ async function placeBet(uid, input) {
     throw fail(409, 'CONFLICT', 'Tur başladığı için bahsin iade edildi. Sonraki tura tekrar dene.');
   }
   bet.status = 'active';
-  st.stats.bets += 1;
   emitPlayers();
   return { bet: { ...publicBet(bet), autoCashout }, balance: res.balance };
 }
@@ -329,8 +345,9 @@ function cashout(uid, input) {
   const slot = Number(input.slot);
   const bet = r.bets.get(`${uid}:${slot}`);
   if (!bet || bet.status !== 'active') throw fail(409, 'CONFLICT', bet?.status === 'cashed' ? 'Bu bahiste zaten çıkış aldın.' : 'Aktif bahsin yok.');
-  const m = round2(multAt(now() - r.startedAt, r.speed));
-  if (m >= r.crashPoint) throw fail(409, 'CONFLICT', 'Geç kaldın, tur patladı.');
+  const live = round2(multAt(now() - r.startedAt, r.speed));
+  if (live >= r.crashPoint) throw fail(409, 'CONFLICT', 'Geç kaldın, tur patladı.');
+  const m = Math.min(live, bet.capTarget || live); // bahis başı en yüksek kazanç sınırı elle çıkışta da geçerlidir
   const cashed = cashoutBet(bet, Math.max(1, m), 'manual');
   return { multiplier: cashed.cashedAt, payout: cashed.payout };
 }
@@ -344,7 +361,7 @@ function adminState() {
     phase: st.phase,
     paused: st.paused,
     pauseRequested: st.pauseRequested,
-    round: r ? { id: r.id, crashPoint: r.crashPoint, capped: r.capped, source: r.source, countdownEndsAt: r.countdownEndsAt, startedAt: r.startedAt, speed: r.speed, currentMultiplier: st.phase === 'running' ? round2(multAt(now() - r.startedAt, r.speed)) : null } : null,
+    round: r ? { id: r.id, crashPoint: r.crashPoint, capped: r.capped, source: r.source, countdownEndsAt: r.countdownEndsAt, countdownMs: r.countdownMs, startedAt: r.startedAt, speed: r.speed, currentMultiplier: st.phase === 'running' ? round2(multAt(now() - r.startedAt, r.speed)) : null } : null,
     bets: r ? [...r.bets.values()].map((b) => ({ ...publicBet(b), autoCashout: b.autoCashout })) : [],
     queue: c.queue,
     mode: c.mode,
@@ -376,6 +393,7 @@ function setNextPoint(point) {
 
 function pause() { st.pauseRequested = true; if (st.phase === 'idle') st.paused = true; return adminState(); }
 function resume() {
+  if (!gameAvailable()) throw fail(409, 'CONFLICT', 'Crash şu an kapalı ya da bakımda. Önce oyunu aç, sonra devam ettir.');
   st.pauseRequested = false;
   if (st.phase === 'paused' || st.phase === 'idle') startBetting();
   return adminState();

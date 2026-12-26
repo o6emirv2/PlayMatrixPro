@@ -17,6 +17,23 @@ const MAX_OPEN = 3;
 function db() { const s = fb.get(); if (!s.db) throw fail(503, 'SERVICE_UNAVAILABLE'); return s.db; }
 const col = () => db().collection('supportTickets');
 
+/**
+ * Yönetim panelinin talep listesi kısa süre bellekte tutulur: panel açıkken her yenilemede yüzlerce belge
+ * okunup Firestore kotası tükenmesin. Her yeni talep, yanıt ve durum değişikliği önbelleği sıfırlar.
+ */
+const CACHE_MS = 60000;
+let cache = null;
+let version = 0;
+function touch() { cache = null; version += 1; }
+async function recentTickets() {
+  if (cache && Date.now() - cache.at < CACHE_MS) return cache.rows;
+  const v = version;
+  const snap = await col().orderBy('updatedAt', 'desc').limit(300).get();
+  const rows = snap.docs.map(view);
+  if (v === version) cache = { at: Date.now(), rows };
+  return rows;
+}
+
 const view = (doc) => { const d = doc.data ? { id: doc.id, ...doc.data() } : doc; return { id: d.id, uid: d.uid, username: d.username, email: d.email, subject: d.subject, category: d.category, status: d.status, messages: d.messages || [], createdAt: d.createdAt, updatedAt: d.updatedAt, lastFrom: d.lastFrom, unreadForUser: !!d.unreadForUser }; };
 
 async function create(uid, input) {
@@ -31,6 +48,7 @@ async function create(uid, input) {
   const now = Date.now();
   const doc = { uid, username: user.username, email: user.email || '', subject, category, status: 'open', messages: [{ from: 'user', text: message, at: now }], createdAt: now, updatedAt: now, lastFrom: 'user', unreadForUser: false };
   const ref = await col().add(doc);
+  touch();
   events.emit('ticket', { id: ref.id, subject, uid });
   return view({ id: ref.id, ...doc });
 }
@@ -56,7 +74,9 @@ async function reply(uid, id, text, { admin = null } = {}) {
     tx.update(ref, patch);
     ticket = view({ id: snap.id, ...d, ...patch });
   });
+  touch();
   if (admin) notifications.push(ticket.uid, { type: 'support', title: 'Destek talebin yanıtlandı', body: `"${ticket.subject}" talebine yeni bir yanıt var.`, link: `/?panel=support&ticket=${ticket.id}` }).catch(() => null);
+  else events.emit('ticket', { id: ticket.id, subject: ticket.subject, uid, reply: true });
   return ticket;
 }
 
@@ -72,13 +92,27 @@ async function setStatus(id, status, actor, uid = null) {
   const snap = await ref.get();
   if (!snap.exists || (uid && snap.data().uid !== uid)) throw fail(404, 'NOT_FOUND', 'Talep bulunamadı.');
   const next = V.oneOf(status, ['open', 'answered', 'closed'], { field: 'Durum' });
-  await ref.update({ status: next, updatedAt: Date.now(), closedBy: next === 'closed' ? (actor?.email || 'user') : null });
-  return view({ id: snap.id, ...snap.data(), status: next });
+  const updatedAt = Date.now();
+  await ref.update({ status: next, updatedAt, closedBy: next === 'closed' ? (actor?.email || 'user') : null });
+  touch();
+  return view({ id: snap.id, ...snap.data(), status: next, updatedAt });
 }
 
 async function listAll({ status = 'active', limit = 100 } = {}) {
-  const snap = await col().orderBy('updatedAt', 'desc').limit(300).get();
-  return snap.docs.map(view).filter((t) => status === 'all' || (status === 'active' ? t.status !== 'closed' : t.status === status)).slice(0, limit);
+  return (await recentTickets()).filter((t) => status === 'all' || (status === 'active' ? t.status !== 'closed' : t.status === status)).slice(0, limit);
 }
 
-module.exports = { events, CATEGORIES, create, listForUser, reply, markSeen, setStatus, listAll };
+/** Tek talep (bildirimden ya da kullanıcı ayrıntısından doğrudan açmak için; kapalı talepler de gelir). */
+async function get(id) {
+  const snap = await col().doc(String(id).slice(0, 40)).get();
+  if (!snap.exists) throw fail(404, 'NOT_FOUND', 'Talep bulunamadı.');
+  return view(snap);
+}
+
+/** Bekleyen iş sayıları: yanıt bekleyen ve aktif talepler. */
+async function pending() {
+  const rows = (await recentTickets()).filter((t) => t.status !== 'closed');
+  return { open: rows.filter((t) => t.status === 'open').length, active: rows.length };
+}
+
+module.exports = { events, CATEGORIES, create, listForUser, reply, markSeen, setStatus, listAll, get, pending };

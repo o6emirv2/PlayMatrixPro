@@ -1,7 +1,7 @@
 /* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman textContent ile basılır (XSS koruması). */
 
 /* ?v=: simge seti değişince önbellekteki eski sprite yerine yenisi alınsın (servis çalışanı simgeleri önbellekten verir) */
-const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=5`;
+const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=6`;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** h('div', { class, on: { click }, data: {...}, attrs }, ...children) */
@@ -50,7 +50,10 @@ const nf = new Intl.NumberFormat('tr-TR');
 export const fmtNum = (n) => nf.format(Math.trunc(Number(n) || 0));
 export const fmtMC = (n) => `${fmtNum(n)} MC`;
 export function mc(n, cls = '') { return h('span', { class: `mc ${cls}`.trim() }, fmtNum(n)); }
-export const fmtMult = (m) => `${(Math.floor(Number(m || 1) * 100) / 100).toFixed(2).replace('.', ',')}x`;
+/** Aşağı yuvarlama (sunucudaki server/lib/money.js ile aynı): 1.15 * 100 = 114.99999… olduğundan küçük bir pay eklenir. */
+export const floorSafe = (n) => Math.floor(Number(n) + 1e-6);
+export const floor2 = (n) => floorSafe(Number(n) * 100) / 100;
+export const fmtMult = (m) => `${floor2(m || 1).toFixed(2).replace('.', ',')}x`;
 export const fmtPct = (p) => `%${(Math.round(Number(p || 0) * 10) / 10).toString().replace('.', ',')}`;
 
 export function timeAgo(ts) {

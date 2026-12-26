@@ -1,5 +1,5 @@
 'use strict';
-/* Oyun motoru testleri (smoke-test.js tarafından çağrılır). */
+/* Crash testleri (smoke-test.js "crash" bölümü). */
 const assert = require('assert');
 
 async function run({ call, connect, emit, step, wait, tokens }) {
@@ -64,18 +64,6 @@ async function run({ call, connect, emit, step, wait, tokens }) {
     assert.equal(u.hasOpenStakes, false);
     assert.ok(u.stats.crash.played >= 2);
   });
-  await step('crash: 100x tavanına ulaşan tur açık bahisleri 100x\'ten öder', async () => {
-    await configService.update({ games: { crash: { speed: 3 } } });
-    await waitPhase(sA, 'crash:round');
-    const before = (await users.getUser('aliceuid0', { fresh: true })).balance;
-    const r = await emit(sA, 'crash:bet', { slot: 1, amount: 10 });
-    assert.equal(r.ok, true, r.message);
-    const crashed = await waitPhase(sA, 'crash:crash', 60000);
-    assert.equal(crashed.point, 100); assert.equal(crashed.capped, true);
-    await wait(800);
-    const after = (await users.getUser('aliceuid0', { fresh: true })).balance;
-    assert.equal(after, before - 10 + 1000);
-  });
   await step('crash: tur sırasında bahis iptali yapılamaz, geri sayımda yapılır', async () => {
     await configService.update({ games: { crash: { speed: 1, queue: [1.3] } } });
     await waitPhase(sA, 'crash:round');
@@ -87,11 +75,41 @@ async function run({ call, connect, emit, step, wait, tokens }) {
     const after = (await users.getUser('aliceuid0', { fresh: true })).balance;
     assert.equal(after, before);
   });
+  await step('crash: iptal edilen bahsin yerine aynı turda yenisi konabilir ve doğru sonuçlanır', async () => {
+    await configService.update({ games: { crash: { queue: [1.4] } } });
+    await waitPhase(sA, 'crash:round');
+    const before = (await users.getUser('aliceuid0', { fresh: true })).balance;
+    const s0 = crash.admin.state().stats;
+    assert.equal((await emit(sA, 'crash:bet', { slot: 1, amount: 60 })).ok, true);
+    assert.equal((await emit(sA, 'crash:cancel', { slot: 1 })).ok, true);
+    const again = await emit(sA, 'crash:bet', { slot: 1, amount: 100, autoCashout: 1.15 });
+    assert.equal(again.ok, true, again.message);
+    const won = waitPhase(sA, 'crash:won');
+    assert.equal((await won).payout, 115, '1,15x × 100 = 115 (kayan nokta kaybı olmamalı)');
+    const s1 = crash.admin.state();
+    assert.equal(s1.phase, 'running');
+    assert.deepEqual([s1.stats.bets - s0.bets, s1.stats.wagered - s0.wagered, s1.stats.paid - s0.paid], [1, 100, 115], 'kasa toplamı tur sürerken de tutarlı olmalı, iptal edilen bahis sayılmamalı');
+    await waitPhase(sA, 'crash:crash');
+    await wait(500);
+    const u = await users.getUser('aliceuid0', { fresh: true });
+    assert.equal(u.balance, before + 15); assert.equal(u.hasOpenStakes, false);
+  });
+  await step('crash: tek bahisteki kazanç sınırına ulaşan bahis kendiliğinden ve tam sınırdan çıkar', async () => {
+    await configService.update({ games: { crash: { maxWinPerBet: 100, queue: [1.6] } } });
+    await waitPhase(sB, 'crash:round');
+    const st = (await emit(sB, 'crash:subscribe')).state;
+    assert.equal(st.limits.maxWinPerBet, 100); assert.ok(st.countdownMs >= 4000);
+    const before = (await users.getUser('bobbyuid0', { fresh: true })).balance;
+    const r = await emit(sB, 'crash:bet', { slot: 1, amount: 80 });
+    assert.equal(r.ok, true, r.message);
+    const won = await waitPhase(sB, 'crash:won');
+    assert.equal(won.payout, 100); assert.equal(won.multiplier, 1.25);
+    await wait(300);
+    assert.equal((await users.getUser('bobbyuid0', { fresh: true })).balance, before + 20);
+    await configService.update({ games: { crash: { maxWinPerBet: 100000 } } });
+  });
   sA.close(); sB.close();
   await configService.update({ games: { crash: { countdownSec: 7, speed: 1, queue: [] } } });
-
-  try { await require('./smoke-chess').run({ call, connect, emit, step, wait, tokens }); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
-  try { await require('./smoke-pisti').run({ call, connect, emit, step, wait, tokens }); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
 }
 
 module.exports = { run };

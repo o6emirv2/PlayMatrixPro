@@ -199,8 +199,8 @@ class ChessTables extends TableManager {
       return mv;
     }
     this.armTimers(table);
+    this.maybeBot(table); // görünümden önce: istemci "Bot düşünüyor" durumunu bu gönderimde görür
     this.push(table);
-    this.maybeBot(table);
     return mv;
   }
 
@@ -235,7 +235,11 @@ class ChessTables extends TableManager {
     const params = table.bot.params;
     const repeat2 = [...s.positions].filter(([, n]) => n >= 2).map(([k]) => k);
     const fen = s.engine.fen();
-    aiPool.requestMove(fen, { ...params, repeat2 }).then((mv) => {
+    aiPool.requestMove(fen, { ...params, repeat2 }).catch((error) => {
+      log.error('Bot hatası, yedek hamle kullanılacak', error);
+      return null;
+    }).then((found) => {
+      const mv = found || this.anyMove(s);
       if (table.status !== 'playing' || s.plies !== ply) return;
       const remaining = s.plies >= 2 ? this.remaining(table, color) : FIRST_MOVE_MS;
       let think = Number(params.thinkMs || 1000) * (0.6 + Math.random() * 0.8);
@@ -248,10 +252,23 @@ class ChessTables extends TableManager {
         if (!mv) { log.warn('Bot hamle bulamadı', { table: table.id }); return; }
         if (this.checkFlag(table)) return;
         try { this.applyMove(table, color, mv); }
-        catch (error) { log.error('Bot hamlesi uygulanamadı', { table: table.id, error }); }
+        catch (error) {
+          // Geçersiz hamle gelirse oyun kilitlenmesin: kurallı herhangi bir hamleyle devam et
+          log.error('Bot hamlesi uygulanamadı', { table: table.id, error });
+          const alt = this.anyMove(s);
+          if (alt && table.status === 'playing' && s.plies === ply) { try { this.applyMove(table, color, alt); } catch (e) { log.error('Yedek bot hamlesi uygulanamadı', { table: table.id, error: e }); } }
+        }
       }, wait);
       s.timers.bot.unref?.();
     }).catch((error) => { s.botThinking = false; log.error('Bot hatası', error); });
+  }
+
+  /** Yapay zekâ yanıt vermezse kullanılacak kurallı bir hamle (önce taş alan). */
+  anyMove(s) {
+    const list = s.engine.moves();
+    if (!list.length) return null;
+    const m = list.find((x) => x.captured) || list[Math.floor(Math.random() * list.length)];
+    return { from: m.from, to: m.to, promotion: m.promotion };
   }
 
   botAcceptsDraw(table) {

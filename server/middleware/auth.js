@@ -50,13 +50,21 @@ async function requireAuth(req, _res, next) {
   next();
 }
 
+/**
+ * Oturum "tüm cihazlardan çık" ya da yönetici işlemiyle kapatıldı mı? Belirteç zamanı saniye çözünürlüğünde
+ * olduğu için aynı saniyede yeniden giriş yapan kullanıcı dışarıda kalmasın diye saniye bazında karşılaştırılır.
+ */
+function sessionRevoked(user, decoded) {
+  const revokedAt = Number(user?.status?.sessionsRevokedAt || 0);
+  return revokedAt > 0 && Number(decoded?.iat || 0) < Math.floor(revokedAt / 1000);
+}
+
 function checkUserStatus(user, decoded) {
   if (users.isBanned(user)) {
     const st = user.status || {};
     throw fail(403, 'ACCOUNT_BANNED', `Hesabın askıya alındı${st.banReason ? `: ${st.banReason}` : '.'}${st.banUntil ? ` Bitiş: ${new Date(st.banUntil).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}` : ''}`);
   }
-  const revokedAt = Number(user.status?.sessionsRevokedAt || 0);
-  if (revokedAt && Number(decoded.iat || 0) * 1000 < revokedAt) throw fail(401, 'AUTH_INVALID', 'Oturumun sonlandırıldı. Lütfen tekrar giriş yap.');
+  if (sessionRevoked(user, decoded)) throw fail(401, 'AUTH_INVALID', 'Oturumun sonlandırıldı. Lütfen tekrar giriş yap.');
 }
 
 async function requireUser(req, res, next) {
@@ -83,4 +91,4 @@ async function requireAdmin(req, _res, next) {
   next();
 }
 
-module.exports = { verifyToken, optionalAuth, requireAuth, requireUser, requireAdmin, checkUserStatus, bearer };
+module.exports = { verifyToken, optionalAuth, requireAuth, requireUser, requireAdmin, checkUserStatus, sessionRevoked, bearer };

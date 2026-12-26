@@ -164,7 +164,10 @@ async function start() {
   for (const g of games.load()) { try { await g.init?.(io, { dbReady: fb.dbReady() }); } catch (error) { log.error(`Oyun başlatılamadı: ${g.name}`, error); } }
   require('./server/services/metrics').start({ crashProfitFn: () => games.get('crash')?.admin?.state()?.stats?.houseProfit });
   // Önce portu aç (Render dağıtımı beklemesin), veri deposu arkada hazırlanır; o sırada API kısa bakım yanıtı verir.
-  await new Promise((resolve) => server.listen(env.port, resolve));
+  await new Promise((resolve, reject) => {
+    server.once('error', reject); // kapı doluysa sessizce asılı kalmak yerine açılış hata ile biter
+    server.listen(env.port, () => { server.off('error', reject); resolve(); });
+  });
   log.info(`PlayMatrix dinleniyor :${env.port}`, { env: env.nodeEnv, origins: env.allowedOrigins });
   await connectStorage();
   const st = fb.storageInfo();
