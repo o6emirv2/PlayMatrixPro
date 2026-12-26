@@ -1,14 +1,14 @@
 /* Oyun sayfaları ortak kabuğu: üst çubuk, bakiye/seviye, bağlantı durumu, ses, kurallar. */
-import { h, icon, qs, fmtNum } from '../core/dom.js?v=8';
-import { boot, openSocialCenter } from '../core/app.js?v=8';
-import { state, on } from '../core/store.js?v=8';
-import { onStatus } from '../core/socket.js?v=8';
-import { openModal, openMenu, toast } from '../core/ui.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { updateWallet } from '../core/appshell.js?v=8';
-import { celebrate } from '../core/fx.js?v=8';
-import { loginUrl } from '../core/gate.js?v=8';
-import { startIntro } from './intro.js?v=8';
+import { h, icon, qs, fmtNum } from '../core/dom.js?v=9';
+import { boot, openSocialCenter } from '../core/app.js?v=9';
+import { state, on } from '../core/store.js?v=9';
+import { onStatus } from '../core/socket.js?v=9';
+import { openModal, openMenu, toast } from '../core/ui.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { updateWallet } from '../core/appshell.js?v=9';
+import { celebrate } from '../core/fx.js?v=9';
+import { loginUrl } from '../core/gate.js?v=9';
+import { startIntro } from './intro.js?v=9';
 
 const TITLES = { blackjack: 'ONE BlackJack', crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 const ICONS = { crash: 'rocket', chess: 'chess-knight', pisti: 'suit-spade' };

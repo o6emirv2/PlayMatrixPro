@@ -1,8 +1,8 @@
 /* Yönetim paneli: komut paleti (Ctrl/⌘ + K ya da /) ve klavye kısayolları (G ardından harf, ? yardım). */
-import { h, icon, fmtNum } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { avatar, openModal, toast } from '../core/ui.js?v=8';
-import { saveVisible } from './kit.js?v=8';
+import { h, icon, fmtNum } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { avatar, openModal, toast } from '../core/ui.js?v=9';
+import { saveVisible } from './kit.js?v=9';
 
 const fold = (s) => s.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');

@@ -1,8 +1,8 @@
 /* Oyuncular arası ortak akışlar: arkadaşlık, engelleme, bildirme ve oyun daveti. Oyuncu kartı ile Sosyal Merkez birlikte kullanır. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { state, emit } from '../core/store.js?v=8';
-import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=8';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { state, emit } from '../core/store.js?v=9';
+import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=9';
 
 export const isBlocked = (uid) => (state.profile?.blocked || []).includes(uid);
 function setBlocked(uid, on) {

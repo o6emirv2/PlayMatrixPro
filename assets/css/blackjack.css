@@ -8,7 +8,7 @@
 
 .bj { position: fixed; inset: 0; display: flex; flex-direction: column; color: #fff; background: linear-gradient(180deg, #16171C 0%, #121318 55%, #0B0C10 100%); user-select: none; -webkit-user-select: none; }
 .bj-view { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; contain: layout paint; }
-.bj-ctl { position: relative; z-index: 2; flex: none; display: grid; gap: 6px; padding: 0 max(10px, env(safe-area-inset-right, 0px)) calc(8px + var(--safe-b)) max(10px, env(safe-area-inset-left, 0px)); }
+.bj-ctl { position: relative; z-index: 2; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0 max(10px, env(safe-area-inset-right, 0px)) calc(8px + var(--safe-b)) max(10px, env(safe-area-inset-left, 0px)); }
 .bj-side { display: none; }
 
 /* ---------- Yayın görüntüsü ---------- */
@@ -47,6 +47,8 @@
 .bj-cards { display: flex; }
 .bj-cards > .pc { transform: translateY(calc(var(--i, 0) * var(--rise, 0px))); }
 .bj-cards > .pc + .pc { margin-left: calc(var(--card-w) * -.56); box-shadow: inset 0 0 0 1px rgba(56, 44, 22, .2), -3px 1px 7px -1px rgba(0, 0, 0, .55); }
+/* Telefonda krupiyenin uzun eli yüzünü kapatmasın: beşinci karttan sonra kartlar sıklaşır */
+@media (max-width: 759px), (max-height: 520px) { .bj-house .bj-cards:has(> :nth-child(5)) > .pc + .pc { margin-left: calc(var(--card-w) * -.71); } }
 .bj-cards > .is-in { animation: bjIn .3s cubic-bezier(.2, .9, .3, 1.1) backwards; }
 @keyframes bjIn { from { opacity: 0; transform: translate(14px, -30px) rotate(7deg) scale(.82); } }
 .bj-cards > .is-turn { animation: bjTurn .34s ease-out backwards; }
@@ -98,7 +100,7 @@
 
 /* ---------- Bahis alanları ---------- */
 .bj-spots { display: flex; justify-content: center; align-items: flex-start; gap: 5px; height: 82px; padding-top: 2px; }
-.bj-spot { position: relative; flex: none; display: grid; place-items: center; width: 62px; height: 46px; border-radius: 50%; color: rgba(255, 255, 255, .5); background: radial-gradient(closest-side, rgba(255, 255, 255, .05), rgba(255, 255, 255, .015)); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .16), inset 0 0 0 5px rgba(0, 0, 0, .25); transition: color .25s, box-shadow .25s, background-color .25s, transform .14s; }
+.bj-spot { position: relative; flex: 0 1 auto; min-width: 0; display: grid; place-items: center; width: 62px; height: 46px; border-radius: 50%; color: rgba(255, 255, 255, .5); background: radial-gradient(closest-side, rgba(255, 255, 255, .05), rgba(255, 255, 255, .015)); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .16), inset 0 0 0 5px rgba(0, 0, 0, .25); transition: color .25s, box-shadow .25s, background-color .25s, transform .14s; }
 .bj-spot:nth-child(2), .bj-spot:nth-child(4) { margin-top: 9px; }
 .bj-spot[data-k='main'] { width: 88px; height: 62px; margin-top: 14px; }
 .bj-spot-face { display: grid; justify-items: center; font-size: 9.5px; font-weight: 850; line-height: 1.12; letter-spacing: .02em; text-align: center; transition: transform .2s, color .2s; }
@@ -237,9 +239,19 @@
   .bj-chips .cchip { width: 44px; height: 44px; }
   .bj-btn { height: 42px; }
   .bj-say { display: none; }
-  .bj-hands { --card-w: 50px; bottom: 10px; }
+  .bj-hands { --card-w: 50px; bottom: 21px; }
   .bj-house { --card-w: 40px; }
-  .bj-banner { bottom: 104px; }
+  .bj-banner { bottom: 114px; }
+}
+@media (max-height: 600px) and (orientation: portrait) {
+  .bj-pop { padding: 6px 20px 7px; }
+  .bj-pop strong { font-size: 13.5px; }
+  .bj-pop b { font-size: 21px; }
+  .bj-banner { bottom: 102px; }
+}
+@media (max-width: 380px) {
+  .bj-spots { gap: 4px; }
+  .bj-spot.is-set .bj-spot-face { font-size: 8.5px; letter-spacing: 0; }
 }
 @media (max-width: 350px) {
   .bj-spots { gap: 2px; }
@@ -314,6 +326,15 @@
   .bj-hand > .bj-total { margin-bottom: 18px; }
   .bj-house { --card-w: 40px; }
   .bj-banner { bottom: 92px; }
+}
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 640px) {
+  .bj-ctl { width: 50vw; }
+  .bj-house { --card-w: 30px; }
+  .bj-chips { gap: 5px; }
+  .bj-chips .cchip { width: 38px; height: 38px; }
+  .bj-moves { gap: 5px; }
+  .bj-move { padding: 0 2px; font-size: 11px; }
+  .bj-btn > span:not(.dot) { font-size: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

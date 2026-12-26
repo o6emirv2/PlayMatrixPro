@@ -1,13 +1,13 @@
 /* Pişti masası: puan havuzu çubuğu, deri kenarlı çuha masa, desteden dağıtılan kartlar, alınan kart yığınları, pişti kutlaması ve hamle süresi.
    İki kişide rakip karşımda; dört kişide eşim karşımda, rakipler sağımda ve solumda oturur.
    Kart tıklanır tıklanmaz masaya uçar; sunucunun yanıtı geldiğinde animasyon kaldığı yerden sürer. */
-import { h, icon, prefersReducedMotion, replace } from '../core/dom.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { toast } from '../core/ui.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { confetti, celebrate } from '../core/fx.js?v=8';
-import { cardEl, backEl, cardName } from './cards.js?v=8';
-import { createTableClient, ruleText, reasonText, seatsOf, teamsOf } from './tables.js?v=8';
+import { h, icon, prefersReducedMotion, replace } from '../core/dom.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { toast } from '../core/ui.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { confetti, celebrate } from '../core/fx.js?v=9';
+import { cardEl, backEl, cardName } from './cards.js?v=9';
+import { createTableClient, ruleText, reasonText, seatsOf, teamsOf } from './tables.js?v=9';
 
 const rules = (c) => {
   const t = ruleText(c);

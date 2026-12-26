@@ -1,16 +1,16 @@
 /* ONE BlackJack istemcisi: canlı krupiyeli tek masa. Masayı sunucu yönetir; burada her adım krupiyenin hareketi,
    masadaki kartlar ve oyuncunun kendi eliyle gösterilir. Kart ekrana, krupiyenin elinden masaya değdiği an çıkar. */
-import { h, icon, qs, qsa, replace, fmtNum, fmtShort, clock, setText, prefersReducedMotion } from '../core/dom.js?v=8';
-import { state, on, setInGame } from '../core/store.js?v=8';
-import { onSocket, onStatus, request } from '../core/socket.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { toast, avatar, openModal, openMenu } from '../core/ui.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { celebrate, confetti } from '../core/fx.js?v=8';
-import { introDone, afterIntro } from './intro.js?v=8';
-import { initGame, commonMenu, paintDots } from './shell.js?v=8';
-import { cardEl, backEl, cardName } from './cards.js?v=8';
-import { dealer } from './dealer.js?v=8';
+import { h, icon, qs, qsa, replace, fmtNum, fmtShort, clock, setText, prefersReducedMotion } from '../core/dom.js?v=9';
+import { state, on, setInGame } from '../core/store.js?v=9';
+import { onSocket, onStatus, request } from '../core/socket.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { toast, avatar, openModal, openMenu } from '../core/ui.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { celebrate, confetti } from '../core/fx.js?v=9';
+import { introDone, afterIntro } from './intro.js?v=9';
+import { initGame, commonMenu, paintDots } from './shell.js?v=9';
+import { cardEl, backEl, cardName } from './cards.js?v=9';
+import { dealer } from './dealer.js?v=9';
 
 const SPOTS = [
   { k: 'bust', name: 'Bust Bonus', face: ['BUST', 'BONUS'] },
@@ -583,7 +583,9 @@ async function subscribe() {
   clearTimeout(subRetry);
   const res = await request('bj:subscribe');
   if (!res.ok) { subRetry = setTimeout(subscribe, 4000); return; }
-  const missed = G.me?.locked && !G.me.over && G.me.roundId !== res.table.roundId;
+  // Yarım bırakılan elin numarasına varıldıysa el sonuçlanmıştır; varılmadıysa sunucu yeniden başlamış, bahis iade edilmiştir
+  const left = G.me?.locked && !G.me.over && G.me.roundId !== res.table.roundId ? G.t.no : 0;
+  const missed = left && res.table.history[0]?.no >= left;
   G.online = true; G.pays = res.pays; G.t = res.table; G.me = res.me; G.players = res.players.players;
   bets = { ...blank(), ...res.me?.bets }; saved = { ...bets }; undo = [];
   setInGame(!!G.me?.locked && !G.me.over);

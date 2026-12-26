@@ -1,6 +1,6 @@
 /* PlayMatrix oyun kartları: 52'lik deste, köşe göstergeleri büyük ve okunaklı, sayı kartlarında gerçek işaret dizilimi.
    Vale, kız ve papaz figürleri Byron Knoll'un kamu malı "vector-playing-cards" destesinden gelir (telif hakkı yoktur). */
-import { h, icon } from '../core/dom.js?v=8';
+import { h, icon } from '../core/dom.js?v=9';
 
 const SUIT = {
   S: { icon: 'suit-spade', name: 'Maça', red: false },

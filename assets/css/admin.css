@@ -550,6 +550,7 @@ select.ad-input option { background: var(--bg-2); }
 .ad-order li { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 10px; border-radius: 14px; background: linear-gradient(100deg, rgb(var(--cg) / .15), rgba(255, 255, 255, .02) 60%); border: 1px solid rgb(var(--cg) / .2); }
 .ad-order li .ad-ico { color: var(--ci); background: linear-gradient(145deg, var(--c1), var(--c2)); }
 .ad-order b { font-weight: 700; }
+@media (max-width: 360px) { .ad-order .ad-chip { display: none; } }
 .ad-order-actions { display: flex; gap: 2px; margin-left: auto; }
 .ad-order-actions .icon-btn { width: 36px; height: 36px; border-radius: 10px; }
 .ad-themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

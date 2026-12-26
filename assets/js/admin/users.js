@@ -1,10 +1,10 @@
 /* Yönetim: oyuncu listesi ve oyuncu ayrıntısı (bakiye, seviye, yaptırımlar, profil, oyunlar, hareketler). */
-import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { toast, avatar, openModal } from '../core/ui.js?v=8';
-import { page, card, grid, stat, table, chip, empty, playerCell, mc, mult, when, ago, run, action, field, switchRow, csvButton, stamp } from './kit.js?v=8';
-import { signed, ledgerNote } from './economy.js?v=8';
+import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { toast, avatar, openModal } from '../core/ui.js?v=9';
+import { page, card, grid, stat, table, chip, empty, playerCell, mc, mult, when, ago, run, action, field, switchRow, csvButton, stamp } from './kit.js?v=9';
+import { signed, ledgerNote } from './economy.js?v=9';
 
 const SORTS = [['recent', 'Yeni kayıt'], ['active', 'Son görülen'], ['balance', 'Bakiye'], ['level', 'Seviye']];
 const FILTERS = [['', 'Tümü'], ['online', 'Çevrimiçi'], ['banned', 'Yasaklı'], ['muted', 'Susturulmuş'], ['unverified', 'Doğrulanmamış']];

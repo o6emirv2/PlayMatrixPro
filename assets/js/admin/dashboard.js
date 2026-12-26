@@ -1,13 +1,13 @@
 /* Yönetim: genel bakış. Her parça ayrı bir yuvada durur; 15 saniyelik yenilemede yalnızca verisi değişen yuva
    yeniden çizilir. Böylece kaydırma, ipucu ve canlı Crash sahnesi yerinden oynamaz, sayılar kaldığı yerden sayar. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { avatar } from '../core/ui.js?v=8';
-import { describe as describeFeedItem } from '../home/feed.js?v=8';
-import { mountLiveCrash } from '../home/livecrash.js?v=8';
-import { page, card, grid, stat, dbStat, table, chip, empty, playerCell, mc, pct, mult, when, duration } from './kit.js?v=8';
-import { chartCard, bucketize, clock, spark } from './charts.js?v=8';
-import { openPalette } from './palette.js?v=8';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { avatar } from '../core/ui.js?v=9';
+import { describe as describeFeedItem } from '../home/feed.js?v=9';
+import { mountLiveCrash } from '../home/livecrash.js?v=9';
+import { page, card, grid, stat, dbStat, table, chip, empty, playerCell, mc, pct, mult, when, duration } from './kit.js?v=9';
+import { chartCard, bucketize, clock, spark } from './charts.js?v=9';
+import { openPalette } from './palette.js?v=9';
 
 const TIER = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
 const TIER_TONE = { easy: 'pisti', medium: 'chess', hard: 'weekly', expert: 'crash' };

@@ -1,14 +1,14 @@
 /* Crash istemcisi: tur olaylarını dinler, çarpanı sunucu saatiyle hesaplar, yan yana iki bahis paneli yönetir. */
-import { h, icon, qs, qsa, fmtNum, fmtShort, fmtMult, floor2, floorSafe, setText, prefersReducedMotion } from '../core/dom.js?v=8';
-import { state, on, setInGame } from '../core/store.js?v=8';
-import { onSocket, request, onStatus } from '../core/socket.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { toast, avatar } from '../core/ui.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { confetti, celebrate } from '../core/fx.js?v=8';
-import { introDone } from './intro.js?v=8';
-import { initGame } from './shell.js?v=8';
-import { createScene, multFor, timeFor, heat } from './crash-scene.js?v=8';
+import { h, icon, qs, qsa, fmtNum, fmtShort, fmtMult, floor2, floorSafe, setText, prefersReducedMotion } from '../core/dom.js?v=9';
+import { state, on, setInGame } from '../core/store.js?v=9';
+import { onSocket, request, onStatus } from '../core/socket.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { toast, avatar } from '../core/ui.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { confetti, celebrate } from '../core/fx.js?v=9';
+import { introDone } from './intro.js?v=9';
+import { initGame } from './shell.js?v=9';
+import { createScene, multFor, timeFor, heat } from './crash-scene.js?v=9';
 
 const G = {
   online: false, phase: 'idle', roundId: '', countdownEndsAt: 0, countdownMs: 5000, startedAt: 0, speed: 1, maxMultiplier: 100, crashPoint: 0, capped: false,

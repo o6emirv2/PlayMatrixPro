@@ -2,13 +2,13 @@
  * Giriş, kayıt, şifre ve kullanıcı adı kurtarma, kullanıcı adı belirleme sayfaları.
  * Giriş iki adımdır: e-posta ya da kullanıcı adı, sonra şifre.
  */
-import { h, icon, debounce, withLoading, fmtNum, replace } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import * as auth from '../core/auth.js?v=8';
-import { state, on, setBalance } from '../core/store.js?v=8';
-import { openDrawer, openModal, toast } from '../core/ui.js?v=8';
-import { setPendingProfile, createProfile, signOut } from '../core/app.js?v=8';
-import { GAMES } from '../core/gate.js?v=8';
+import { h, icon, debounce, withLoading, fmtNum, replace } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import * as auth from '../core/auth.js?v=9';
+import { state, on, setBalance } from '../core/store.js?v=9';
+import { openDrawer, openModal, toast } from '../core/ui.js?v=9';
+import { setPendingProfile, createProfile, signOut } from '../core/app.js?v=9';
+import { GAMES } from '../core/gate.js?v=9';
 
 const USERNAME_RE = /^[a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]{3,16}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

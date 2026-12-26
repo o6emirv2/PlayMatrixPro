@@ -7,9 +7,9 @@
  * Kartlar: masa düzlemi (mm) resme FELT matrisiyle oturtulur. Videodaki kart yerine varınca aynı noktada bu kart görünür.
  * Görüntü, sahne süreleri ve matris aynı 3B sahneden üretilmiştir; biri değişirse hepsi birlikte yenilenir.
  */
-import { h, qs } from '../core/dom.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { cardEl, backEl } from './cards.js?v=8';
+import { h, qs } from '../core/dom.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { cardEl, backEl } from './cards.js?v=9';
 
 const BASE = '/assets/media/blackjack/';
 const PLATE_W = 2400; const PLATE_H = 1264;

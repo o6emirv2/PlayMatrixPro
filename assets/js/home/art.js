@@ -1,5 +1,5 @@
 /* Ana sayfa hareketi: imlece göre eğilen kartlar ve kaydırdıkça beliren bölümler. Azaltılmış hareket ayarında durur. */
-import { qsa, prefersReducedMotion } from '../core/dom.js?v=8';
+import { qsa, prefersReducedMotion } from '../core/dom.js?v=9';
 
 /** Fare ile üzerine gelinen kart imlece doğru hafifçe eğilir; ışık imleci izler. */
 export function initTilt() {

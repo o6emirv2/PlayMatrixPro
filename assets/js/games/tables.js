@@ -1,17 +1,17 @@
 /* Satranç ve Pişti ortak istemcisi. Üç ekran: lobi (oda kurma) → oda (oyuncu bekleme) → oyun (yalnızca masa ya da tahta).
    Oyun ekranında site çubuğu ve yan panel yoktur; menü, mesaj, sonuç ve rövanş masanın üstünde açılır. */
-import { h, icon, qs, fmtNum, fmtShort, countdown, params, setParam, withLoading, replace, floorSafe, prefersReducedMotion } from '../core/dom.js?v=8';
-import { state, on, setInGame } from '../core/store.js?v=8';
-import { onSocket, request, onStatus } from '../core/socket.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { toast, confirmDialog, avatar, errorState, pushLayer, openMenu, openDrawer, closeDrawer } from '../core/ui.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { refreshProfile } from '../core/app.js?v=8';
-import { animateNumber } from '../core/appshell.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { confetti, celebrate } from '../core/fx.js?v=8';
-import { introDone, afterIntro } from './intro.js?v=8';
-import { initGame, commonMenu, paintDots } from './shell.js?v=8';
+import { h, icon, qs, fmtNum, fmtShort, countdown, params, setParam, withLoading, replace, floorSafe, prefersReducedMotion } from '../core/dom.js?v=9';
+import { state, on, setInGame } from '../core/store.js?v=9';
+import { onSocket, request, onStatus } from '../core/socket.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { toast, confirmDialog, avatar, errorState, pushLayer, openMenu, openDrawer, closeDrawer } from '../core/ui.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { refreshProfile } from '../core/app.js?v=9';
+import { animateNumber } from '../core/appshell.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { confetti, celebrate } from '../core/fx.js?v=9';
+import { introDone, afterIntro } from './intro.js?v=9';
+import { initGame, commonMenu, paintDots } from './shell.js?v=9';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER_LABEL = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };

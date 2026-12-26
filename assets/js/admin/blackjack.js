@@ -1,9 +1,9 @@
 /* Yönetim: ONE BlackJack. Canlı masa, duraklatma, limitler, yan bahisler ve bahis türüne göre ödeme oranları. */
-import { h, fmtNum } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { onSocket } from '../core/socket.js?v=8';
-import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, when, action, field, num, toggle, saveBar, paintIf } from './kit.js?v=8';
+import { h, fmtNum } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { onSocket } from '../core/socket.js?v=9';
+import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, when, action, field, num, toggle, saveBar, paintIf } from './kit.js?v=9';
 
 const PHASE = {
   idle: 'Masada kimse yok', paused: 'Durduruldu', bet: 'Bahis alınıyor', close: 'Bahisler kapandı', deal: 'Kart dağıtılıyor', insure: 'Sigorta soruluyor', peek: 'Krupiye kartına bakıyor',
