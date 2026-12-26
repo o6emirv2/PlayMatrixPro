@@ -12,10 +12,10 @@ sayfayla etkileşime geçtikten sonra çalışır (tarayıcı uyarısı oluşmaz
 yakınlaştırma ve basılı tutarak metin seçme kapalıdır; yazı alanlarında ve kopyalanabilir kodlarda seçim çalışır.
 
 - **Ana sayfa:** giriş yapan oyuncuya kişisel karşılama ve "bugün" şeridi (seviye, çark, haftalık sıra), canlı Crash önizlemesi, masalar, günlük çark, haftalık yarış, promosyon kodu, sıralama, **canlı akış** (büyük Crash çıkışları, masa galibiyetleri, seviye atlamaları; oyuncu profilinden kapatılabilir), profil, Sosyal Merkez, bildirimler, destek. Ana ekrana yüklenebilir (PWA) ve çevrimdışı sayfası vardır.
-- **Oyunlar:** Crash (en fazla 100x, yan yana iki bahis paneli), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişilik, tek deste, bot + PvP).
+- **Oyunlar:** Crash (en fazla 100x, yan yana iki bahis paneli), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişi ya da 2'ye 2 eşli 4 kişi, 52 ya da 104 kart, bot + PvP).
   - **Giriş zorunlu:** hesaba girmeden oyuna geçilmez; giriş ekranı kendiliğinden açılır, girişten sonra seçilen oyun (ya da davet edilen oda) açılır.
   - **İntro:** her oyunun kendi açılış sahnesi vardır. Çubuk gerçek adımlara bağlıdır: dosyalar, ayarlar, hesap, soket, oyunun sunucudaki durumu, görseller.
-  - **Satranç ve Pişti akışı:** İntro → Lobi (oda kur, açık odalar, kodla katıl) → Oda (kod, davet, rakip bekleme) → Oyun (tam ekran, yalnızca tahta ya da masa).
+  - **Satranç ve Pişti akışı:** İntro → Lobi (oda kur, açık odalar, kodla katıl) → Oda (kod, davet, koltuk seçimi, oyuncu bekleme) → Oyun (tam ekran, yalnızca tahta ya da masa).
 - **Yönetim paneli:** `/admin/` — 3 adımlı giriş, canlı metrik grafikleri (çevrimiçi, bahis hacmi, Crash kasa neti, bellek, olay döngüsü), komut paleti (`Ctrl/⌘ K`), klavye kısayolları (`?`), CSV dışa aktarma (kullanıcılar, hesap hareketleri, denetim kaydı), kullanıcılar, bakiye, seviye, yaptırımlar, Crash kontrol merkezi, bot zorlukları, ödüller, çark, promosyon kodları, ana sayfa içeriği, renk teması, sohbet moderasyonu, destek, duyurular, bakım modu, denetim kaydı.
 
 ## Hızlı başlangıç (yerel)
@@ -61,7 +61,7 @@ canlıda şifre ve PIN özetleri tanımlı değilse panel hiç açılmaz.
 | `TRUST_PROXY` | hayır | Render için `1` (varsayılan). |
 | `LOG_LEVEL` | hayır | `info` (varsayılan), `warn`, `error`, `debug`. |
 | `ADMIN_SESSION_HOURS` / `ADMIN_IDLE_MINUTES` | hayır | Yönetici oturumu süresi (8 sa) ve boşta kalma sınırı (60 dk). |
-| `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, … | hayır | Boşsa koddaki `playmatrixpro-b18b7` proje ayarları kullanılır. |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, `FIREBASE_MEASUREMENT_ID` | hayır | Boşsa koddaki `playmatrixpro-b18b7` proje ayarları kullanılır. |
 | `FIRESTORE_DATABASE_ID` | hayır | Varsayılan `(default)`. Firestore'da adlandırılmış bir veritabanı kullanıyorsanız adını yazın. |
 
 `PORT` ve `RENDER_EXTERNAL_URL` değerlerini Render kendisi verir; tanımlamayın. **Canlıda asla `DEV_AUTH` tanımlamayın.**
@@ -134,6 +134,7 @@ yalnızca gerçekten müdahale gereken durumlarda (ör. hizmet hesabı geçersiz
 | Haftalık aktiflik (en çok harcayan 3 kişi) | 1. 2.500, 2. 1.500, 3. 500 MC — Pazartesi 00:00 TSİ otomatik |
 | Crash bahis | en az 10, en çok 5.000 MC — çarpan tavanı 100x (panelden 2x–100x arası) |
 | Satranç / Pişti bahis | en az 500, en çok 5.000 MC |
+| Pişti masası | 2 kişi (52 kart 6 el, 104 kart 12 el) ya da eşli 4 kişi (52 kart 3 el, 104 kart 6 el). Eşli masada kazanan iki oyuncunun her biri bahsinin iki katını alır; oda sahibi boş koltuklara bot ekleyebilir. Oyundan ayrılanın yerine bot geçer. 4 kişi ve 104 kart seçenekleri panelden kapatılabilir. |
 | Seviye | Yalnızca oyunlarda harcanan MC ile ilerler (XP yok). 1. seviyede her 1.000 MC barı %25 ilerletir; her seviye %7 daha fazla harcama ister. |
 | Bot zorluğu | Seviyeye göre: 1–9 Kolay, 10–24 Orta, 25–44 Zor, 45+ Usta (eşikler arasında kademeli güçlenir). Oyuncu daha zor botu seçip daha yüksek çarpanla oynayabilir. |
 
@@ -145,7 +146,7 @@ Tüm değerler (ödüller, çark dilimleri, Crash oranları, bot parametreleri, 
 - Katı CSP (satır içi betik/stil yok), Helmet, CORS izin listesi, istek boyutu ve hız sınırları.
 - Kimlik: Firebase ID token (çerez yok). Yasaklı hesap ve "tüm oturumları kapat" sunucuda anında uygulanır.
 - Bakiye ve bahisler yalnızca veritabanı işlemleriyle (transaction) değişir; her ödül/düzeltme deftere (ledger) yazılır, tekrar ödeme yapılamaz.
-- Oyun sonuçları tamamen sunucuda hesaplanır; Pişti'de rakibin eli ve destenin sırası istemciye hiç gönderilmez, botlar da göremez.
+- Oyun sonuçları tamamen sunucuda hesaplanır; Pişti'de diğer oyuncuların eli ve destenin sırası istemciye hiç gönderilmez, botlar da göremez.
 - Crash noktası tur bitene kadar hiçbir istemciye gönderilmez. Rastgelelik `crypto` tabanlıdır.
 - Sohbet: Türkçe küfür ve bağlantı filtresi, yavaş mod, susturma, engelleme, şikâyet.
 - Yönetici paneli: 3 katmanlı giriş, kilitlenme, süreli/boşta düşen oturum, her işlemin denetim kaydı.

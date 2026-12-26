@@ -169,7 +169,7 @@ function renderMaintenance(page) {
   const card = h('div', { class: 'maintenance', role: 'alert', data: { key } },
     h('div', { class: 'maintenance-card' },
       h('img', { src: '/assets/img/crest-192.webp', alt: '' }),
-      h('h1', { class: 'display maintenance-title' }, m.site ? 'Kısa bir bakımdayız' : 'Bu masa kısa süreliğine kapalı'),
+      h('h1', { class: 'display' }, m.site ? 'Kısa bir bakımdayız' : 'Bu masa kısa süreliğine kapalı'),
       h('p', { class: 'muted' }, m.message),
       m.site ? h('button', { class: 'btn btn-line', type: 'button', on: { click: () => location.reload() } }, 'Yeniden dene') : h('a', { class: 'btn btn-gold', href: '/' }, 'Ana sayfaya dön')));
   if (existing) existing.replaceWith(card); else document.body.append(card);
@@ -192,7 +192,7 @@ function renderSetup(setup, page) {
   const card = h('div', { class: 'maintenance is-setup', role: 'alert' },
     h('div', { class: 'maintenance-card' },
       h('img', { src: '/assets/img/crest-192.webp', alt: '' }),
-      h('h1', { class: 'display maintenance-title' }, isAdmin ? 'Kurulum tamamlanmadı' : 'Kısa bir bakımdayız'),
+      h('h1', { class: 'display' }, isAdmin ? 'Kurulum tamamlanmadı' : 'Kısa bir bakımdayız'),
       h('p', { class: 'muted' }, isAdmin ? (setup.help || 'Veritabanına ulaşılamıyor.') : 'PlayMatrix birkaç dakika içinde yeniden açılacak. Hazır olduğunda bu sayfa kendiliğinden yenilenir.'),
       isAdmin ? h('p', { class: 'setup-meta' }, `Durum kodu: ${setup.status}`, h('br'), `Proje: ${setup.projectId || '-'}, veritabanı: ${setup.databaseId || '(default)'}`) : null,
       steps,

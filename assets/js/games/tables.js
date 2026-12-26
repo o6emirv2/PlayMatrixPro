@@ -330,7 +330,7 @@ export function createTableClient(o) {
       return;
     }
     if (!S.lobby.length) {
-      replace(list, h('div', { class: 'empty tb-empty' }, icon('users'), h('strong', {}, 'Şu an açık oda yok'), h('p', { class: 'muted small' }, 'İlk odayı sen aç; biri girdiğinde oyun başlar.')));
+      replace(list, h('div', { class: 'empty tb-empty' }, icon('users'), h('strong', {}, 'Şu an açık oda yok'), h('p', { class: 'muted small' }, 'İlk odayı sen aç; masa dolunca oyun başlar.')));
       return;
     }
     replace(list, ...S.lobby.map((t) => {
@@ -593,7 +593,7 @@ export function createTableClient(o) {
     const key = `${v.id}|${v.prize}`;
     if (pot.dataset.key !== key) {
       pot.dataset.key = key;
-      replace(pot, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('span', {}, h('small', {}, v.practice ? 'Antrenman' : 'Ortada'), h('b', {}, v.practice ? 'Bahissiz' : `${fmtNum(v.prize)} MC`)));
+      replace(pot, h('i', { class: 'tb-potpic', 'aria-hidden': 'true' }), h('span', {}, h('small', {}, v.practice ? 'Antrenman' : v.size > 2 ? 'Kişi başı' : 'Ortada'), h('b', {}, v.practice ? 'Bahissiz' : `${fmtNum(v.prize)} MC`)));
     }
     paintStatus();
     const fill = (box, nodes = []) => { const list = [].concat(nodes).filter(Boolean); replace(box, ...list); box.hidden = !list.length; };

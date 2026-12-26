@@ -271,7 +271,7 @@ function initPromo() {
 const SEARCH_ITEMS = [
   { t: 'Crash', c: 'crash', s: 'Canlı çarpan oyunu', k: 'crash roket carpan canli tur', ic: 'rocket', go: '/games/crash/' },
   { t: 'Satranç', c: 'chess', s: 'Bota ya da oyuncuya karşı', k: 'satranc chess bot masa', ic: 'chess-knight', go: '/games/chess/' },
-  { t: 'Pişti', c: 'pisti', s: 'Klasik 52 kart', k: 'pisti kart iskambil masa', ic: 'suit-spade', go: '/games/pisti/' },
+  { t: 'Pişti', c: 'pisti', s: '2 ya da 4 kişi', k: 'pisti kart iskambil masa esli dort kisilik 104', ic: 'suit-spade', go: '/games/pisti/' },
   { t: 'Tüm Oyunlar', c: 'social', s: 'Masalar ve bahis aralıkları', k: 'oyunlar oyun masalar', ic: 'gamepad-f', go: '#oyunlar' },
   { t: 'Günlük Çark', c: 'wheel', s: 'Her gün ücretsiz çevir', k: 'cark gunluk odul bonus ucretsiz', ic: 'dices', act: 'wheel' },
   { t: 'Haftalık Yarış', c: 'weekly', s: 'İlk üçe ödül', k: 'haftalik yaris odul', ic: 'trophy', act: 'weekly' },

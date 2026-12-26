@@ -46,13 +46,13 @@ for (const d of CJS_DIRS) for (const f of walk(path.join(ROOT, d))) check(f, fal
 for (const d of ESM_DIRS) for (const f of walk(path.join(ROOT, d))) check(f, true);
 
 // HTML sayfalarında satır içi betik / stil olmamalı (CSP)
-const htmlFiles = ['index.html', '404.html', 'admin/index.html', 'games/crash/index.html', 'games/chess/index.html', 'games/pisti/index.html', ...fs.readdirSync(path.join(ROOT, 'legal')).map((f) => `legal/${f}`)];
+const htmlFiles = ['index.html', '404.html', 'offline.html', 'admin/index.html', 'games/crash/index.html', 'games/chess/index.html', 'games/pisti/index.html', ...fs.readdirSync(path.join(ROOT, 'legal')).map((f) => `legal/${f}`)];
 for (const f of htmlFiles) {
   const full = path.join(ROOT, f);
   if (!fs.existsSync(full)) continue;
   total += 1;
   const html = fs.readFileSync(full, 'utf8');
-  const inlineScript = /<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?\S[\s\S]*?<\/script>/i.test(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/gi, ''));
+  const inlineScript = /<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?\S[\s\S]*?<\/script>/i.test(html);
   const inlineStyle = /<style[\s>]|\sstyle="/i.test(html);
   const inlineHandler = /\son[a-z]+="/i.test(html);
   if (inlineScript || inlineStyle || inlineHandler) { failed += 1; console.error(`✗ ${f}: CSP ihlali (satır içi ${inlineScript ? 'betik' : inlineStyle ? 'stil' : 'olay işleyici'})`); }
@@ -68,7 +68,7 @@ for (const f of htmlFiles) {
   const problems = [];
   if (!tag) problems.push('index.html: giriş betiğinde ?v= etiketi yok');
   const assetRef = /(?:href|src)="(\/assets\/(?:css|js)\/[^"]+)"/g;
-  for (const f of [...htmlFiles, 'offline.html']) {
+  for (const f of htmlFiles) {
     const full = path.join(ROOT, f);
     if (!fs.existsSync(full)) continue;
     for (const m of fs.readFileSync(full, 'utf8').matchAll(assetRef)) if (!m[1].endsWith(want)) problems.push(`${f}: ${m[1]}`);

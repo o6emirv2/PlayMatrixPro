@@ -30,12 +30,15 @@
 .tb-note { max-width: 64ch; }
 
 /* Rakip türü */
-.tb-setup .mode-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
-.tb-setup .mode { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; padding: 14px 8px 12px; border-radius: 20px; text-align: center; overflow: hidden; }
-.tb-setup .mode .i { grid-row: auto; width: 24px; height: 24px; margin-bottom: 4px; padding: 9px; border-radius: 50%; color: var(--text-2); background: rgba(255, 255, 255, .07); transition: background .2s, color .2s; }
-.tb-setup .mode strong { font-size: 15px; font-weight: 800; letter-spacing: -.01em; }
-.tb-setup .mode[aria-checked='true'] { border-color: rgb(var(--acc) / .9); background: radial-gradient(90% 90% at 50% 0%, rgb(var(--acc) / .3), rgb(var(--acc) / .06)); box-shadow: 0 0 0 3px rgb(var(--acc) / .16), 0 16px 30px -20px rgb(var(--acc)); }
-.tb-setup .mode[aria-checked='true'] .i { color: #071018; background: linear-gradient(160deg, #fff, rgb(var(--acc)) 70%); box-shadow: 0 8px 18px -8px rgb(var(--acc)); }
+.mode-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.mode { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; padding: 14px 8px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--glass); text-align: center; overflow: hidden; transition: border-color .2s, background-color .2s, transform .14s var(--ease); }
+.mode:hover { border-color: var(--line-3); background: var(--glass-2); }
+.mode:active { transform: scale(.97); }
+.mode .i { width: 24px; height: 24px; margin-bottom: 4px; padding: 9px; box-sizing: content-box; border-radius: 50%; color: var(--text-2); background: rgba(255, 255, 255, .07); transition: background .2s, color .2s; }
+.mode strong { font-size: 15px; font-weight: 800; letter-spacing: -.01em; }
+.mode span { font-size: 12.5px; color: var(--text-3); line-height: 1.35; }
+.mode[aria-checked='true'] { border-color: rgb(var(--acc) / .9); background: radial-gradient(90% 90% at 50% 0%, rgb(var(--acc) / .3), rgb(var(--acc) / .06)); box-shadow: 0 0 0 3px rgb(var(--acc) / .16), 0 16px 30px -20px rgb(var(--acc)); }
+.mode[aria-checked='true'] .i { color: #071018; background: linear-gradient(160deg, #fff, rgb(var(--acc)) 70%); box-shadow: 0 8px 18px -8px rgb(var(--acc)); }
 
 /* Oyuncu ve kart sayısı */
 .tb-shape { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
@@ -149,6 +152,7 @@ body[data-screen='room'] > .tb-main::before { content: ''; position: fixed; inse
 .rm-fill { display: grid; gap: 8px; padding: 12px 14px; border-radius: 18px; background: rgb(var(--acc) / .09); border: 1px solid rgb(var(--acc) / .3); }
 .rm-panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; min-width: 0; padding: 20px; border-radius: 26px; }
 .rm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.rm-head p { text-wrap: balance; }
 .rm-head h1 { font-size: 26px; font-weight: 850; line-height: 1.1; letter-spacing: -.03em; }
 .rm-timer { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 7px 12px; border-radius: 999px; font-size: 14px; color: var(--text-2); background: rgba(0, 0, 0, .3); border: 1px solid var(--line-2); }
 .rm-timer b { font-weight: 800; color: var(--text); }
@@ -284,10 +288,10 @@ body[data-screen='play'] > .tb-main { position: fixed; inset: 0; z-index: 20; ma
   .tb-hero-text { gap: 6px; }
   .tb-setup { gap: 13px; padding: 14px; border-radius: 24px; }
   .tb-open, .tb-code, .tb-record, .rm-panel { padding: 14px; border-radius: 22px; }
-  .tb-setup .mode { padding: 11px 4px 10px; border-radius: 18px; }
-  .tb-setup .mode .i { width: 20px; height: 20px; margin-bottom: 2px; }
-  .tb-setup .mode strong { font-size: 14px; }
-  .tb-setup .mode span { display: none; }
+  .mode { align-items: center; padding: 11px 4px 10px; border-radius: 18px; }
+  .mode .i { width: 20px; height: 20px; margin-bottom: 2px; }
+  .mode strong { font-size: 14px; }
+  .mode span { display: none; }
   .tb-bet { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .tb-chips { padding: 0 6px; }
   .tb-chips .cchip { width: 52px; height: 52px; }

@@ -2,7 +2,7 @@
    Oyun sayfaları ortak çerçevesi — uygulama üst çubuğu, bahis kontrolleri,
    lobi kartları, oyuncu şeritleri, saatler.
    ===================================================================== */
-.game-page { --acc: 188 237 5; --amb-1: 124 92 255; --amb-2: 188 237 5; --amb-3: 23 180 223; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; isolation: isolate; }
+.game-page { --acc: 188 237 5; --amb-1: 124 92 255; --amb-2: 188 237 5; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; isolation: isolate; }
 /* Her oyunun kendi renginde, yavaşça yer değiştiren arka ışıkları */
 .game-page::before, .game-page::after { content: ''; position: fixed; z-index: -1; width: 82vmax; height: 82vmax; border-radius: 50%; pointer-events: none; will-change: transform; }
 .game-page::before { left: -34vmax; top: -42vmax; background: radial-gradient(closest-side, rgb(var(--amb-1) / .34), transparent); animation: ambA 26s ease-in-out infinite alternate; }
@@ -87,15 +87,6 @@
 .rules strong { color: var(--text); }
 
 /* ---------- Lobi (satranç / pişti) ---------- */
-.mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.mode { position: relative; display: grid; gap: 6px; justify-items: start; padding: 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--glass); text-align: left; transition: border-color .2s, background-color .2s, transform .14s var(--ease); }
-.mode:hover { border-color: var(--line-3); background: var(--glass-2); }
-.mode:active { transform: scale(.97); }
-.mode[aria-pressed='true'] { border-color: rgba(188, 237, 5, .7); background: linear-gradient(160deg, rgba(188, 237, 5, .16), rgba(188, 237, 5, .04)); box-shadow: 0 0 0 3px rgba(188, 237, 5, .14); }
-.mode[aria-pressed='true']::after { content: ''; position: absolute; top: 12px; right: 12px; width: 18px; height: 18px; border-radius: 50%; background: var(--gold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231A1203' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 11px no-repeat; }
-.mode .i { width: 26px; height: 26px; padding: 5px; box-sizing: content-box; border-radius: 12px; color: var(--gold); background: rgba(188, 237, 5, .1); }
-.mode strong { font-weight: 750; font-size: 14.5px; }
-.mode span { font-size: 12.5px; color: var(--text-3); line-height: 1.35; }
 .room-list { display: grid; gap: 8px; }
 .room { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--glass); transition: border-color .18s, background-color .18s; }
 .room:hover { border-color: var(--line-2); background: var(--glass-2); }
@@ -105,8 +96,6 @@
 .code-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 18px; border: 1.5px dashed rgba(188, 237, 5, .45); background: rgba(188, 237, 5, .07); }
 .code-box .mini-label { display: block; margin-bottom: 2px; }
 .code-box b { font-size: 28px; font-weight: 800; letter-spacing: .16em; font-variant-numeric: tabular-nums; }
-.waiting { display: grid; justify-items: center; gap: 14px; padding: 30px 20px; text-align: center; }
-.waiting .spinner { width: 38px; height: 38px; border-width: 3px; }
 
 /* ---------- Oyuncu şeridi ve saat ---------- */
 .seat { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 18px; background: rgba(0, 0, 0, .24); border: 1px solid var(--line); transition: border-color .2s, box-shadow .2s; }
@@ -120,11 +109,8 @@
 
 @media (max-width: 600px) {
   .gbar { gap: 8px; }
-  .mode-grid { grid-template-columns: 1fr; }
-  .mode { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 12px; }
   .gbar-wide { display: none; }
   .gbar-more { display: inline-grid; }
-  .mode .i { grid-row: span 2; }
   .room { grid-template-columns: auto minmax(0, 1fr) auto; }
   .room .room-bet { grid-column: 2; grid-row: 2; font-size: 14px; }
 }

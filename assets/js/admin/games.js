@@ -209,7 +209,7 @@ export async function renderCrash(ctx) {
 }
 
 /* ============================== SATRANÇ / PİŞTİ ============================== */
-const TABLE_STATUS = { waiting: ['Rakip bekliyor', 'warn'], playing: ['Oynanıyor', 'good'], finished: ['Bitti', ''], cancelled: ['İptal', ''] };
+const TABLE_STATUS = { waiting: ['Oyuncu bekliyor', 'warn'], playing: ['Oynanıyor', 'good'], finished: ['Bitti', ''], cancelled: ['İptal', ''] };
 const VISIBILITY = { public: 'Herkese açık', private: 'Özel', bot: 'Bot' };
 
 export async function renderTableGame(ctx, game) {
@@ -223,13 +223,13 @@ export async function renderTableGame(ctx, game) {
     const s = r.stats[game];
     paintIf(statsBox, s, () => grid(5,
       stat('Şu an oynanan', '', { n: s.live.playing, key: `${game}:playing`, tone: game, icon: chess ? 'chess-knight' : 'suit-spade', status: s.live.playing ? 'live' : '', sub: `${fmtNum(s.live.botGames)} bot oyunu` }),
-      stat('Açık oda', '', { n: s.live.openRooms, key: `${game}:open`, tone: 'social', icon: 'door-open', sub: 'Rakip bekliyor' }),
+      stat('Açık oda', '', { n: s.live.openRooms, key: `${game}:open`, tone: 'social', icon: 'door-open', sub: 'Oyuncu bekliyor' }),
       stat('Başlayan oyun', '', { n: s.started, key: `${game}:started`, tone: 'wheel', icon: 'play', sub: `${when(s.since)} tarihinden beri` }),
       stat('Biten / iptal', `${fmtNum(s.finished)} / ${fmtNum(s.aborted)}`, { tone: 'level', icon: 'flag' }),
       stat('Ödeme oranı', s.wagered ? pct((s.paid / s.wagered) * 100) : '—', { tone: 'weekly', icon: 'percent', sub: `${mc(s.wagered)} bahis` })));
     const rows = r[game].filter((t) => t.status !== 'finished').concat(r[game].filter((t) => t.status === 'finished').slice(0, 10));
     paintIf(tablesBox, [rows, minute()], () => table([
-      { label: 'Oda', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot oyunu'), h('small', {}, t.practice ? 'Antrenman' : VISIBILITY[t.visibility])) },
+      { label: 'Oda', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot oyunu'), h('small', {}, `${t.practice ? 'Antrenman' : VISIBILITY[t.visibility]}${chess ? '' : `, ${t.size} kişi, ${52 * t.decks} kart`}`)) },
       { label: 'Oyuncular', wide: true, render: (t) => h('span', { class: 'ad-chips' }, t.players.map((p) => chip(`${p.username}${p.connected ? '' : ' (koptu)'}`, p.isBot ? '' : p.connected ? 'good' : 'warn'))) },
       { label: 'Bahis', num: true, render: (t) => (t.practice ? '—' : mc(t.bet)) },
       { label: 'Durum', render: (t) => h('span', { class: 'ad-two' }, chip(...TABLE_STATUS[t.status]), t.detail ? h('small', {}, t.detail) : null) },
@@ -251,9 +251,10 @@ export async function renderTableGame(ctx, game) {
         field('En düşük bahis', num(S, 'minBet', { min: 500, max: 5000, suffix: 'MC' }), 'En az 500 MC'),
         field('En yüksek bahis', num(S, 'maxBet', { min: 500, max: 5000, suffix: 'MC' }), 'En çok 5.000 MC')),
       grid(3,
-        field('Masa payı (oyuncuya karşı)', num(S, 'rakePct', { min: 0, max: 20, step: 0.5, suffix: '%' }), 'Kazananın alacağı iki bahsin toplamından düşülür.'),
+        field('Masa payı (oyuncuya karşı)', num(S, 'rakePct', { min: 0, max: 20, step: 0.5, suffix: '%' }), 'Kazananın iki bahis tutarındaki ödülünden düşülür.'),
         chess ? field('Süre', num(S, 'clockMin', { min: 1, max: 60, suffix: 'dk' }), 'Her oyuncunun toplam süresi') : field('Hamle süresi', num(S, 'turnSec', { min: 8, max: 60, suffix: 'sn' }), 'Süre dolunca sistem kart atar.'),
-        chess ? field('Artış', num(S, 'incrementSec', { min: 0, max: 30, suffix: 'sn' }), 'Her hamleden sonra eklenen süre') : null),
+        chess ? field('Artış', num(S, 'incrementSec', { min: 0, max: 30, suffix: 'sn' }), 'Her hamleden sonra eklenen süre')
+          : field('Masa seçenekleri', h('div', { class: 'ad-switches' }, toggle(S, 'fourPlayerEnabled', '4 kişilik eşli masa'), toggle(S, 'doubleDeckEnabled', '104 kart (çift deste)')))),
       grid(3,
         field('Bota karşı bahisli oyun', toggle(S, 'botEnabled', 'Açık')),
         field('Antrenman (bahissiz)', toggle(S, 'botPracticeEnabled', 'Açık')),
