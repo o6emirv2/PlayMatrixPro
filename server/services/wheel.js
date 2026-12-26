@@ -61,4 +61,4 @@ async function spin(uid) {
   return { index, amount, balance, nextResetAt: time.nextDayReset(), segments: segments.map((s) => ({ amount: s.amount })) };
 }
 
-module.exports = { status, spin, pickSegment };
+module.exports = { status, spin };

@@ -18,8 +18,6 @@ class TtlMap {
   has(key) { return this.get(key) !== undefined; }
   delete(key) { return this.map.delete(key); }
   values() { this.prune(); return [...this.map.values()].map((x) => x.value); }
-  entries() { this.prune(); return [...this.map.entries()].map(([k, x]) => [k, x.value]); }
-  get size() { this.prune(); return this.map.size; }
   prune() { const now = Date.now(); for (const [k, x] of this.map) if (x.exp <= now) this.map.delete(k); }
 }
 

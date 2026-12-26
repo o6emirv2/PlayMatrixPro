@@ -4,10 +4,8 @@ const { parentPort } = require('worker_threads');
 const { chooseMove } = require('./ai');
 
 parentPort.on('message', (job) => {
-  const started = Date.now();
   try {
-    const move = chooseMove(job.fen, job.opts || {});
-    parentPort.postMessage({ id: job.id, move, ms: Date.now() - started });
+    parentPort.postMessage({ id: job.id, move: chooseMove(job.fen, job.opts) });
   } catch (error) {
     parentPort.postMessage({ id: job.id, error: String((error && error.message) || error) });
   }

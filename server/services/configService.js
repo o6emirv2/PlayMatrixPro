@@ -5,7 +5,7 @@
  */
 const { EventEmitter } = require('events');
 const fb = require('../config/firebase');
-const log = require('../lib/logger').child('config');
+const { fail } = require('../lib/errors');
 
 const BOT_LEVELS = ['easy', 'medium', 'hard', 'expert'];
 const MAX_CRASH_MULTIPLIER = 100; // gereksinim: crash çarpanı en fazla 100x
@@ -203,7 +203,7 @@ function sanitizeBot(input, defaults, kind) {
  */
 const BET_BOUNDS = { crash: [10, 5000], chess: [500, 5000], pisti: [500, 5000] };
 function sanitizeBets(src, d, game) {
-  const [lo, hi] = BET_BOUNDS[game] || [1, 1_000_000];
+  const [lo, hi] = BET_BOUNDS[game];
   const minBet = clampInt(src.minBet, lo, hi, d.minBet);
   const maxBet = Math.max(minBet, clampInt(src.maxBet, lo, hi, d.maxBet));
   return { minBet, maxBet };
@@ -284,7 +284,7 @@ function sanitize(input) {
       speed: clampNum(cr.speed, 0.5, 3, 1),
       maxWinPerBet: clampInt(cr.maxWinPerBet, 100, 1_000_000_000, D.games.crash.maxWinPerBet),
       riskTable: sanitizeRiskTable(cr.riskTable, maxMultiplier, D.games.crash.riskTable),
-      queue: Array.isArray(cr.queue) ? cr.queue.slice(0, 50).map((v) => clampNum(v, 1, maxMultiplier, 1)).filter((v) => v >= 1) : []
+      queue: Array.isArray(cr.queue) ? cr.queue.slice(0, 50).map((v) => clampNum(v, 1, maxMultiplier, 1)) : []
     }
   };
   for (const g of ['chess', 'pisti']) {
@@ -344,20 +344,21 @@ function explain(patch, current) {
 }
 
 class ConfigService extends EventEmitter {
-  constructor() { super(); this.current = sanitize({}); this.loaded = false; this.updatedAt = 0; this.chain = Promise.resolve(); }
+  constructor() { super(); this.current = sanitize({}); this.loaded = false; this.chain = Promise.resolve(); }
 
+  /** Kayıtlı ayarları okur. Okunamazsa hata fırlatır; varsayılanlar kayıtlı ayarların üzerine yazılmasın diye o sırada kayıt da kapalıdır. */
   async load() {
-    const { db } = fb.get();
-    if (!db) { this.loaded = true; return this.current; }
-    try {
-      const snap = await db.collection('config').doc('system').get();
-      if (snap.exists) { this.current = sanitize(snap.data()?.data || {}); this.updatedAt = Number(snap.data()?.updatedAt || 0); }
-      this.loaded = true;
-    } catch (error) {
-      log.error('Ayarlar yüklenemedi, varsayılanlar kullanılıyor', error);
-    }
-    return this.current;
+    const saved = (await this.doc().get()).data();
+    const previous = this.current;
+    if (saved) this.current = sanitize(saved.data);
+    this.loaded = true;
+    if (saved) this.emit('change', this.current, previous); // daha önce bağlanan istemciler varsayılanlarla kalmasın
   }
+
+  doc() { return fb.get().db.collection('config').doc('system'); }
+
+  /** Veri deposu bağlı ve kayıtlı ayarlar okundu mu? Değilse API "hazırlanıyor" yanıtı verir. */
+  get ready() { return this.loaded && fb.dbReady(); }
 
   get() { return this.current; }
 
@@ -373,15 +374,13 @@ class ConfigService extends EventEmitter {
   }
 
   async apply(input, actor) {
+    if (!this.ready) throw fail(503, 'SERVICE_UNAVAILABLE');
     const patch = typeof input === 'function' ? input(this.current) : input;
     if (!patch) return this.current;
     const next = sanitize(deepMerge(this.current, patch));
-    const { db } = fb.get();
-    const updatedAt = Date.now();
-    if (db) await db.collection('config').doc('system').set({ data: next, updatedAt, updatedBy: actor.uid || 'system' });
+    await this.doc().set({ data: next, updatedAt: Date.now(), updatedBy: actor.uid || 'system' });
     const previous = this.current;
     this.current = next;
-    this.updatedAt = updatedAt;
     this.emit('change', next, previous);
     return next;
   }
@@ -424,11 +423,11 @@ class ConfigService extends EventEmitter {
    *   mode 'choice' : oyuncu izin verilen kademelerden seçer.
    *   mode 'fixed'  : herkes varsayılan kademeye karşı oynar.
    * Antrenman (bahissiz) oyunlarda oyuncu izin verilen her kademeyi seçebilir.
-   * Dönüş: { tier, label, params, payout, scaled }
+   * Dönüş: { tier, label, params, payout }
    */
   resolveBot(game, { requested = '', playerLevel = 1, practice = false } = {}) {
     const bot = this.current.games[game].bot;
-    const pack = (tier, params = bot.levels[tier], scaled = false) => ({ tier, label: BOT_LABELS[tier], params: { ...params }, payout: practice ? 0 : bot.payouts[tier], scaled });
+    const pack = (tier, params = bot.levels[tier]) => ({ tier, label: BOT_LABELS[tier], params: { ...params }, payout: practice ? 0 : bot.payouts[tier] });
     const allowed = bot.allowedLevels;
     if (practice) return pack(allowed.includes(requested) ? requested : (allowed.includes(bot.defaultLevel) ? bot.defaultLevel : allowed[0]));
     if (bot.mode === 'fixed') return pack(bot.defaultLevel);
@@ -448,7 +447,7 @@ class ConfigService extends EventEmitter {
     const params = game === 'chess'
       ? { depth: a.depth, nextDepth: b.depth, deeperPct: Math.round(f * 100), blunderPct: lerp(a.blunderPct, b.blunderPct), thinkMs: lerp(a.thinkMs, b.thinkMs) }
       : { mistakePct: lerp(a.mistakePct, b.mistakePct), memoryPct: lerp(a.memoryPct, b.memoryPct), thinkMs: lerp(a.thinkMs, b.thinkMs) };
-    return pack(base, params, f > 0);
+    return pack(base, params);
   }
 
   tierForLevel(game, playerLevel = 1) {
@@ -461,4 +460,4 @@ class ConfigService extends EventEmitter {
 }
 
 const configService = new ConfigService();
-module.exports = { configService, DEFAULTS, sanitize, explain, BOT_LEVELS, BOT_MODES, BOT_LABELS, THEMES };
+module.exports = { configService, DEFAULTS, explain, BOT_LEVELS, THEMES };

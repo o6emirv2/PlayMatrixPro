@@ -12,41 +12,44 @@ const { configService } = require('./configService');
 function db() { const s = fb.get(); if (!s.db) throw fail(503, 'SERVICE_UNAVAILABLE'); return s.db; }
 const CODE_RE = /^[A-Z0-9_-]{4,24}$/;
 const normalizeCode = (v) => String(v || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 24);
+/** Biçimi bozuk kod veritabanına hiç sorulmaz. */
+function validCode(raw) {
+  const code = normalizeCode(raw);
+  if (!CODE_RE.test(code)) throw fail(404, 'PROMO_NOT_FOUND');
+  return code;
+}
+const codeRef = (code) => db().collection('promoCodes').doc(code);
 
-function generateCode(prefix = 'PM') {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let s = '';
-  for (let i = 0; i < 8; i += 1) s += alphabet[crypto.randomInt(0, alphabet.length)];
-  return `${normalizeCode(prefix).replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'PM'}-${s}`;
+function generateCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // karıştırılan I, O, 0 ve 1 yok
+  return `PM-${Array.from({ length: 8 }, () => alphabet[crypto.randomInt(0, alphabet.length)]).join('')}`;
 }
 
-function view(doc) {
-  const d = doc.data ? { id: doc.id, ...doc.data() } : doc;
-  const now = Date.now();
+function view({ code, amount, maxUses, uses, expiresAt, active, minLevel, requireVerified, note }) {
   let state = 'active';
-  if (!d.active) state = 'inactive';
-  else if (d.expiresAt && d.expiresAt < now) state = 'expired';
-  else if (d.maxUses && d.uses >= d.maxUses) state = 'exhausted';
-  return { code: d.code || d.id, amount: d.amount, maxUses: d.maxUses || 0, uses: d.uses || 0, expiresAt: d.expiresAt || 0, active: !!d.active, minLevel: d.minLevel || 1, requireVerified: d.requireVerified !== false, note: d.note || '', createdAt: d.createdAt || 0, createdBy: d.createdBy || null, state };
+  if (!active) state = 'inactive';
+  else if (expiresAt && expiresAt < Date.now()) state = 'expired';
+  else if (maxUses && uses >= maxUses) state = 'exhausted';
+  return { code, amount, maxUses, uses, expiresAt, active, minLevel, requireVerified, note, state };
 }
 
 async function create(input, actor) {
-  const code = normalizeCode(input.code) || generateCode(input.prefix);
+  const code = normalizeCode(input.code) || generateCode();
   if (!CODE_RE.test(code)) throw fail(400, 'VALIDATION', 'Kod 4–24 karakter olmalı; harf, rakam, - ve _ kullanılabilir.');
   const amount = V.int(input.amount, { min: 1, max: 10_000_000, field: 'Tutar' });
   const maxUses = V.int(input.maxUses ?? 0, { min: 0, max: 1_000_000, field: 'Kullanım limiti' });
   const minLevel = V.int(input.minLevel ?? 1, { min: 1, max: 500, field: 'Minimum seviye' });
-  const hours = Number(input.durationHours || 0);
-  const expiresAt = input.expiresAt ? V.int(input.expiresAt, { min: 0, max: 8_000_000_000_000, field: 'Bitiş' }) : (hours > 0 ? Date.now() + Math.min(hours, 24 * 365) * 3600000 : 0);
+  const hours = V.int(input.durationHours ?? 0, { min: 0, max: 24 * 365, field: 'Geçerlilik' });
   const doc = {
-    code, amount, maxUses, uses: 0, expiresAt, minLevel,
-    active: input.active !== false,
+    code, amount, maxUses, uses: 0, minLevel,
+    expiresAt: hours ? Date.now() + hours * 3600000 : 0,
+    active: true,
     requireVerified: input.requireVerified !== undefined ? V.bool(input.requireVerified) : configService.get().promo.requireVerified,
-    note: V.cleanText(input.note || '', 120),
+    note: V.cleanText(input.note, 120),
     createdAt: Date.now(),
-    createdBy: actor ? { uid: actor.uid, email: actor.email } : null
+    createdBy: { uid: actor.uid, email: actor.email }
   };
-  const ref = db().collection('promoCodes').doc(code);
+  const ref = codeRef(code);
   await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (snap.exists) throw fail(409, 'CONFLICT', 'Bu kod zaten var.');
@@ -56,10 +59,10 @@ async function create(input, actor) {
 }
 
 async function update(code, patch, actor) {
-  const ref = db().collection('promoCodes').doc(normalizeCode(code));
+  const ref = codeRef(validCode(code));
   const snap = await ref.get();
   if (!snap.exists) throw fail(404, 'PROMO_NOT_FOUND');
-  const next = { updatedAt: Date.now(), updatedBy: actor ? { uid: actor.uid, email: actor.email } : null };
+  const next = { updatedAt: Date.now(), updatedBy: { uid: actor.uid, email: actor.email } };
   if (patch.active !== undefined) next.active = V.bool(patch.active);
   if (patch.amount !== undefined) next.amount = V.int(patch.amount, { min: 1, max: 10_000_000, field: 'Tutar' });
   if (patch.maxUses !== undefined) next.maxUses = V.int(patch.maxUses, { min: 0, max: 1_000_000, field: 'Kullanım limiti' });
@@ -68,28 +71,29 @@ async function update(code, patch, actor) {
   if (patch.requireVerified !== undefined) next.requireVerified = V.bool(patch.requireVerified);
   if (patch.note !== undefined) next.note = V.cleanText(patch.note, 120);
   await ref.update(next);
-  return view({ id: snap.id, ...snap.data(), ...next });
+  return view({ ...snap.data(), ...next });
 }
 
-async function remove(code) {
-  await db().collection('promoCodes').doc(normalizeCode(code)).delete();
-  return true;
+/** Silinen kodu döndürür. */
+async function remove(rawCode) {
+  const code = validCode(rawCode);
+  await codeRef(code).delete();
+  return code;
 }
 
-async function list(limit = 200) {
-  const snap = await db().collection('promoCodes').orderBy('createdAt', 'desc').limit(limit).get();
-  return snap.docs.map(view);
+async function list() {
+  const snap = await db().collection('promoCodes').orderBy('createdAt', 'desc').limit(300).get();
+  return snap.docs.map((d) => view(d.data()));
 }
 
-async function claims(code, limit = 200) {
-  const snap = await db().collection('promoClaims').where('code', '==', normalizeCode(code)).limit(limit).get();
+async function claims(code) {
+  const snap = await db().collection('promoClaims').where('code', '==', validCode(code)).limit(300).get();
   return snap.docs.map((d) => d.data()).sort((a, b) => b.at - a.at);
 }
 
 async function claim(uid, rawCode) {
-  const code = normalizeCode(rawCode);
-  if (!CODE_RE.test(code)) throw fail(404, 'PROMO_NOT_FOUND');
-  const promoRef = db().collection('promoCodes').doc(code);
+  const code = validCode(rawCode);
+  const promoRef = codeRef(code);
   const claimRef = db().collection('promoClaims').doc(`${code}_${uid}`);
   const userRef = db().collection('users').doc(uid);
   const ledgerRef = db().collection('ledger').doc(`promo_${code}_${uid}`);
@@ -121,4 +125,4 @@ async function claim(uid, rawCode) {
   return result;
 }
 
-module.exports = { create, update, remove, list, claims, claim, generateCode, normalizeCode };
+module.exports = { create, update, remove, list, claims, claim, generateCode };

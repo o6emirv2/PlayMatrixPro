@@ -8,13 +8,11 @@
  * Ödeme: PvP kazanan → 2 × bahis × (1 − kesinti); bota karşı kazanma → bahis × kademe çarpanı; eşitlik → iade.
  */
 const crypto = require('crypto');
-const express = require('express');
 const Engine = require('./engine');
 const Bot = require('./bot');
 const { fail } = require('../../lib/errors');
 const log = require('../../lib/logger').child('pisti');
 const { TableManager } = require('../common/tables');
-const botStats = require('../../services/botStats');
 
 const MAX_TIMEOUTS = 3;
 const REASONS = { score: 'Puan üstünlüğü', tie: 'Puanlar eşit', timeout: 'Üst üste 3 kez süre doldu' };
@@ -28,9 +26,7 @@ class PistiTables extends TableManager {
 
   setup(table) {
     const [a, b] = table.players;
-    let first;
-    if (table.swapFrom && table.swapFrom.first) first = table.players.find((p) => p.uid !== table.swapFrom.first) || a;
-    else first = Math.random() < 0.5 ? a : b;
+    const first = table.lastStarter ? table.players.find((p) => p.uid !== table.lastStarter) : Math.random() < 0.5 ? a : b;
     const second = first === a ? b : a;
     first.seat = 'first';
     second.seat = 'second';
@@ -48,7 +44,7 @@ class PistiTables extends TableManager {
     };
   }
 
-  swapInfo(table) { return { first: table.state.g.players[0] }; }
+  starterOf(table) { return table.state.g.players[0]; }
 
   clearGameTimers(table) {
     const s = table.state;
@@ -84,7 +80,7 @@ class PistiTables extends TableManager {
     const card = Bot.chooseCard(s.g, uid, { mistakePct: 0, memoryPct: 0 }, s.seed);
     const left = MAX_TIMEOUTS - s.timeouts[uid];
     this.emitTo(uid, 'notice', { tone: 'warn', text: left <= 1 ? 'Süren doldu, senin yerine kart atıldı. Bir kez daha olursa oyunu kaybedersin.' : `Süren doldu, senin yerine kart atıldı. Üst üste ${MAX_TIMEOUTS} kez olursa oyunu kaybedersin (${s.timeouts[uid]}/${MAX_TIMEOUTS}).` });
-    this.applyPlay(table, uid, card, { auto: true });
+    this.applyPlay(table, uid, card);
   }
 
   scheduleBot(table, extraDelay = 0) {
@@ -99,27 +95,29 @@ class PistiTables extends TableManager {
     s.timers.bot = setTimeout(() => {
       s.botThinking = false;
       if (table.status !== 'playing' || s.g.turn !== bot.uid || s.g.plays !== plays) return;
-      try {
-        const card = Bot.chooseCard(s.g, bot.uid, params, s.seed);
-        this.applyPlay(table, bot.uid, card);
-      } catch (error) { log.error('Bot kartı oynanamadı', { table: table.id, error }); }
+      try { this.applyPlay(table, bot.uid, Bot.chooseCard(s.g, bot.uid, params, s.seed)); }
+      catch (error) {
+        // Bot kart atamazsa masa kilitlenmesin: elindeki ilk kartla devam et
+        log.error('Bot kartı oynanamadı', { table: table.id, error });
+        if (table.status === 'playing' && s.g.plays === plays) this.applyPlay(table, bot.uid, s.g.hands[bot.uid][0]);
+      }
     }, think + extraDelay);
     s.timers.bot.unref?.();
   }
 
-  applyPlay(table, uid, card, { auto = false } = {}) {
+  applyPlay(table, uid, card) {
     const s = table.state;
     const res = Engine.play(s.g, uid, card);
     s.playSeq += 1;
     s.lastPlay = {
-      seq: s.playSeq, uid, card, auto, capture: res.capture, pisti: res.pisti, top: res.top,
+      seq: s.playSeq, uid, card, capture: res.capture, pisti: res.pisti,
       takenCount: res.taken.length, revealed: res.revealed, dealt: res.dealt,
       leftover: res.leftover ? { uid: res.leftover.uid, count: res.leftover.cards.length } : null
     };
     if (res.over) {
       const r = Engine.result(s.g);
       s.final = r.scores;
-      this.finish(table, { winner: r.winner, draw: r.draw, reason: r.draw ? 'tie' : 'score', extra: { scores: r.scores } })
+      this.finish(table, { winner: r.winner, draw: r.draw, reason: r.draw ? 'tie' : 'score' })
         .catch((e) => log.error('Oyun sonu hatası', e));
       return res;
     }
@@ -133,9 +131,9 @@ class PistiTables extends TableManager {
     if (!t || t.status !== 'playing') throw fail(409, 'CONFLICT', 'Devam eden bir oyunun yok.');
     const s = t.state;
     const card = String(input.card || '').toUpperCase();
-    if (!Engine.isCard(card)) throw fail(400, 'BAD_REQUEST', 'Geçersiz kart.');
+    if (!Engine.isCard(card)) throw fail(400, 'VALIDATION', 'Geçersiz kart.');
     if (s.g.turn !== uid) throw fail(409, 'CONFLICT', 'Sıra sende değil.');
-    if (!s.g.hands[uid].includes(card)) throw fail(400, 'BAD_REQUEST', 'Bu kart elinde değil.');
+    if (!s.g.hands[uid].includes(card)) throw fail(400, 'VALIDATION', 'Bu kart elinde değil.');
     s.timeouts[uid] = 0;
     const res = this.applyPlay(t, uid, card);
     return { capture: res.capture, pisti: res.pisti, seq: t.seq };
@@ -148,7 +146,6 @@ class PistiTables extends TableManager {
     const live = Engine.score(g, false);
     const scores = {};
     for (const p of g.players) scores[p] = { cards: live[p].cards, points: live[p].total, pisti: live[p].pistiCount };
-    const lp = s.lastPlay;
     return {
       hand: mine ? g.hands[mine].slice() : [],
       handCounts: Object.fromEntries(g.players.map((p) => [p, g.hands[p].length])),
@@ -159,9 +156,8 @@ class PistiTables extends TableManager {
       turnMs: s.turnMs,
       round: g.round,
       rounds: g.rounds,
-      first: g.players[0],
       scores,
-      lastPlay: lp ? { seq: lp.seq, uid: lp.uid, card: lp.card, auto: lp.auto, capture: lp.capture, pisti: lp.pisti, takenCount: lp.takenCount, revealed: lp.revealed, dealt: lp.dealt, leftover: lp.leftover } : null,
+      lastPlay: s.lastPlay,
       log: g.log.slice(-8),
       final: s.final,
       timeouts: mine ? (s.timeouts[mine] || 0) : 0,
@@ -170,12 +166,7 @@ class PistiTables extends TableManager {
     };
   }
 
-  summary(table) {
-    if (!table.state) return {};
-    const g = table.state.g;
-    const live = Engine.score(g, false);
-    return { round: g.round, deckCount: g.deck.length, turn: g.turn, scores: Object.fromEntries(g.players.map((p) => [p, live[p].total])) };
-  }
+  progress(table) { const { g } = table.state; return `${g.round}/${g.rounds}. el`; }
 
   registerSocket(socket, handler, uid) {
     socket.on('pisti:play', handler(async (d) => this.play(uid, d)));
@@ -184,32 +175,14 @@ class PistiTables extends TableManager {
 
 const tables = new PistiTables();
 
-const router = express.Router();
-router.get('/live', (_req, res) => res.json({ ok: true, live: tables.live(), lobby: tables.lobby() }));
-
-async function init(io) {
-  await botStats.load();
-  botStats.start();
-  tables.init(io);
-}
-
-async function shutdown() {
-  await tables.shutdown();
-  await botStats.save(true);
-}
-
 module.exports = {
   name: 'pisti',
-  router,
-  init,
-  shutdown,
-  onDatabaseReady: () => botStats.load(),
+  init: (io) => tables.init(io),
+  shutdown: () => tables.shutdown(),
   admin: {
     list: () => tables.adminList(),
     stats: () => tables.adminStats(),
-    close: (id) => tables.adminClose(id),
-    botStats: () => botStats.view(),
-    resetBotStats: () => botStats.reset()
+    close: (id) => tables.adminClose(id)
   },
   _internals: { tables }
 };

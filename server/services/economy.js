@@ -18,7 +18,6 @@ const levels = require('./levels');
 const time = require('../lib/time');
 
 const events = new EventEmitter();
-events.setMaxListeners(50);
 
 const REASON_LABELS = Object.freeze({
   signup_bonus: 'Kayıt ödülü',
@@ -38,7 +37,8 @@ function db() {
   if (!s.db) throw fail(503, 'SERVICE_UNAVAILABLE');
   return s.db;
 }
-const safeKey = (key) => String(key).replace(/[^A-Za-z0-9_.:-]/g, '_').replace(/\//g, '_').slice(0, 300);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const safeKey = (key) => String(key).replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 300);
 const toInt = (v) => Math.trunc(Number(v) || 0);
 /** Firestore alan yolu olarak güvenli emanet anahtarı (yalnızca harf, rakam, alt çizgi). */
 const stakeKey = (id) => String(id).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 120);
@@ -169,7 +169,7 @@ async function settleStake({ uid, stakeId, payout = 0, outcome, game, countWager
       patch.recentGames = [entry, ...(Array.isArray(user.recentGames) ? user.recentGames : [])].slice(0, 20);
     }
     tx.update(userRef, patch);
-    result = { duplicate: false, balance, amount, payout: pay, level, previousLevel, levelUp: level > previousLevel, totalWagered: wageredTotal, username: user.username, avatar: user.avatar, frame: user.frame };
+    result = { duplicate: false, balance, amount, payout: pay, level, previousLevel, levelUp: level > previousLevel, totalWagered: wageredTotal };
   });
   users.invalidate(uid);
   if (result && !result.duplicate) {
@@ -177,7 +177,7 @@ async function settleStake({ uid, stakeId, payout = 0, outcome, game, countWager
     const progress = result.totalWagered !== null ? levels.progressOf(result.totalWagered) : null;
     events.emit('balance', { uid, balance: result.balance, delta: result.payout, reason: `${game}_${outcome}`, progress, totalWagered: result.totalWagered });
     if (countWager && outcome !== 'refund') {
-      weekly.add(uid, result.amount, result);
+      weekly.add(uid, result.amount);
       events.emit('settled', { uid, game, outcome, amount: result.amount, payout: result.payout });
     }
     if (result.levelUp) events.emit('levelUp', { uid, level: result.level, previousLevel: result.previousLevel });
@@ -185,26 +185,42 @@ async function settleStake({ uid, stakeId, payout = 0, outcome, game, countWager
   return result;
 }
 
+/**
+ * Oyun sonucunu veritabanı kısa süre yanıt vermese de yazar: artan aralıklarla (toplam yaklaşık 3 dakika) yeniden dener.
+ * Yine de yazılamazsa null döner; emanet açık kalır ve bir sonraki açılışta iade edilir.
+ */
+async function settleReliably(stake, { attempts = 12 } = {}) {
+  for (let i = 1; ; i += 1) {
+    try { return await settleStake(stake); }
+    catch (error) {
+      if (i >= attempts) { log.error('Bahis sonuçlandırılamadı (açılışta iade edilecek)', { uid: stake.uid, stakeId: stake.stakeId, outcome: stake.outcome, error }); return null; }
+      await sleep(Math.min(30000, 500 * 2 ** (i - 1)));
+    }
+  }
+}
+
 /** Yeniden başlatma sonrası açık kalan emanetleri iade et. */
 async function refundOrphanStakes() {
-  const s = fb.get();
-  if (!s.db) return { refunded: 0 };
   let refunded = 0;
   let total = 0;
-  try {
-    const snap = await s.db.collection('users').where('hasOpenStakes', '==', true).limit(500).get();
-    for (const doc of snap.docs) {
-      const stakes = doc.data().openStakes || {};
-      for (const [id, stake] of Object.entries(stakes)) {
-        if (stake.instance === env.instanceId) continue;
-        try {
-          const r = await settleStake({ uid: doc.id, stakeId: id, payout: toInt(stake.amount), outcome: 'refund', game: stake.game || 'game', countWager: false, extra: { recordRefund: true, note: 'Sunucu yeniden başlatıldı, bahis iade edildi' } });
-          if (r && !r.duplicate) { refunded += 1; total += toInt(stake.amount); events.emit('orphanRefund', { uid: doc.id, amount: toInt(stake.amount), game: stake.game }); }
-        } catch (error) { log.error('Emanet iadesi başarısız', { uid: doc.id, id, error }); }
-      }
+  const refundAll = async (uid, stakes) => {
+    let done = 0;
+    for (const [id, stake] of Object.entries(stakes || {})) {
+      if (stake.instance === env.instanceId) continue;
+      const amount = toInt(stake.amount);
+      try {
+        const r = await settleStake({ uid, stakeId: id, payout: amount, outcome: 'refund', game: stake.game || 'game', countWager: false, extra: { recordRefund: true, note: 'Sunucu yeniden başlatıldı, bahis iade edildi' } });
+        if (!r.duplicate) { done += 1; total += amount; events.emit('orphanRefund', { uid, amount }); }
+      } catch (error) { log.error('Emanet iadesi başarısız', { uid, id, error }); }
     }
-  } catch (error) {
-    log.error('Açık emanet taraması başarısız', error);
+    return done;
+  };
+  for (;;) {
+    const snap = await db().collection('users').where('hasOpenStakes', '==', true).limit(300).get();
+    let done = 0;
+    for (const doc of snap.docs) done += await refundAll(doc.id, doc.data().openStakes);
+    refunded += done;
+    if (!done || snap.size < 300) break; // iade edilen kayıt sorgudan düşer; ilerleme yoksa durulur
   }
   if (refunded) log.info('Yarım kalan bahisler iade edildi', { refunded, total });
   return { refunded, total };
@@ -213,71 +229,67 @@ async function refundOrphanStakes() {
 /* ---------- Haftalık aktiflik birikimi (yazma maliyetini düşürmek için toplu yazılır) ---------- */
 const weekly = {
   pending: new Map(),
-  add(uid, amount, info = {}) {
-    const key = time.weekKey();
+  add(uid, wagered, games = 1, key = time.weekKey()) {
     const id = `${key}|${uid}`;
     const row = this.pending.get(id) || { key, uid, wagered: 0, games: 0 };
-    row.wagered += toInt(amount);
-    row.games += 1;
-    row.username = info.username || row.username || '';
-    row.avatar = info.avatar || row.avatar || '';
-    row.frame = Number(info.frame || row.frame || 0);
-    row.level = Number(info.level || row.level || 1);
-    this.pending.set(id, row);
+    this.pending.set(id, { ...row, wagered: row.wagered + wagered, games: row.games + games });
   },
   /** Bellekteki henüz yazılmamış değerler (liderlik tablosunu anlık göstermek için). */
   pendingFor(key) { return [...this.pending.values()].filter((r) => r.key === key); },
   async flush() {
     const s = fb.get();
-    if (!s.db || !this.pending.size) return 0;
+    if (!s.db || !this.pending.size) return;
     const rows = [...this.pending.values()];
     this.pending.clear();
-    let written = 0;
     for (let i = 0; i < rows.length; i += 400) {
+      const part = rows.slice(i, i + 400);
       const batch = s.db.batch();
-      for (const r of rows.slice(i, i + 400)) {
-        const ref = s.db.collection('weekly').doc(r.key).collection('players').doc(r.uid);
-        batch.set(ref, {
+      for (const r of part) {
+        batch.set(s.db.collection('weekly').doc(r.key).collection('players').doc(r.uid), {
           uid: r.uid,
           wagered: s.FieldValue.increment(r.wagered),
           games: s.FieldValue.increment(r.games),
-          username: r.username,
-          avatar: r.avatar,
-          frame: r.frame,
-          level: r.level,
           updatedAt: Date.now()
         }, { merge: true });
-        written += 1;
       }
       try { await batch.commit(); } catch (error) {
         log.error('Haftalık aktiflik yazılamadı, tekrar denenecek', error);
-        for (const r of rows.slice(i, i + 400)) { const id = `${r.key}|${r.uid}`; const cur = this.pending.get(id); if (cur) { cur.wagered += r.wagered; cur.games += r.games; } else this.pending.set(id, r); }
+        for (const r of part) this.add(r.uid, r.wagered, r.games, r.key);
       }
     }
-    return written;
   }
 };
 
+const ledgerRow = (d) => ({ id: d.id, ...d.data(), label: REASON_LABELS[d.data().reason] || d.data().reason });
+
 /**
  * Kullanıcının hesap hareketleri (en yeni önce). (uid, at) bileşik dizini varsa sıralı sorgu kullanılır;
- * dizin henüz kurulmamışsa sırasız sorguya düşülür ve bellekte sıralanır.
+ * dizin henüz kurulmamışsa sırasız sorguya düşülür ve bellekte sıralanır (dizin 10 dakikada bir yeniden denenir).
  */
-let ledgerIndexMissing = false;
-async function ledgerFor(uid, limit = 50) {
-  const n = Math.min(300, Math.max(1, Math.trunc(limit)));
-  const map = (d) => ({ id: d.id, ...d.data(), label: REASON_LABELS[d.data().reason] || d.data().reason });
-  if (!ledgerIndexMissing) {
+let ledgerIndexRetryAt = 0;
+async function ledgerFor(uid, limit) {
+  if (Date.now() >= ledgerIndexRetryAt) {
     try {
-      const snap = await db().collection('ledger').where('uid', '==', uid).orderBy('at', 'desc').limit(n).get();
-      return snap.docs.map(map);
+      const snap = await db().collection('ledger').where('uid', '==', uid).orderBy('at', 'desc').limit(limit).get();
+      return snap.docs.map(ledgerRow);
     } catch (error) {
       if (!/index|FAILED_PRECONDITION/i.test(String(error.message || error.code))) throw error;
-      ledgerIndexMissing = true;
+      ledgerIndexRetryAt = Date.now() + 10 * 60000;
       log.info('ledger (uid, at) bileşik dizini henüz yok; sırasız sorgu + bellekte sıralama kullanılıyor.');
     }
   }
   const snap = await db().collection('ledger').where('uid', '==', uid).limit(500).get();
-  return snap.docs.map(map).sort((a, b) => b.at - a.at).slice(0, n);
+  return snap.docs.map(ledgerRow).sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
-module.exports = { events, credit, setBalance, placeStake, settleStake, refundOrphanStakes, weekly, ledgerFor, REASON_LABELS, safeKey, stakeKey };
+/**
+ * Bütün oyuncuların hareketleri, yeniden eskiye. before: "daha eski" sayfası için son satırın zamanı; aynı
+ * milisaniyedeki kayıt atlanmasın diye eşitlik dahildir, tekrarları istemci ayıklar.
+ */
+async function recentLedger({ before, limit }) {
+  const all = db().collection('ledger').orderBy('at', 'desc');
+  const snap = await (before > 0 ? all.where('at', '<=', before) : all).limit(limit).get();
+  return snap.docs.map(ledgerRow);
+}
+
+module.exports = { events, credit, setBalance, placeStake, settleStake, settleReliably, refundOrphanStakes, weekly, ledgerFor, recentLedger, REASON_LABELS };

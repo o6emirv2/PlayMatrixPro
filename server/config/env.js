@@ -42,6 +42,7 @@ const env = Object.freeze({
   port: int(process.env.PORT, 3000, { min: 1, max: 65535 }),
   logLevel: String(process.env.LOG_LEVEL || 'info').toLowerCase(),
   trustProxy: int(process.env.TRUST_PROXY, 1, { min: 0, max: 10 }),
+  onRender: process.env.RENDER === 'true', // Render bu değişkeni kendisi tanımlar
   siteUrl,
   apiUrl,
   allowedOrigins,

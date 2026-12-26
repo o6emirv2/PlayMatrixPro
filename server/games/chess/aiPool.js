@@ -89,4 +89,4 @@ async function close() {
   workers.length = 0;
 }
 
-module.exports = { requestMove, close, SIZE };
+module.exports = { requestMove, close };

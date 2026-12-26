@@ -16,7 +16,6 @@ const MESSAGES = Object.freeze({
   FORBIDDEN: 'Bu işlem için yetkin yok.',
   CONFLICT: 'İşlem mevcut durumla çakışıyor.',
   MAINTENANCE: 'Bu bölüm şu an bakımda. Lütfen daha sonra tekrar dene.',
-  GAME_DISABLED: 'Bu oyun şu an kapalı.',
   SETUP_REQUIRED: 'PlayMatrix kısa bir bakımda. Birkaç dakika içinde yeniden açılacak.',
   SERVICE_UNAVAILABLE: 'Sunucu şu an hizmet veremiyor. Lütfen biraz sonra tekrar dene.',
   USERNAME_TAKEN: 'Bu kullanıcı adı alınmış.',
@@ -34,8 +33,6 @@ const MESSAGES = Object.freeze({
   PROMO_USED: 'Bu promosyon kodunu daha önce kullandın.',
   PROMO_LEVEL: 'Bu kodu kullanmak için seviyen yetersiz.',
   BET_INVALID: 'Bahis tutarı geçersiz.',
-  BET_TOO_LOW: 'Bahis tutarı minimum limitin altında.',
-  BET_TOO_HIGH: 'Bahis tutarı maksimum limitin üzerinde.',
   INTERNAL: 'Beklenmeyen bir hata oluştu.'
 });
 
@@ -51,4 +48,4 @@ class HttpError extends Error {
 const fail = (status, code, message, extra) => new HttpError(status, code, message, extra);
 const messageFor = (code) => MESSAGES[code] || MESSAGES.INTERNAL;
 
-module.exports = { HttpError, fail, messageFor, MESSAGES };
+module.exports = { HttpError, fail, messageFor };

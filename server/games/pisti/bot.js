@@ -51,7 +51,6 @@ function chooseCard(game, uid, params = {}, seed = '') {
   const countUnknown = (r) => { let n = 4; for (const c of known) if (rank(c) === r) n -= 1; return Math.max(0, n); };
   const opp = other(game, uid);
   const oppCards = game.hands[opp].length || (game.deck.length ? 4 : 0);
-  const lastCardOfGame = game.deck.length === 0 && game.hands[opp].length === 0 && hand.length === 1;
   const jacksOut = countUnknown('J');
   const pileVal = pileValue(visiblePile) + game.hidden * HIDDEN_CARD_VALUE;
 
@@ -65,8 +64,6 @@ function chooseCard(game, uid, params = {}, seed = '') {
       if (pile.length === 1 && r === rank(top)) score += r === 'J' ? 20 : 10;
       // valeyi küçük bir yığın için harcamak gelecekteki esnekliği yok eder
       if (r === 'J' && rank(top) !== 'J') score -= pile.length <= 2 && pileVal < 1.5 ? 2.6 : 1.1;
-    } else if (lastCardOfGame) {
-      score = -(cardPoints(c) * 0.5);
     } else {
       const after = pile.length + 1;
       const value = pileVal + cardPoints(c) + after * MAJORITY_WEIGHT;
@@ -90,4 +87,4 @@ function chooseCard(game, uid, params = {}, seed = '') {
   return best.c;
 }
 
-module.exports = { chooseCard, pAny };
+module.exports = { chooseCard };

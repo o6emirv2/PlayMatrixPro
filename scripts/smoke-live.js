@@ -72,7 +72,7 @@ async function run({ call, connect, emit, next, step, wait, devToken, tokens: { 
   await step('arkadaşlık: istek, durum ve karşılıklı bildirim', async () => {
     assert.equal((await rel(A, 'bobbyuid0')).relation, 'none');
     const seen = next(sB, 'friends:changed');
-    await call('POST', '/api/social/friends/request', { token: A, body: { username: 'Bobby' } });
+    await call('POST', '/api/social/friends/request', { token: A, body: { uid: 'bobbyuid0' } });
     await seen;
     assert.equal((await rel(A, 'bobbyuid0')).relation, 'outgoing'); assert.equal((await rel(B, 'aliceuid0')).relation, 'incoming');
     const done = next(sA, 'friends:changed');
@@ -108,24 +108,30 @@ async function run({ call, connect, emit, next, step, wait, devToken, tokens: { 
     assert.equal(r.ok, false); assert.equal(r.error, 'FORBIDDEN');
   });
 
-  await step('davet: bildirim gelir, listede bekler, yanıtlanınca kalkar', async () => {
+  await step('davet: yalnızca açık odadan arkadaşa gider, listede bekler, yanıtlanınca kalkar', async () => {
+    const invites = async () => (await call('GET', '/api/social/invites', { token: B })).items;
+    assert.equal((await emit(sA, 'chess:invite', { targetUid: 'bobbyuid0' })).ok, false, 'odası olmayan davet gönderemez');
+    const room = await emit(sA, 'chess:create', { bet: 750, visibility: 'private' });
+    assert.equal(room.ok, true, room.message);
     const got = next(sB, 'notify', (n) => n.type === 'invite');
-    const inv = await call('POST', '/api/social/invite', { token: A, body: { targetUid: 'bobbyuid0', game: 'chess', roomCode: 'ABCD12', bet: 750 } });
-    assert.equal(inv.ok, true, inv.message);
-    await got;
-    const list = await call('GET', '/api/social/invites', { token: B });
-    assert.equal(list.items.length, 1); assert.equal(list.items[0].bet, 750); assert.equal(list.items[0].from.username, 'Alice_TR');
-    const ans = await call('POST', `/api/social/invite/${inv.invite.id}/respond`, { token: B, body: { accept: true } });
-    assert.deepEqual([ans.game, ans.roomCode, ans.accepted], ['chess', 'ABCD12', true]);
-    assert.equal((await call('GET', '/api/social/invites', { token: B })).items.length, 0);
-    const stranger = await call('POST', '/api/social/invite', { token: A, body: { targetUid: 'caroluid0', game: 'chess', roomCode: 'ABCD12' } });
-    assert.equal(stranger.ok, false);
+    const sent = await emit(sA, 'chess:invite', { targetUid: 'bobbyuid0' });
+    assert.equal(sent.ok, true, sent.message);
+    assert.deepEqual([(await got).link, (await got).title], [`/games/chess/?join=${room.table.code}`, 'Satranç daveti']);
+    const [inv] = await invites();
+    assert.deepEqual([inv.bet, inv.from.username, inv.roomCode], [750, 'Alice_TR', room.table.code]);
+    assert.equal((await call('POST', `/api/social/invite/${inv.id}/respond`, { token: B, body: { accept: true } })).ok, true);
+    assert.equal((await invites()).length, 0);
+    assert.equal((await emit(sA, 'chess:invite', { targetUid: 'caroluid0' })).ok, false, 'arkadaş olmayan davet edilemez');
+    await emit(sA, 'chess:leave');
   });
 
-  await step('çevrimiçi durumu: arkadaşa okunur etkinlik adıyla iletilir', async () => {
+  await step('çevrimiçi durumu: oyuna giren arkadaş okunur etkinlik adıyla iletilir', async () => {
     const got = next(sA, 'presence', (p) => p.uid === 'bobbyuid0' && p.activity === 'pisti');
-    sB.emit('presence:activity', { activity: 'pisti' });
+    const game = await connect(B, 'pisti');
     assert.match((await got).activityLabel, /Pişti/);
+    const back = next(sA, 'presence', (p) => p.uid === 'bobbyuid0' && p.activity === 'home');
+    game.close();
+    await back;
   });
 
   await step('genel sohbet: mesaj anında düşer, sahibi silince herkesten kalkar', async () => {
@@ -138,6 +144,27 @@ async function run({ call, connect, emit, next, step, wait, devToken, tokens: { 
     assert.equal((await call('DELETE', `/api/social/global/${m.item.id}`, { token: B })).ok, false, 'başkasının mesajı silinemez');
     assert.equal((await call('DELETE', `/api/social/global/${m.item.id}`, { token: A })).ok, true);
     assert.equal((await gone).id, m.item.id);
+  });
+
+  await step('şikâyet: mesaj metni bildirenden değil sunucu kaydından alınır', async () => {
+    const m = await emit(sA, 'chat:global:send', { text: 'Asıl mesaj burada' });
+    const report = (body) => call('POST', '/api/social/report', { token: B, body: { targetUid: 'aliceuid0', reason: 'Spam', ...body } });
+    assert.equal((await report({ messageId: m.item.id, text: 'uydurma metin' })).ok, true);
+    assert.equal((await call('POST', '/api/social/report', { token: B, body: { targetUid: 'caroluid0', messageId: m.item.id } })).status, 404, 'mesaj başkasının üzerine yazılamaz');
+    const [row] = await require('../server/services/social').listReports('open', 1);
+    assert.deepEqual([row.text, row.scope, row.target.uid, row.reporter.username], ['Asıl mesaj burada', 'global', 'aliceuid0', 'Bobby']);
+  });
+
+  await step('engelleme: konuşma ve okunmamış rozeti birlikte kalkar, engel kalkınca geri gelir', async () => {
+    const unread = async () => (await call('GET', '/api/social/summary', { token: B })).counts.dmUnread;
+    assert.equal((await emit(sA, 'dm:send', { to: 'bobbyuid0', text: 'Okunmamış mesaj' })).ok, true);
+    assert.equal(await unread(), 1);
+    assert.equal((await call('POST', '/api/social/block', { token: B, body: { uid: 'aliceuid0' } })).ok, true);
+    assert.equal(await unread(), 0);
+    assert.equal((await call('GET', '/api/social/dm', { token: B })).items.length, 0);
+    assert.equal((await rel(A, 'bobbyuid0')).canMessage, false);
+    assert.equal((await call('POST', '/api/social/unblock', { token: B, body: { uid: 'aliceuid0' } })).ok, true);
+    assert.equal(await unread(), 1);
   });
 
   await step('misafir: giriş gerektiren olaylar anlaşılır hata döner', async () => {

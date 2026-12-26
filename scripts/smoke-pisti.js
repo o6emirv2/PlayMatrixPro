@@ -162,7 +162,7 @@ async function run({ connect, emit, step, wait, tokens }) {
   });
 
   await step('pişti: bot istatistikleri admin için tutulur', async () => {
-    const stats = pisti.admin.botStats();
+    const stats = require('../server/services/botStats').view();
     assert.ok(stats.games.pisti.easy.games >= 1);
     assert.ok(stats.games.pisti.hard.practice >= 1);
   });

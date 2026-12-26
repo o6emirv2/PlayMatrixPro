@@ -37,7 +37,7 @@
     ['e28', '💎', '#B2F5EA', '#2C7A7B', 'Elmas'],
     ['e29', '🎯', '#FED7D7', '#C53030', 'Hedef'],
     ['e30', '🎲', '#E9D8FD', '#553C9A', 'Zar'],
-    ['e31', '🏆', '#FEFCBF', '#B7791F', 'Kupa'],
+    ['e31', '🏆', '#FEFCBF', '#B7791F', 'Ödül Kupası'],
     ['e32', '🌙', '#C3DAFE', '#3C366B', 'Hilal'],
     ['e33', '☄️', '#FEEBC8', '#C05621', 'Kuyruklu Yıldız'],
     ['e34', '🧿', '#BEE3F8', '#2A4365', 'Nazar'],

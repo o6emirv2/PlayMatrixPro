@@ -42,4 +42,4 @@ function nextDayReset(ts = Date.now()) {
 function nextWeekReset(ts = Date.now()) { return weekStart(ts) + 7 * DAY_MS; }
 function previousWeekKey(ts = Date.now()) { return weekKey(weekStart(ts) - 1000); }
 
-module.exports = { dayKey, weekKey, weekStart, nextDayReset, nextWeekReset, previousWeekKey, DAY_MS };
+module.exports = { dayKey, weekKey, nextDayReset, nextWeekReset, previousWeekKey };

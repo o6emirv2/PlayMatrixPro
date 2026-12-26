@@ -16,7 +16,6 @@ const FULL_DECK = SUITS.flatMap((s) => RANKS.map((r) => `${r}${s}`));
 const HAND = 4;
 
 const rank = (c) => c[0];
-const suit = (c) => c[1];
 const isCard = (c) => typeof c === 'string' && c.length === 2 && RANKS.includes(c[0]) && SUITS.includes(c[1]);
 
 function cardPoints(c) {
@@ -38,15 +37,13 @@ function shuffle(cards) {
 /**
  * Yeni oyun. players: [firstUid, secondUid] — ilk oynayan dizinin ilk elemanıdır.
  */
-function create(players, deck = shuffle(FULL_DECK)) {
-  const d = deck.slice();
+function create(players) {
+  const d = shuffle(FULL_DECK);
   const pile = d.splice(d.length - 4, 4);
-  // açık kart vale olmamalı: valeyi desteye karıştırıp vale olmayan bir kartla değiştir
-  let guard = 0;
-  while (rank(pile[3]) === 'J' && guard < 60) {
-    const idx = d.findIndex((c) => rank(c) !== 'J');
-    const tmp = pile[3]; pile[3] = d[idx]; d[idx] = tmp;
-    guard += 1;
+  if (rank(pile[3]) === 'J') { // açık kart vale olamaz: destedeki rastgele bir kartla yer değiştirir
+    const others = d.flatMap((c, i) => (rank(c) === 'J' ? [] : [i]));
+    const i = others[crypto.randomInt(others.length)];
+    [pile[3], d[i]] = [d[i], pile[3]];
   }
   const hands = {};
   for (const uid of players) hands[uid] = d.splice(d.length - HAND, HAND);
@@ -78,7 +75,7 @@ function canPlay(g, uid, card) {
 }
 
 /**
- * Kart oynar. Dönüş: { card, capture, pisti (0|10|20), taken: [kartlar], revealed: [kapalı kartlar], dealt: bool, over: bool }
+ * Kart oynar. Dönüş: { capture, pisti (0|10|20), taken: [kartlar], revealed: [kapalı kartlar], dealt, over, leftover? }
  */
 function play(g, uid, card) {
   if (!canPlay(g, uid, card)) throw new Error('ILLEGAL');
@@ -87,7 +84,7 @@ function play(g, uid, card) {
   g.plays += 1;
   g.seen.push(card);
   const top = g.pile[g.pile.length - 1] || null;
-  const res = { uid, card, capture: false, pisti: 0, taken: [], revealed: [], dealt: false, over: false, top };
+  const res = { capture: false, pisti: 0, taken: [], revealed: [], dealt: false, over: false };
   if (top && (rank(card) === rank(top) || rank(card) === 'J')) {
     res.capture = true;
     if (g.pile.length === 1 && rank(card) === rank(top)) {
@@ -162,4 +159,4 @@ function result(g) {
   return { winner: scores[a].total > scores[b].total ? a : b, draw: false, scores };
 }
 
-module.exports = { RANKS, SUITS, FULL_DECK, HAND, rank, suit, isCard, cardPoints, shuffle, create, play, score, result, other, canPlay };
+module.exports = { rank, isCard, cardPoints, create, play, score, result, other };

@@ -25,7 +25,7 @@ function buildCurve({ base, growth, maxLevel }) {
     req[level] = level >= maxLevel ? 0 : Math.max(100, Math.round(raw / 100) * 100);
     if (level < maxLevel) threshold[level + 1] = threshold[level] + req[level];
   }
-  return { req, threshold, maxLevel, base, growth };
+  return { req, threshold, maxLevel };
 }
 
 function getCurve() {
@@ -67,9 +67,7 @@ function progressOf(totalWagered = 0) {
     maxLevel: c.maxLevel,
     isMax,
     progressPct: pct,
-    spentInLevel: into,
-    requiredForNext: need,
-    remainingForNext: isMax ? 0 : Math.max(0, need - into),
+    remainingForNext: need - into,
     perThousandPct: isMax ? 0 : Math.round((1000 / need) * 10000) / 100,
     tier: tier.name,
     tierKey: tier.key
@@ -83,13 +81,4 @@ function wageredForLevel(level) {
   return c.threshold[l];
 }
 
-function previewTable(limit = 100) {
-  const c = getCurve();
-  const rows = [];
-  for (let level = 1; level <= Math.min(limit, c.maxLevel); level += 1) {
-    rows.push({ level, required: c.req[level], threshold: c.threshold[level], perThousandPct: c.req[level] ? Math.round((1000 / c.req[level]) * 10000) / 100 : 0, tier: tierFor(level).name });
-  }
-  return rows;
-}
-
-module.exports = { levelFromWagered, progressOf, wageredForLevel, previewTable, tierFor, TIERS };
+module.exports = { levelFromWagered, progressOf, wageredForLevel };
