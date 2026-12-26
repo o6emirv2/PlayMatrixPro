@@ -40,11 +40,8 @@ class ChessTables extends TableManager {
     return null;
   }
 
-  setup(table) {
+  setup(table, [white, black]) {
     const c = this.cfg();
-    const [a, b] = table.players;
-    const white = table.lastStarter ? table.players.find((p) => p.uid !== table.lastStarter) : Math.random() < 0.5 ? a : b;
-    const black = white === a ? b : a;
     white.seat = 'w';
     black.seat = 'b';
     const clock = c.clockMin * 60000;
@@ -65,8 +62,6 @@ class ChessTables extends TableManager {
       timers: {}
     };
   }
-
-  starterOf(table) { return table.state.colors.w; }
 
   canAbort(table) { return table.state.plies < 2; }
 
@@ -205,7 +200,7 @@ class ChessTables extends TableManager {
 
   /* ----------------------------- Bot ----------------------------- */
   botColor(table) {
-    const bot = table.players.find((p) => p.isBot);
+    const bot = table.players.find((p) => p.bot);
     return bot ? bot.seat : null;
   }
 

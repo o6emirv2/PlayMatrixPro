@@ -434,7 +434,7 @@ async function resolveReport(id, actor, action, note) {
 
 /* ------------------------------ Oyun davetleri ------------------------------ */
 /** Oda sahibinin arkadaşına gönderdiği davet; yalnızca masa yöneticisi (games/common/tables.js) çağırır. */
-async function sendInvite(uid, { targetUid, game, title, roomCode, bet }) {
+async function sendInvite(uid, { targetUid, game, title, roomCode, bet, size }) {
   if (!inviteLimiter(uid)) throw fail(429, 'RATE_LIMITED');
   const me = await requireActiveUser(uid);
   const target = await users.getUser(targetUid);
@@ -444,7 +444,7 @@ async function sendInvite(uid, { targetUid, game, title, roomCode, bet }) {
   const id = crypto.randomBytes(8).toString('hex');
   const invite = { id, from: profileLite(me), to: targetUid, game, roomCode, bet, expiresAt: Date.now() + INVITE_TTL_MS };
   invites.set(id, invite);
-  notifications.ephemeral(targetUid, { type: 'invite', title: `${title} daveti`, body: `${me.username} seni ${bet ? `${bet.toLocaleString('tr-TR')} MC bahisli ` : ''}bir ${title} odasına çağırıyor.`, link: `/games/${game}/?join=${roomCode}`, data: { inviteId: id, game, roomCode, bet, from: invite.from, expiresAt: invite.expiresAt } });
+  notifications.ephemeral(targetUid, { type: 'invite', title: `${title} daveti`, body: `${me.username} seni ${bet.toLocaleString('tr-TR')} MC bahisli${size > 2 ? `, ${size} kişilik` : ''} bir ${title} odasına çağırıyor.`, link: `/games/${game}/?join=${roomCode}`, data: { inviteId: id, game, roomCode, bet, from: invite.from, expiresAt: invite.expiresAt } });
 }
 
 /** Oyuncuya gelen, süresi dolmamış davetler (bildirimi kaçıran Sosyal Merkez'den katılabilsin). */
