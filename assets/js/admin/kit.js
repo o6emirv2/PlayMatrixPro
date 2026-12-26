@@ -1,19 +1,19 @@
 /* Yönetim paneli araç takımı: ayar taslağı, form alanları, kartlar, tablolar, işlem düğmeleri ve CSV. */
 import { h, icon, fmtNum, replace, withLoading } from '../core/dom.js?v=7';
 import { api } from '../core/api.js?v=7';
-import { toast, toastError, confirmDialog } from '../core/ui.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
+import { toast, toastError, confirmDialog, avatar } from '../core/ui.js?v=7';
 import { animateNumber } from '../core/appshell.js?v=7';
 
 export const A = {
   config: null,      // sunucudaki son ayarlar
   draft: null,       // düzenlenen kopya
   dirty: new Set(),  // yayındakinden farklı bölümler
-  levelPreview: [],
   listeners: new Set(), // açık bölümün canlı olay dinleyicileri (yeni talep, şikâyet)
   section: { icon: 'layout-dashboard', tone: 'board' } // açık bölümün simgesi ve rengi (yönlendirici belirler)
 };
 
-export const clone = (v) => JSON.parse(JSON.stringify(v));
+const clone = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export function getPath(obj, path) { return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
 export function setPath(obj, path, value) {
@@ -33,21 +33,26 @@ function valueOf(root, section) {
 }
 
 export async function loadConfig() {
-  const r = await api.get('/api/admin/config');
-  A.config = r.config; A.levelPreview = r.levelPreview || [];
+  A.config = (await api.get('/api/admin/config')).config;
   discardDrafts();
-  return r;
 }
 
 /** Sunucudan dönen ayarları işler. Kaydedilen bölüm yenilenir, başka bölümlerdeki kaydedilmemiş taslaklar korunur. */
-function applyConfig(next, saved, preview) {
+function applyConfig(next, saved) {
   const keep = [...A.dirty].filter((s) => s !== saved).map((s) => [s, getPath(A.draft, s)]);
   A.config = next;
-  if (preview) A.levelPreview = preview;
   A.draft = clone(next);
   A.dirty.clear();
   for (const [s, value] of keep) { setPath(A.draft, s, value); A.dirty.add(s); }
-  if (saved) syncFields(saved);
+  syncFields(saved);
+}
+
+/** Kayıtlar sırayla gönderilir: aynı anda iki bölüm kaydedilirse geç gelen eski yanıt yenisinin üstüne yazılmasın. */
+let queue = Promise.resolve();
+function inTurn(fn) {
+  const turn = queue.then(fn);
+  queue = turn.catch(() => null);
+  return turn;
 }
 
 export function discardDrafts() { A.draft = clone(A.config); A.dirty.clear(); }
@@ -60,7 +65,7 @@ export function touch(section) {
   syncFields(section, true);
 }
 
-export async function saveSection(section, btn, { validate = null, confirm = null } = {}) {
+async function saveSection(section, btn, { validate, confirm }) {
   const problem = validate?.();
   if (problem) { toast({ title: 'Kaydedilemedi', body: problem, tone: 'error' }); return false; }
   const ask = confirm?.();
@@ -68,8 +73,7 @@ export async function saveSection(section, btn, { validate = null, confirm = nul
   const patch = {};
   setPath(patch, section, valueOf(A.draft, section));
   try {
-    const r = await withLoading(btn, () => api.patch('/api/admin/config', { patch }));
-    applyConfig(r.config, section, r.levelPreview);
+    await withLoading(btn, () => inTurn(async () => applyConfig((await api.patch('/api/admin/config', { patch })).config, section)));
     toast({ title: 'Kaydedildi', body: 'Değişiklikler hemen yayına alındı.', tone: 'ok', timeout: 2600 });
     return true;
   } catch (error) { toastError(error, 'Kaydedilemedi'); return false; }
@@ -79,8 +83,7 @@ async function resetSection(section, btn) {
   const ok = await confirmDialog({ title: 'Varsayılana döndür', body: 'Bu bölümdeki tüm ayarlar fabrika değerlerine döner ve hemen yayına alınır. Emin misin?', confirmText: 'Varsayılana döndür', danger: true });
   if (!ok) return false;
   try {
-    const r = await withLoading(btn, () => api.post('/api/admin/config/reset', { section }));
-    applyConfig(r.config, section, r.levelPreview);
+    await withLoading(btn, () => inTurn(async () => applyConfig((await api.post('/api/admin/config/reset', { section })).config, section)));
     toast({ title: 'Varsayılan ayarlar yüklendi', tone: 'ok', timeout: 2400 });
     return true;
   } catch (error) { toastError(error, 'Sıfırlanamadı'); return false; }
@@ -211,7 +214,7 @@ function paintBar(bar, on) {
 }
 
 /** Kaydet / geri al / varsayılan çubuğu. `validate` sorun metni dönerse kayıt gönderilmez; `confirm` onay penceresi ayarı dönerse önce sorulur. */
-export function saveBar(section, { note = '', validate = null, confirm = null } = {}) {
+export function saveBar(section, { note = 'Kaydedilmemiş değişiklikler var', validate = null, confirm = null } = {}) {
   const save = h('button', { class: 'btn btn-gold btn-sm', type: 'button', data: { needsDirty: '1', save: section } }, icon('check'), 'Kaydet');
   const undo = h('button', { class: 'btn btn-line btn-sm is-undo', type: 'button', data: { needsDirty: '1' } }, icon('undo-2'), 'Geri al');
   const reset = h('button', { class: 'btn btn-ghost btn-sm is-reset', type: 'button' }, icon('rotate-ccw'), 'Varsayılana döndür');
@@ -219,13 +222,13 @@ export function saveBar(section, { note = '', validate = null, confirm = null } 
   undo.addEventListener('click', () => { setPath(A.draft, section, clone(getPath(A.config, section))); syncFields(section); touch(section); });
   reset.addEventListener('click', async () => { if (await resetSection(section, reset)) touch(section); });
   const bar = h('div', { class: 'ad-savebar', data: { savebar: section } },
-    h('span', { class: 'ad-savebar-note' }, h('span', { class: 'ad-dot' }), note || 'Kaydedilmemiş değişiklikler var'),
+    h('span', { class: 'ad-savebar-note' }, h('span', { class: 'ad-dot' }), note),
     h('div', { class: 'ad-savebar-actions' }, reset, undo, save));
   paintBar(bar, A.dirty.has(section));
   return bar;
 }
 
-/** Ctrl/⌘ + S: ekrandaki kaydedilmemiş bölümleri sırayla kaydeder. */
+/** Ctrl/⌘ + S: ekrandaki kaydedilmemiş bölümleri kaydeder. */
 export function saveVisible() {
   const btns = [...document.querySelectorAll('.ad-savebar.is-dirty [data-save]')];
   btns.forEach((b) => b.click());
@@ -293,20 +296,15 @@ export function stat(label, value, { sub = '', tone = null, status = '', icon: i
 }
 
 /** Sunucunun veri deposu kutusu: Firestore, Realtime Database yedeği, bellek veya bağlı değil. */
-export function dbStat(server) {
-  const kind = server.storage?.mode || server.database;
-  const docs = server.storage?.docs;
+export function dbStat({ storage }) {
+  const { kind, docs, failures, pending, status } = storage;
+  if (failures) return stat('Veritabanı', 'Yazılamıyor', { status: 'bad', sub: `${fmtNum(pending)} kayıt bekliyor, yeniden deneniyor` });
   if (kind === 'firestore') return stat('Veritabanı', 'Firestore', { status: 'good' });
   if (kind === 'rtdb') {
-    return stat('Veritabanı', 'Realtime DB', {
-      status: 'warn',
-      sub: server.storage?.firestoreAvailable
-        ? 'Firestore hazır: yeniden başlatınca taşınır'
-        : `Yedek depo${Number.isFinite(docs) ? ` · ${fmtNum(docs)} kayıt` : ''} · Firestore oluşturulunca taşınır`
-    });
+    return stat('Veritabanı', 'Realtime DB', { status: 'warn', sub: storage.firestoreAvailable ? 'Firestore hazır: yeniden başlatınca taşınır' : `Yedek depo, ${fmtNum(docs)} kayıt. Firestore oluşturulunca taşınır` });
   }
   if (kind === 'memory') return stat('Veritabanı', 'Bellek', { status: 'warn', sub: 'Geliştirme modu' });
-  return stat('Veritabanı', 'Bağlı değil', { status: 'bad', sub: server.storage?.status || '' });
+  return stat('Veritabanı', 'Bağlı değil', { status: 'bad', sub: status });
 }
 
 export function empty(textValue, ic = 'inbox') { return h('div', { class: 'ad-empty' }, h('span', { class: 'ad-empty-ic', 'aria-hidden': 'true' }, icon(ic)), h('span', {}, textValue)); }
@@ -328,10 +326,8 @@ export function table(columns, rows, { empty: emptyText = 'Kayıt yok', emptyIco
 
 export function chip(textValue, tone = '') { return h('span', { class: `ad-chip ${tone ? `is-${tone}` : ''}`.trim() }, textValue); }
 export function playerCell(p, { size = 30, sub = '', href = '', online = null } = {}) {
-  return h(href ? 'a' : 'span', { class: 'ad-user', href: href || null }, avatarOf(p, size, online), h('span', {}, h('b', {}, p.username || '(profil yok)'), sub ? h('small', {}, sub) : null));
+  return h(href ? 'a' : 'span', { class: 'ad-user', href: href || null }, avatar({ avatar: p.avatar, frame: p.frame, size, online }), h('span', {}, h('b', {}, p.username || '(profil yok)'), sub ? h('small', {}, sub) : null));
 }
-let avatarOf = () => null;
-export function setAvatarRenderer(fn) { avatarOf = fn; }
 
 /* ------------------------------ Sayı ve tarih ------------------------------ */
 export const mc = (n) => `${fmtNum(Math.trunc(Number(n) || 0))} MC`;
@@ -344,7 +340,7 @@ export function when(ts) {
 }
 export function ago(ts) {
   if (!ts) return '—';
-  const s = Math.round((Date.now() - ts) / 1000);
+  const s = Math.round((serverNow() - ts) / 1000);
   return keep(s < 60 ? 'az önce' : s < 3600 ? `${Math.floor(s / 60)} dk önce` : s < 86400 ? `${Math.floor(s / 3600)} sa önce` : `${Math.floor(s / 86400)} gün önce`);
 }
 export function duration(sec) {
@@ -396,7 +392,7 @@ export function stamp(ts) {
  * @param {{label:string, value:(row:any)=>any}[]} columns
  * @param {any[]} rows
  */
-export function downloadCsv(name, columns, rows) {
+function downloadCsv(name, columns, rows) {
   const cell = (v) => {
     if (v === null || v === undefined) return '';
     if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';

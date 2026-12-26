@@ -11,8 +11,11 @@ let devMode = false;
 let devToken = null;
 let ready = false;
 const subscribers = new Set();
-let readyResolve;
-const readyPromise = new Promise((r) => { readyResolve = r; });
+// Sunucu uykudan uyanırken gönderilen giriş formu, giriş servisi hazır olana kadar burada bekler
+let settle;
+const started = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+started.catch(() => null); // bekleyen form yoksa hata zaten sayfada gösterilir
+export function failAuth(error) { settle.reject(error); }
 
 const ERRORS = {
   'auth/invalid-credential': 'E-posta veya şifre hatalı.',
@@ -42,25 +45,30 @@ export function authMessage(error) {
 function notify() { subscribers.forEach((fn) => { try { fn(snapshot()); } catch (e) { console.error(e); } }); }
 
 function snapshot() {
-  if (devMode) return devToken ? { signedIn: true, uid: devToken.split(':')[1], email: devToken.split(':')[2] || '', emailVerified: devToken.split(':')[3] !== '0', dev: true } : { signedIn: false };
+  if (devMode) {
+    if (!devToken) return { signedIn: false };
+    const [, uid, email, verified] = devToken.split(':');
+    return { signedIn: true, uid, email, emailVerified: verified !== '0' };
+  }
   if (!current) return { signedIn: false };
   return { signedIn: true, uid: current.uid, email: current.email || '', emailVerified: !!current.emailVerified };
 }
 
-export function onAuth(fn) { subscribers.add(fn); if (ready) fn(snapshot()); return () => subscribers.delete(fn); }
-export function whenReady() { return readyPromise; }
+export function onAuth(fn) { subscribers.add(fn); if (ready) fn(snapshot()); }
 export function currentAuth() { return snapshot(); }
-export function isDev() { return devMode; }
 
 export async function initAuth(cfg) {
   devMode = !!cfg.devAuth;
   if (devMode) {
     try { devToken = localStorage.getItem('pm_dev_token'); } catch { devToken = null; }
-    ready = true; readyResolve(); notify();
+    ready = true; settle.resolve(); notify();
     return;
   }
-  const app = await import('../../vendor/firebase/firebase-app.js');
-  mod = await import('../../vendor/firebase/firebase-auth.js');
+  let app;
+  try {
+    app = await import('../../vendor/firebase/firebase-app.js');
+    mod = await import('../../vendor/firebase/firebase-auth.js');
+  } catch (error) { failAuth(error); throw error; }
   const fbApp = app.getApps().length ? app.getApp() : app.initializeApp(cfg.firebase);
   // getAuth(), kullanılmayan açılır pencere/yönlendirme girişi için apis.google.com betiğini de yükler;
   // yalnızca e-posta/şifre ve özel token kullanıldığından çözümleyicisiz başlatılır.
@@ -74,7 +82,7 @@ export async function initAuth(cfg) {
     let first = true;
     mod.onIdTokenChanged(auth, (user) => {
       current = user;
-      if (first) { first = false; ready = true; readyResolve(); resolve(); }
+      if (first) { first = false; ready = true; settle.resolve(); resolve(); }
       notify();
     });
   });
@@ -89,7 +97,8 @@ export async function getToken(force = false) {
 const actionSettings = () => ({ url: `${location.origin}/?verified=1`, handleCodeInApp: false });
 
 export async function login(identifier, password) {
-  const id = String(identifier || '').trim();
+  await started;
+  const id = identifier.trim();
   if (devMode) {
     const r = await api.post('/api/dev/login', { name: id.split('@')[0] }, { auth: false });
     devToken = r.token; localStorage.setItem('pm_dev_token', devToken); notify();
@@ -104,8 +113,9 @@ export async function login(identifier, password) {
 }
 
 export async function register({ email, password }) {
+  await started;
   if (devMode) { await login(email, password); return; }
-  const cred = await mod.createUserWithEmailAndPassword(auth, String(email).trim(), password);
+  const cred = await mod.createUserWithEmailAndPassword(auth, email, password);
   try { await mod.sendEmailVerification(cred.user, actionSettings()); }
   catch { try { await mod.sendEmailVerification(cred.user); } catch (_) { /* sonra tekrar gönderilebilir */ } }
 }
@@ -116,10 +126,11 @@ export async function logout() {
 }
 
 export async function resetPassword(email) {
+  await started;
   if (devMode) return;
-  try { await mod.sendPasswordResetEmail(auth, String(email).trim(), actionSettings()); }
+  try { await mod.sendPasswordResetEmail(auth, email, actionSettings()); }
   catch (error) {
-    if (error.code === 'auth/unauthorized-continue-uri' || error.code === 'auth/invalid-continue-uri') await mod.sendPasswordResetEmail(auth, String(email).trim());
+    if (error.code === 'auth/unauthorized-continue-uri' || error.code === 'auth/invalid-continue-uri') await mod.sendPasswordResetEmail(auth, email);
     else if (error.code !== 'auth/user-not-found') throw error; // hesap varlığını sızdırmamak için sessiz geç
   }
 }

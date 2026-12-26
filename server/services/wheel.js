@@ -17,19 +17,10 @@ function pickSegment(segments) {
   return segments.length - 1;
 }
 
+/** Oyuncunun bugünkü hakkı. Çarkın açık olup olmadığı ve dilimleri herkese açık ayarlarda yer alır. */
 async function status(uid) {
-  const cfg = configService.get().wheel;
-  const day = time.dayKey();
-  const snap = await db().collection('wheelSpins').doc(`${uid}_${day}`).get();
-  return {
-    enabled: cfg.enabled,
-    requireVerified: cfg.requireVerified,
-    available: cfg.enabled && !snap.exists,
-    spunToday: snap.exists,
-    lastPrize: snap.exists ? snap.data().amount : 0,
-    nextResetAt: time.nextDayReset(),
-    segments: cfg.segments.map((s) => ({ amount: s.amount }))
-  };
+  const snap = await db().collection('wheelSpins').doc(`${uid}_${time.dayKey()}`).get();
+  return { available: !snap.exists, lastPrize: snap.exists ? snap.data().amount : 0, nextResetAt: time.nextDayReset() };
 }
 
 async function spin(uid) {

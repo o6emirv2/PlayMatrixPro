@@ -4,7 +4,6 @@ import { resolveApiBase, setServerOffset } from './config.js?v=7';
 import { getToken } from './auth.js?v=7';
 
 let socket = null;
-let page = 'home';
 const handlers = new Map();
 const statusListeners = new Set();
 let status = 'idle';
@@ -28,12 +27,11 @@ function retryLater(base = 1500) {
   retryTimer = setTimeout(() => { if (socket && !socket.connected) { setStatus('connecting'); socket.connect(); } }, wait);
 }
 export function onStatus(fn) { statusListeners.add(fn); fn(status); return () => statusListeners.delete(fn); }
-export function getSocket() { return socket; }
 
-export async function connectSocket(opts = {}) {
-  page = opts.page || page;
-  if (socket) return socket;
+/** page: oyuncunun hangi sayfada olduğu; arkadaşlarına görünen etkinlik bundan belirlenir. */
+export async function connectSocket(page) {
   const base = await resolveApiBase();
+  if (socket) return; // adres beklenirken başka bir çağrı bağlandı
   socket = io(base, {
     transports: ['websocket', 'polling'],
     auth: (cb) => { getToken().then((token) => cb({ token: token || '', page })).catch(() => cb({ page })); },
@@ -52,10 +50,9 @@ export async function connectSocket(opts = {}) {
     setStatus('offline');
     if (!socket.active) retryLater(3000);
   });
-  socket.on('hello', (d) => { if (d?.serverTime) setServerOffset(d.serverTime - Date.now()); });
+  socket.on('hello', ({ serverTime }) => setServerOffset(serverTime - Date.now()));
   for (const [event, set] of handlers) for (const fn of set) socket.on(event, fn);
   watchNetwork();
-  return socket;
 }
 
 /** Oturum açıldı/kapandı: yeni kimlikle yeniden bağlan. */
@@ -95,15 +92,15 @@ export function onSocket(event, fn) {
 /** Onaylı (ack) emit; zaman aşımında hata döner. */
 export function request(event, payload = {}, timeoutMs = 10000) {
   return new Promise((resolve) => {
-    if (!socket || !socket.connected) return resolve({ ok: false, error: 'OFFLINE', message: 'Sunucuyla bağlantı yok. Yeniden bağlanılıyor…' });
+    if (!socket?.connected) return resolve({ ok: false, error: 'OFFLINE', message: 'Sunucuyla bağlantı yok. Yeniden bağlanılıyor…' });
     socket.timeout(timeoutMs).emit(event, payload, (err, res) => {
       if (err) resolve({ ok: false, error: 'TIMEOUT', message: 'Sunucu yanıt vermedi. Tekrar dene.' });
-      else resolve(res || { ok: false, error: 'EMPTY' });
+      else resolve(res);
     });
   });
 }
 
-export function send(event, payload) { if (socket && socket.connected) socket.emit(event, payload); }
+export function send(event, payload) { if (socket?.connected) socket.emit(event, payload); }
 
 async function syncTime() {
   const samples = [];
@@ -111,7 +108,7 @@ async function syncTime() {
     const t0 = Date.now();
     const res = await request('time:sync', {}, 4000);
     const t1 = Date.now();
-    if (res && res.serverTime) samples.push({ rtt: t1 - t0, offset: res.serverTime - (t0 + (t1 - t0) / 2) });
+    if (res.ok) samples.push({ rtt: t1 - t0, offset: res.serverTime - (t0 + (t1 - t0) / 2) });
   }
   if (samples.length) { samples.sort((a, b) => a.rtt - b.rtt); setServerOffset(samples[0].offset); }
 }

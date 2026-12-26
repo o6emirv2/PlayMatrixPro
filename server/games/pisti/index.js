@@ -39,7 +39,6 @@ class PistiTables extends TableManager {
       lastPlay: null,
       playSeq: 0,
       final: null,
-      botThinking: false,
       timers: {}
     };
   }
@@ -51,7 +50,6 @@ class PistiTables extends TableManager {
     if (!s) return;
     for (const k of Object.keys(s.timers)) clearTimeout(s.timers[k]);
     s.timers = {};
-    s.botThinking = false;
   }
 
   onStart(table) { this.beginTurn(table, 900); }
@@ -87,13 +85,11 @@ class PistiTables extends TableManager {
     const s = table.state;
     const bot = table.players.find((p) => p.isBot);
     if (!bot || s.g.turn !== bot.uid) return;
-    s.botThinking = true;
     const params = table.bot.params;
     let think = Number(params.thinkMs || 1000) * (0.65 + Math.random() * 0.7);
-    if (s.lastPlay && s.lastPlay.capture) think += 450;
+    if (s.lastPlay?.capture) think += 450;
     const plays = s.g.plays;
     s.timers.bot = setTimeout(() => {
-      s.botThinking = false;
       if (table.status !== 'playing' || s.g.turn !== bot.uid || s.g.plays !== plays) return;
       try { this.applyPlay(table, bot.uid, Bot.chooseCard(s.g, bot.uid, params, s.seed)); }
       catch (error) {
@@ -161,8 +157,7 @@ class PistiTables extends TableManager {
       log: g.log.slice(-8),
       final: s.final,
       timeouts: mine ? (s.timeouts[mine] || 0) : 0,
-      maxTimeouts: MAX_TIMEOUTS,
-      botThinking: s.botThinking
+      maxTimeouts: MAX_TIMEOUTS
     };
   }
 

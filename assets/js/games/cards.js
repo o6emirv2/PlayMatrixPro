@@ -2,7 +2,7 @@
    Vale, kız ve papaz figürleri Byron Knoll'un kamu malı "vector-playing-cards" destesinden gelir (telif hakkı yoktur). */
 import { h, icon } from '../core/dom.js?v=7';
 
-export const SUIT = {
+const SUIT = {
   S: { icon: 'suit-spade', name: 'Maça', red: false },
   H: { icon: 'suit-heart', name: 'Kupa', red: true },
   D: { icon: 'suit-diamond', name: 'Karo', red: true },
@@ -13,7 +13,7 @@ const NAME = { A: 'As', K: 'Papaz', Q: 'Kız', J: 'Vale', T: '10' };
 const label = (r) => LABEL[r] || r;
 export const cardName = (c) => `${SUIT[c[1]].name} ${NAME[c[0]] || c[0]}`;
 /** Piştide puan getiren kartlar: as ve vale 1, sinek ikili 2, karo onlu 3. */
-export const cardPoints = (c) => (c === '2C' ? 2 : c === 'TD' ? 3 : c[0] === 'A' || c[0] === 'J' ? 1 : 0);
+const cardPoints = (c) => (c === '2C' ? 2 : c === 'TD' ? 3 : c[0] === 'A' || c[0] === 'J' ? 1 : 0);
 
 /** Sayı kartlarındaki işaretlerin yeri: [sütun, satır], 0–1 arası. Alt yarıdakiler ters durur. */
 const L = 0; const C = 0.5; const R = 1;

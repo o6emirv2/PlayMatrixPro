@@ -410,7 +410,7 @@ const REPORT_CACHE_MS = 60000;
 let reportCache = null;
 let reportVersion = 0;
 function touchReports() { reportCache = null; reportVersion += 1; }
-async function listReports(status = 'open', limit = 100) {
+async function listReports(status, limit) {
   let rows = reportCache && Date.now() - reportCache.at < REPORT_CACHE_MS ? reportCache.rows : null;
   if (!rows) {
     const v = reportVersion;
@@ -418,7 +418,7 @@ async function listReports(status = 'open', limit = 100) {
     rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (v === reportVersion) reportCache = { at: Date.now(), rows };
   }
-  return rows.filter((r) => status === 'all' || r.status === status).slice(0, limit);
+  return rows.filter((r) => r.status === status).slice(0, limit);
 }
 
 async function getReport(id) {

@@ -98,7 +98,6 @@ class ChessTables extends TableManager {
     return {
       fen: s.engine.fen(),
       turn,
-      colors: s.colors,
       myColor: this.colorOf(table, uid),
       history: s.history,
       lastMove: s.lastMove,
@@ -106,10 +105,8 @@ class ChessTables extends TableManager {
       clocks: { w: this.remaining(table, 'w', now), b: this.remaining(table, 'b', now) },
       running: table.status === 'playing' && s.plies >= 2 ? turn : null,
       firstMoveUntil: table.status === 'playing' && s.plies < 2 ? s.firstMoveDeadline : 0,
-      incrementMs: s.incrementMs,
       drawOffer: s.drawOffer,
       drawOffersLeft: Math.max(0, MAX_DRAW_OFFERS - (s.offers[uid] || 0)),
-      botThinking: s.botThinking,
       plies: s.plies,
       captured: s.captured,
       material: this.materialDiff(s)

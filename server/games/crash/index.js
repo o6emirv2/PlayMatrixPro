@@ -135,7 +135,6 @@ function publicState(uid = '') {
     capped: st.phase === 'crashed' ? !!r?.capped : false,
     speed: r?.speed || c.speed,
     maxMultiplier: c.maxMultiplier,
-    serverTime: now(),
     limits: { minBet: c.minBet, maxBet: c.maxBet, maxWinPerBet: c.maxWinPerBet },
     history: st.history.slice(0, 30).map((h) => ({ roundId: h.roundId, point: h.point, capped: h.capped })),
     ...playersPayload(),
@@ -157,7 +156,7 @@ async function startBetting() {
   clearTimers();
   if (st.held || !gameAvailable()) {
     st.phase = 'paused'; st.round = null;
-    room()?.emit('crash:paused', { serverTime: now() });
+    room()?.emit('crash:paused');
     realtime.emitToAdmins('crash:admin', adminState());
     return;
   }
@@ -178,7 +177,7 @@ async function startBetting() {
     bets: new Map()
   };
   st.phase = 'betting';
-  room()?.emit('crash:round', { roundId: st.round.id, countdownEndsAt: st.round.countdownEndsAt, countdownMs: st.round.countdownMs, serverTime: now(), maxMultiplier: c.maxMultiplier, limits: { minBet: c.minBet, maxBet: c.maxBet, maxWinPerBet: c.maxWinPerBet } });
+  room()?.emit('crash:round', { roundId: st.round.id, countdownEndsAt: st.round.countdownEndsAt, countdownMs: st.round.countdownMs, maxMultiplier: c.maxMultiplier, limits: { minBet: c.minBet, maxBet: c.maxBet, maxWinPerBet: c.maxWinPerBet } });
   emitPlayers(true);
   st.timers.next = setTimeout(startRunning, c.countdownSec * 1000);
   realtime.emitToAdmins('crash:admin', adminState());
@@ -199,11 +198,11 @@ function startRunning() {
     // Hedef, patlama noktasına eşitse çıkış geçerlidir: P(çarpan ≥ x) = (1 − avantaj) / x dağılımıyla birebir uyumlu
     if (bet.exitAt <= r.crashPoint) st.timers.auto.set(bet.key, setTimeout(() => cashoutBet(bet, bet.exitAt, 'auto'), timeFor(bet.exitAt, r.speed)));
   }
-  room()?.emit('crash:start', { roundId: r.id, startedAt: r.startedAt, speed: r.speed, serverTime: now() });
+  room()?.emit('crash:start', { roundId: r.id, startedAt: r.startedAt, speed: r.speed });
   st.timers.crash = setTimeout(() => crash(), crashDelay);
   st.timers.tick = setInterval(() => {
     if (st.phase !== 'running') return;
-    room()?.emit('crash:tick', { roundId: r.id, m: floor2(Math.min(r.crashPoint, multAt(now() - r.startedAt, r.speed))), serverTime: now() });
+    room()?.emit('crash:tick', { roundId: r.id, m: floor2(Math.min(r.crashPoint, multAt(now() - r.startedAt, r.speed))) });
   }, 1000);
   realtime.emitToAdmins('crash:admin', adminState());
 }
@@ -230,7 +229,7 @@ async function crash({ forced = false } = {}) {
   }
   st.history.unshift({ roundId: r.id, point: r.crashPoint, capped: r.capped, at: r.crashedAt, source: r.source, bets: r.bets.size });
   if (st.history.length > HISTORY_MAX) st.history.length = HISTORY_MAX;
-  room()?.emit('crash:crash', { roundId: r.id, point: r.crashPoint, capped: r.capped, at: r.crashedAt, serverTime: now() });
+  room()?.emit('crash:crash', { roundId: r.id, point: r.crashPoint, capped: r.capped });
   emitPlayers(true);
   st.timers.next = setTimeout(startBetting, CRASHED_HOLD_MS);
   // kayıpları toplu sonuçlandır
@@ -341,15 +340,12 @@ function adminState() {
     phase: st.phase,
     paused: st.phase === 'paused',
     pauseRequested: st.held && st.phase !== 'paused',
-    round: r ? { id: r.id, crashPoint: r.crashPoint, capped: r.capped, source: r.source, countdownEndsAt: r.countdownEndsAt, countdownMs: r.countdownMs, startedAt: r.startedAt, speed: r.speed } : null,
+    round: r ? { crashPoint: r.crashPoint, source: r.source, countdownEndsAt: r.countdownEndsAt, startedAt: r.startedAt, speed: r.speed } : null,
     bets: r ? [...r.bets.values()].map((b) => ({ ...publicBet(b), autoCashout: b.autoCashout })) : [],
     queue: c.queue,
-    mode: c.mode,
-    houseEdge: c.houseEdge,
     maxMultiplier: c.maxMultiplier,
     stats: { ...st.stats, houseProfit: st.stats.wagered - st.stats.paid, rtpPct: rtp },
-    history: st.history.slice(0, 50),
-    serverTime: now()
+    history: st.history.slice(0, 50)
   };
 }
 
@@ -435,7 +431,7 @@ function init(io) {
     socket.on('crash:cancel', handler(async (data) => cancelBet(socket.data.uid, data)));
     socket.on('crash:cashout', handler(async (data) => cashout(socket.data.uid, data)));
   });
-  liveStats.register('crash', () => ({ phase: st.phase, players: playersPayload().playersCount }));
+  liveStats.register('crash', () => ({ players: playersPayload().playersCount }));
   configService.on('change', (next, prev) => {
     const was = gameAvailable(prev);
     const is = gameAvailable(next);

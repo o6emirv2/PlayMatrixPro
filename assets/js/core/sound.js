@@ -74,7 +74,7 @@ let haptics = true;
 try { haptics = localStorage.getItem('pm_haptics') !== 'off'; } catch (_) { /* yoksay */ }
 const VIBRATE = { win: [14, 50, 22], cashout: [10, 30, 12], lose: 26, crash: [24, 40, 30], capture: 9, notify: 7, bet: 6, move: 5, card: 5 };
 export const haptic = {
-  get supported() { return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'; },
+  get supported() { return typeof navigator.vibrate === 'function'; },
   get enabled() { return haptics; },
   set(on) { haptics = !!on; try { localStorage.setItem('pm_haptics', haptics ? 'on' : 'off'); } catch (_) { /* yoksay */ } },
   play(name) {

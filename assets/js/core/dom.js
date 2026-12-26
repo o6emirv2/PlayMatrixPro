@@ -1,4 +1,5 @@
-/* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman textContent ile basılır (XSS koruması). */
+/* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman düz metin olarak basılır (XSS koruması). */
+import { serverNow } from './config.js?v=7';
 
 /* ?v=: simge seti değişince önbellekteki eski sprite yerine yenisi alınsın (servis çalışanı simgeleri önbellekten verir) */
 const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=7`;
@@ -10,11 +11,9 @@ export function h(tag, props = {}, ...children) {
   for (const [key, value] of Object.entries(props || {})) {
     if (value === undefined || value === null || value === false) continue;
     if (key === 'class') el.className = value;
-    else if (key === 'text') el.textContent = value;
     else if (key === 'on') for (const [ev, fn] of Object.entries(value)) el.addEventListener(ev, fn);
     else if (key === 'data') for (const [k, v] of Object.entries(value)) el.dataset[k] = v;
     else if (key === 'style') for (const [k, v] of Object.entries(value)) el.style.setProperty(k, v);
-    else if (key === 'html') el.innerHTML = value; // yalnızca sabit, güvenilir şablonlar için
     else if (value === true) el.setAttribute(key, '');
     else el.setAttribute(key, String(value));
   }
@@ -42,16 +41,14 @@ export function icon(name, cls = '') {
 
 export const qs = (sel, root = document) => root.querySelector(sel);
 export const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
-export function clear(el) { while (el && el.firstChild) el.removeChild(el.firstChild); return el; }
-export function replace(el, ...children) { clear(el); return append(el, children); }
+/** Elemanın içeriğini değiştirir; null ve false çocuklar atlanır (yerleşik replaceChildren bunları yazıya döker). */
+export function replace(el, ...children) { el.replaceChildren(); return append(el, children); }
 
 /* ---------- Biçimlendirme (tr-TR) ---------- */
 const nf = new Intl.NumberFormat('tr-TR');
 /** 1000 → 1B, 2500 → 2,5B, 1000000 → 1M: pulun üstüne sığacak kısa tutar. */
 export const fmtShort = (v) => { const t = (n) => String(Math.round(n * 100) / 100).replace('.', ','); return v >= 1e6 ? `${t(v / 1e6)}M` : v >= 1000 ? `${t(v / 1000)}B` : String(v); };
 export const fmtNum = (n) => nf.format(Math.trunc(Number(n) || 0));
-export const fmtMC = (n) => `${fmtNum(n)} MC`;
-export function mc(n, cls = '') { return h('span', { class: `mc ${cls}`.trim() }, fmtNum(n)); }
 /** Aşağı yuvarlama (sunucudaki server/lib/money.js ile aynı): 1.15 * 100 = 114.99999… olduğundan küçük bir pay eklenir. */
 export const floorSafe = (n) => Math.floor(Number(n) + 1e-6);
 export const floor2 = (n) => floorSafe(Number(n) * 100) / 100;
@@ -59,7 +56,7 @@ export const fmtMult = (m) => `${floor2(m || 1).toFixed(2).replace('.', ',')}x`;
 export const fmtPct = (p) => `%${(Math.round(Number(p || 0) * 10) / 10).toString().replace('.', ',')}`;
 
 export function timeAgo(ts) {
-  const diff = Date.now() - Number(ts || 0);
+  const diff = serverNow() - Number(ts || 0);
   if (diff < 45000) return 'az önce';
   const min = Math.round(diff / 60000);
   if (min < 60) return `${min} dk önce`;
@@ -85,12 +82,19 @@ export function countdown(ms) {
   return `${p(mm)}:${p(s)}`;
 }
 
+/** Kendiliğinden ilerlemeyen metinler için saniyesiz kalan süre: "2 gün 5 sa", "5 sa 12 dk", "12 dk". */
+export function timeLeft(ms) {
+  const min = Math.max(1, Math.ceil(ms / 60000));
+  const days = Math.floor(min / 1440); const hours = Math.floor((min % 1440) / 60);
+  if (days) return `${days} gün ${hours} sa`;
+  return hours ? `${hours} sa ${min % 60} dk` : `${min} dk`;
+}
+
 export function debounce(fn, ms = 250) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Butonu yükleniyor durumuna alır, iş bitince eski haline döndürür. */
 export async function withLoading(btn, fn) {
-  if (!btn) return fn();
   btn.classList.add('is-loading');
   btn.disabled = true;
   try { return await fn(); } finally { btn.classList.remove('is-loading'); btn.disabled = false; }

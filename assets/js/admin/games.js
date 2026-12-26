@@ -20,8 +20,8 @@ const SOURCE = { edge: 'Kasa avantajı', table: 'Risk tablosu', manual: 'Elle, k
  * Toplu çarpan metnini ayırır. "1.5, 2, 10", "1,5 2,5 3", "1,5; 2,5" ve "1.5,2,10" çalışır;
  * tek başına "2,5" ondalık sayıdır. Anlaşılamayan parça NaN olarak döner, sessizce atlanmaz.
  */
-export function parsePoints(raw) {
-  const t = String(raw || '').trim().replace(/\s*,\s+|\s+,\s*/g, ';').replace(/^;+|;+$/g, '');
+function parsePoints(raw) {
+  const t = raw.trim().replace(/\s*,\s+|\s+,\s*/g, ';').replace(/^;+|;+$/g, '');
   if (!t) return [];
   const parts = /[;\s]/.test(t) ? t.split(/[;\s]+/) : t.includes('.') || (t.match(/,/g) || []).length > 1 ? t.split(',') : [t];
   return parts.filter(Boolean).map((p) => Number(p.replace(/x$/i, '').replace(',', '.')));
@@ -51,7 +51,7 @@ export async function renderCrash(ctx) {
     const running = state.phase === 'running' && r?.startedAt;
     const passed = running ? Math.max(0, serverNow() - r.startedAt) : 0;
     const now = running ? multFor(passed, r.speed, state.maxMultiplier) : 1;
-    set(point, r ? mult(r.crashPoint) : '—', r ? SOURCE[r.source] || r.source : '');
+    set(point, r ? mult(r.crashPoint) : '—', r ? SOURCE[r.source] : '');
     if (running) {
       const total = timeFor(r.crashPoint, r.speed);
       set(eta, `${(Math.max(0, total - passed) / 1000).toFixed(1).replace('.', ',')} sn`, `${(total / 1000).toFixed(1).replace('.', ',')} saniyelik uçuş`);
@@ -76,7 +76,7 @@ export async function renderCrash(ctx) {
     paintReads();
     const stopping = s.paused || s.pauseRequested;
     paintIf(controls, [s.phase === 'running', stopping, s.paused, s.phase], () => h('div', { class: 'ad-control' },
-      h('p', { class: `ad-phase is-${s.paused ? 'paused' : s.phase}` }, h('span', { class: 'ad-dot' }), s.paused ? 'Durduruldu' : PHASE[s.phase] || s.phase, s.pauseRequested && !s.paused ? h('small', {}, 'Bu tur bitince duracak') : null),
+      h('p', { class: `ad-phase is-${s.paused ? 'paused' : s.phase}` }, h('span', { class: 'ad-dot' }), s.paused ? 'Durduruldu' : PHASE[s.phase], s.pauseRequested && !s.paused ? h('small', {}, 'Bu tur bitince duracak') : null),
       stopping
         ? action('Devam ettir', { icon: 'play', variant: 'btn-gold', sm: false, call: post('resume'), ok: 'Crash yeniden başladı', after: took })
         : action('Durdur', { icon: 'pause', sm: false, call: post('pause'), ok: 'Tur bitince duracak', after: took }),
@@ -93,13 +93,13 @@ export async function renderCrash(ctx) {
         : h('p', { class: 'ad-hint' }, 'Kuyruk boş. Turlar seçili moda göre rastgele belirlenir.'),
       s.queue.length > 1 ? h('div', { class: 'ad-row' }, action('Kuyruğu temizle', { icon: 'trash-2', variant: 'btn-ghost', call: () => setQueue([]), ok: 'Kuyruk temizlendi', after: took })) : null));
     paintIf(betsBox, [s.bets, s.phase === 'crashed'], () => table([
-      { label: 'Oyuncu', render: (b) => playerCell(b, { size: 28, href: b.uid ? `#/users/${encodeURIComponent(b.uid)}` : '' }) },
+      { label: 'Oyuncu', render: (b) => playerCell(b, { size: 28, href: `#/users/${encodeURIComponent(b.uid)}` }) },
       { label: 'Bahis', num: true, render: (b) => mc(b.amount) },
       { label: 'Otomatik çıkış', num: true, render: (b) => (b.autoCashout ? mult(b.autoCashout) : '—') },
       { label: 'Sonuç', num: true, render: (b) => (b.cashedAt ? h('span', { class: 'is-pos' }, `${mult(b.cashedAt)}, ${mc(b.payout)}`) : s.phase === 'crashed' ? h('span', { class: 'is-neg' }, 'Kaybetti') : chip('Uçuyor', 'good')) }
     ], s.bets, { empty: 'Bu turda bahis yok.', emptyIcon: 'rocket' }));
     paintIf(historyBox, s.history, () => (s.history.length
-      ? h('div', { class: 'ad-mults is-wide' }, s.history.map((x) => h('span', { class: `ad-mult ${x.point >= 10 ? 'is-high' : x.point >= 2 ? 'is-mid' : 'is-low'} ${String(x.source).startsWith('manual') ? 'is-manual' : ''}`, title: `${when(x.at)}, ${SOURCE[x.source] || x.source}, ${x.bets} bahis` }, mult(x.point))))
+      ? h('div', { class: 'ad-mults is-wide' }, s.history.map((x) => h('span', { class: `ad-mult ${x.point >= 10 ? 'is-high' : x.point >= 2 ? 'is-mid' : 'is-low'} ${x.source.startsWith('manual') ? 'is-manual' : ''}`, title: `${when(x.at)}, ${SOURCE[x.source]}, ${x.bets} bahis` }, mult(x.point))))
       : empty('Henüz tamamlanan tur yok.', 'history')));
     const st = s.stats;
     paintIf(statsBox, st, () => grid(6,
@@ -119,7 +119,7 @@ export async function renderCrash(ctx) {
     const p = parsePoints(nextInput.value)[0] ?? NaN;
     const problem = checkPoint(p);
     if (problem) { toast({ title: problem, tone: 'error' }); nextInput.focus(); return; }
-    const r = await run(e.submitter || null, post('next', { point: p }));
+    const r = await run(e.submitter, post('next', { point: p }));
     if (!r) return;
     toast(r.where === 'live' ? { title: `Bu tur ${mult(p)} değerinde patlayacak`, tone: 'ok' } : { title: `${mult(p)} kuyruğun başına eklendi`, body: 'Tur başladığı için bir sonraki tura uygulanır.', tone: 'ok' });
     nextInput.value = '';
@@ -133,7 +133,7 @@ export async function renderCrash(ctx) {
     const problem = pts.map(checkPoint).find(Boolean);
     if (problem) { toast({ title: 'Kuyruğa eklenmedi', body: problem, tone: 'error' }); return; }
     if (state.queue.length + pts.length > 50) { toast({ title: 'Kuyrukta en fazla 50 tur olabilir', body: `Şu an ${state.queue.length} tur var.`, tone: 'error' }); return; }
-    const r = await run(e.submitter || null, () => setQueue([...state.queue, ...pts]), `${pts.length} tur kuyruğa eklendi`);
+    const r = await run(e.submitter, () => setQueue([...state.queue, ...pts]), `${pts.length} tur kuyruğa eklendi`);
     if (r) { multiInput.value = ''; took(r); }
   };
   const nextForm = h('form', { class: 'ad-row is-tight', on: { submit: applyNext } }, nextInput, h('button', { class: 'btn btn-gold', type: 'submit' }, 'Uygula'));
@@ -229,10 +229,10 @@ export async function renderTableGame(ctx, game) {
       stat('Ödeme oranı', s.wagered ? pct((s.paid / s.wagered) * 100) : '—', { tone: 'weekly', icon: 'percent', sub: `${mc(s.wagered)} bahis` })));
     const rows = r[game].filter((t) => t.status !== 'finished').concat(r[game].filter((t) => t.status === 'finished').slice(0, 10));
     paintIf(tablesBox, [rows, minute()], () => table([
-      { label: 'Oda', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot oyunu'), h('small', {}, t.practice ? 'Antrenman' : VISIBILITY[t.visibility] || '')) },
+      { label: 'Oda', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot oyunu'), h('small', {}, t.practice ? 'Antrenman' : VISIBILITY[t.visibility])) },
       { label: 'Oyuncular', wide: true, render: (t) => h('span', { class: 'ad-chips' }, t.players.map((p) => chip(`${p.username}${p.connected ? '' : ' (koptu)'}`, p.isBot ? '' : p.connected ? 'good' : 'warn'))) },
       { label: 'Bahis', num: true, render: (t) => (t.practice ? '—' : mc(t.bet)) },
-      { label: 'Durum', render: (t) => chip(...(TABLE_STATUS[t.status] || [t.status])) },
+      { label: 'Durum', render: (t) => h('span', { class: 'ad-two' }, chip(...TABLE_STATUS[t.status]), t.detail ? h('small', {}, t.detail) : null) },
       { label: 'Başlangıç', render: (t) => ago(t.startedAt || t.createdAt) },
       { label: '', render: (t) => (t.status === 'waiting' || t.status === 'playing' ? action('Kapat', { icon: 'x', variant: 'btn-ghost', confirm: { title: 'Odayı kapat', body: 'Oyun iptal edilir ve bahisler iade edilir.', confirmText: 'Kapat ve iade et', danger: true }, call: () => api.post(`/api/admin/tables/${game}/${t.id}/close`), ok: 'Masa kapatıldı', after: load }) : null) }
     ], rows, { empty: 'Şu an açık oda yok.', emptyIcon: 'layers' }));

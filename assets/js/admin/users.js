@@ -1,6 +1,7 @@
 /* Yönetim: oyuncu listesi ve oyuncu ayrıntısı (bakiye, seviye, yaptırımlar, profil, oyunlar, hareketler). */
 import { h, icon, fmtNum, replace, debounce } from '../core/dom.js?v=7';
 import { api } from '../core/api.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
 import { toast, avatar, openModal } from '../core/ui.js?v=7';
 import { page, card, grid, stat, table, chip, empty, playerCell, mc, mult, when, ago, run, action, field, switchRow, csvButton, stamp } from './kit.js?v=7';
 import { signed, ledgerNote } from './economy.js?v=7';
@@ -31,7 +32,7 @@ export async function renderUsers(ctx) {
     try {
       const r = await api.get(`/api/admin/users?${new URLSearchParams({ ...view, limit: String(limit) })}`);
       if (mine !== seq || !ctx.alive()) return;
-      users = r.users || [];
+      users = r.users;
       replace(results, table([
         { label: 'Oyuncu', render: (u) => playerCell(u, { size: 36, sub: u.email || u.uid, online: u.online }) },
         { label: 'Bakiye', num: true, render: (u) => mc(u.balance) },
@@ -58,7 +59,7 @@ export async function renderUsers(ctx) {
   await load();
   ctx.onRefresh(load);
   return page('Kullanıcılar', { text: 'Bir oyuncuya dokunarak bakiye, seviye, yaptırım ve profil işlemlerini yap.', actions: csvButton('oyuncular', [
-    { label: 'UID', value: (u) => u.uid }, { label: 'Kullanıcı adı', value: (u) => u.username || '' }, { label: 'E-posta', value: (u) => u.email || '' }, { label: 'Bakiye (MC)', value: (u) => Number(u.balance) || 0 }, { label: 'Seviye', value: (u) => Number(u.level) || 1 }, { label: 'Toplam harcama (MC)', value: (u) => Number(u.totalWagered) || 0 },
+    { label: 'UID', value: (u) => u.uid }, { label: 'Kullanıcı adı', value: (u) => u.username }, { label: 'E-posta', value: (u) => u.email }, { label: 'Bakiye (MC)', value: (u) => u.balance }, { label: 'Seviye', value: (u) => u.level }, { label: 'Toplam harcama (MC)', value: (u) => u.totalWagered },
     { label: 'E-posta doğrulandı', value: (u) => (u.emailVerified ? 'evet' : 'hayır') }, { label: 'Yasaklı', value: (u) => (u.banned ? 'evet' : 'hayır') }, { label: 'Susturuldu', value: (u) => (u.muted ? 'evet' : 'hayır') }, { label: 'Kayıt', value: (u) => stamp(u.createdAt) }, { label: 'Son görülme', value: (u) => (u.online ? 'çevrimiçi' : stamp(u.lastSeenAt)) }
   ], () => users) },
   card('', h('div', { class: 'ad-stack' }, h('div', { class: 'ad-toolbar' }, search, sort), tabs, results, foot)));
@@ -131,19 +132,20 @@ export async function renderUser(ctx) {
     ].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))), { tone: 'support', icon: 'key-round' }));
 
   /* Yaptırımlar */
-  const banReason = input({ maxlength: '200', placeholder: 'Oyuncuya gösterilir', value: st.banReason || '' });
+  const banReason = input({ maxlength: '200', placeholder: 'Oyuncuya gösterilir', value: st.banReason });
   const banTime = pick('Yasak süresi', [[24, '24 saat'], [72, '3 gün'], [168, '7 gün'], [720, '30 gün'], [0, 'Süresiz']], 168);
   const muteReason = input({ maxlength: '200', placeholder: 'Oyuncuya gösterilir' });
   const muteTime = pick('Susturma süresi', [[15, '15 dakika'], [60, '1 saat'], [1440, '24 saat'], [10080, '7 gün']], 60);
+  const muted = st.mutedUntil > serverNow();
   const sanctions = () => h('div', { class: 'ad-grid ad-grid-2' },
     card('Yasak', h('div', { class: 'ad-stack' }, st.banned
       ? [h('div', { class: 'ad-alert is-bad' }, icon('ban'), `Yasaklı, ${st.banUntil ? `bitiş ${when(st.banUntil)}` : 'süresiz'}.${st.banReason ? ` Sebep: ${st.banReason}` : ''}`), h('div', { class: 'ad-row' }, act('Yasağı kaldır', '/ban', { icon: 'undo-2', body: () => ({ banned: false }), ok: 'Yasak kaldırıldı' }))]
       : [field('Sebep', banReason), field('Süre', banTime), h('div', { class: 'ad-row' }, act('Hesabı yasakla', '/ban', { icon: 'ban', variant: 'btn-danger', body: () => ({ banned: true, reason: banReason.value, hours: Number(banTime.value) }), ok: 'Hesap yasaklandı', confirm: () => ({ title: 'Hesap yasaklansın mı?', body: `${name} hesabının oturumları kapatılır ve ${Number(banTime.value) ? `${banTime.selectedOptions[0].textContent} boyunca` : 'yasak kaldırılana kadar'} siteye giremez.`, confirmText: 'Yasakla', danger: true }) }))]), { tone: 'crash', icon: 'ban' }),
     card('Sohbet', h('div', { class: 'ad-stack' },
-      st.mutedUntil > Date.now() ? h('div', { class: 'ad-alert is-warn' }, icon('message-square-off'), `Susturuldu, bitiş ${when(st.mutedUntil)}.${st.muteReason ? ` Sebep: ${st.muteReason}` : ''}`) : null,
+      muted ? h('div', { class: 'ad-alert is-warn' }, icon('message-square-off'), `Susturuldu, bitiş ${when(st.mutedUntil)}.${st.muteReason ? ` Sebep: ${st.muteReason}` : ''}`) : null,
       field('Sebep', muteReason), field('Süre', muteTime),
-      h('div', { class: 'ad-row' }, act(st.mutedUntil > Date.now() ? 'Süreyi değiştir' : 'Sustur', '/mute', { icon: 'message-square-off', body: () => ({ minutes: Number(muteTime.value), reason: muteReason.value }), ok: 'Oyuncu susturuldu' }),
-        st.mutedUntil > Date.now() ? act('Susturmayı kaldır', '/mute', { variant: 'btn-ghost', body: () => ({ minutes: 0 }), ok: 'Susturma kaldırıldı' }) : null)), { tone: 'promo', icon: 'message-square-off' }),
+      h('div', { class: 'ad-row' }, act(muted ? 'Süreyi değiştir' : 'Sustur', '/mute', { icon: 'message-square-off', body: () => ({ minutes: Number(muteTime.value), reason: muteReason.value }), ok: 'Oyuncu susturuldu' }),
+        muted ? act('Susturmayı kaldır', '/mute', { variant: 'btn-ghost', body: () => ({ minutes: 0 }), ok: 'Susturma kaldırıldı' }) : null)), { tone: 'promo', icon: 'message-square-off' }),
     card('Bağlantı ve oturum', h('div', { class: 'ad-stack' }, h('p', { class: 'ad-hint' }, 'Bağlantıyı kesmek oyuncuyu canlı oyundan düşürür, sayfası kendiliğinden yeniden bağlanır. Oturumları kapatmak bütün cihazlardan çıkış yaptırır.'),
       h('div', { class: 'ad-row' },
         action('Bağlantıyı kes', { icon: 'unplug', sm: false, call: () => api.post(`/api/admin/kick/${encodeURIComponent(uid)}`), ok: 'Bağlantı kesildi', after: reload }),
@@ -153,7 +155,7 @@ export async function renderUser(ctx) {
 
   /* Profil */
   const uname = input({ maxlength: '16', value: s.username, autocomplete: 'off' });
-  const fullName = input({ maxlength: '60', value: p.fullName || '', autocomplete: 'off' });
+  const fullName = input({ maxlength: '60', value: p.fullName, autocomplete: 'off' });
   const profile = () => h('div', { class: 'ad-grid ad-grid-2' },
     card('Kimlik', h('div', { class: 'ad-stack' },
       field('Kullanıcı adı', uname, `Oyuncu ${d.usernameChanges}/3 değişiklik hakkını kullandı. Yönetici değişikliği hak düşürmez.`), field('Ad soyad', fullName),
@@ -165,11 +167,10 @@ export async function renderUser(ctx) {
         : [h('div', { class: 'ad-alert is-warn' }, icon('mail-warning'), 'E-posta adresi doğrulanmamış.'), h('div', { class: 'ad-row' }, act('Elle doğrula ve ödülü ver', '/verify-email', { icon: 'mail-check', ok: 'E-posta doğrulandı', confirm: { title: 'E-posta elle doğrulansın mı?', body: `${s.email || 'Adres'} doğrulanmış sayılır ve doğrulama ödülü hesaba eklenir.`, confirmText: 'Doğrula' } }))]), { tone: 'wheel', icon: 'badge-check' }));
 
   /* Oyunlar */
-  const stats = p.statsDetail || {};
   const games = () => h('div', { class: 'ad-stack is-loose' },
     d.openStakes.length ? h('div', { class: 'ad-alert is-warn' }, icon('hourglass'), `Açık bahis: ${d.openStakes.map((o) => `${GAME[o.game]?.[0] || o.game} ${mc(o.amount)}`).join(', ')}`) : null,
     grid(3, Object.entries(GAME).map(([g, [label, ic]]) => {
-      const x = stats[g] || {}; const played = Number(x.played) || 0; const net = (Number(x.won) || 0) - (Number(x.wagered) || 0);
+      const x = p.statsDetail[g]; const played = Number(x.played) || 0; const net = (Number(x.won) || 0) - (Number(x.wagered) || 0);
       return card(label, h('dl', { class: 'ad-facts' }, [
         ['Oynanan', fmtNum(played)], ['Kazanılan', `${fmtNum(x.wins || 0)}${played ? ` (%${Math.round(((x.wins || 0) / played) * 100)})` : ''}`],
         ['Toplam bahis', mc(x.wagered)], g === 'crash' ? ['En yüksek çıkış', x.best ? mult(x.best) : '—'] : ['Berabere', fmtNum(x.draws || 0)],
@@ -179,7 +180,7 @@ export async function renderUser(ctx) {
     card('Son oyunlar', table([
       { label: 'Tarih', render: (r) => when(r.at) },
       { label: 'Oyun', render: (r) => h('span', { class: 'ad-act', data: { tone: r.game } }, h('i'), GAME[r.game]?.[0] || r.game) },
-      { label: 'Sonuç', render: (r) => chip(...(OUTCOME[r.outcome] || [r.outcome])) },
+      { label: 'Sonuç', render: (r) => chip(...OUTCOME[r.outcome]) },
       { label: 'Bahis', num: true, render: (r) => mc(r.amount) },
       { label: 'Ödeme', num: true, render: (r) => (r.payout ? h('span', { class: 'is-pos' }, mc(r.payout)) : '—') },
       { label: 'Ayrıntı', wide: true, render: (r) => [r.multiplier && r.game === 'crash' ? mult(r.multiplier) : '', r.opponent ? `Rakip: ${r.opponent}` : '', r.note || ''].filter(Boolean).join(', ') || '—' }
@@ -188,14 +189,14 @@ export async function renderUser(ctx) {
   /* Hareketler ve talepler */
   const history = () => h('div', { class: 'ad-stack is-loose' },
     card('Hesap hareketleri', table([
-      { label: 'Tarih', render: (r) => when(r.at) }, { label: 'İşlem', render: (r) => r.label || r.reason }, { label: 'Tutar', num: true, render: (r) => signed(r.delta) }, { label: 'Yeni bakiye', num: true, render: (r) => mc(r.balanceAfter) },
+      { label: 'Tarih', render: (r) => when(r.at) }, { label: 'İşlem', render: (r) => r.label }, { label: 'Tutar', num: true, render: (r) => signed(r.delta) }, { label: 'Yeni bakiye', num: true, render: (r) => mc(r.balanceAfter) },
       { label: 'Not', wide: true, render: (r) => h('span', { class: 'ad-clip' }, ledgerNote(r) || '—') }
     ], d.ledger, { empty: 'Hareket yok.', emptyIcon: 'wallet', cls: 'is-scroll' }), { tone: 'pisti', icon: 'wallet', sub: 'Son 60 hareket. Oyun bahisleri istatistiklerde yer alır.', actions: csvButton(() => `hareketler-${(s.username || uid).toLowerCase()}`, [
-      { label: 'Tarih', value: (r) => stamp(r.at) }, { label: 'İşlem', value: (r) => r.label || r.reason }, { label: 'Kod', value: (r) => r.reason }, { label: 'Tutar (MC)', value: (r) => Number(r.delta) || 0 }, { label: 'Yeni bakiye (MC)', value: (r) => Number(r.balanceAfter) || 0 }, { label: 'Not', value: ledgerNote }
+      { label: 'Tarih', value: (r) => stamp(r.at) }, { label: 'İşlem', value: (r) => r.label }, { label: 'Kod', value: (r) => r.reason }, { label: 'Tutar (MC)', value: (r) => r.delta }, { label: 'Yeni bakiye (MC)', value: (r) => r.balanceAfter }, { label: 'Not', value: ledgerNote }
     ], () => d.ledger) }),
     card('Destek talepleri', table([
       { label: 'Konu', render: (t) => h('a', { class: 'ad-link', href: `#/support/${encodeURIComponent(t.id)}` }, t.subject) },
-      { label: 'Durum', render: (t) => chip(...({ open: ['Yanıt bekliyor', 'warn'], answered: ['Yanıtlandı', 'good'], closed: ['Kapalı'] }[t.status] || [t.status])) },
+      { label: 'Durum', render: (t) => chip(...{ open: ['Yanıt bekliyor', 'warn'], answered: ['Yanıtlandı', 'good'], closed: ['Kapalı'] }[t.status]) },
       { label: 'Güncelleme', render: (t) => when(t.updatedAt) }
     ], d.tickets, { empty: 'Destek talebi yok.', emptyIcon: 'headset' }), { tone: 'support', icon: 'headset' }));
 
@@ -205,7 +206,7 @@ export async function renderUser(ctx) {
   const show = (id) => {
     seen.tab = id;
     tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === id)));
-    replace(body, (TABS.find((t) => t[0] === id) || TABS[0])[3]());
+    replace(body, TABS.find((t) => t[0] === id)[3]());
   };
   const tabs = h('div', { class: 'ad-tabs is-fill', role: 'tablist', 'aria-label': 'Oyuncu ayrıntısı' }, TABS.map(([id, label, ic]) => h('button', { type: 'button', role: 'tab', data: { tab: id }, on: { click: () => show(id) } }, icon(ic), h('span', {}, label))));
   if (seen.uid !== uid) Object.assign(seen, { uid, tab: 'account' });
@@ -219,12 +220,12 @@ export async function renderUser(ctx) {
           h('button', { class: 'ad-code is-soft', type: 'button', title: 'UID kopyala', on: { click: copyId } }, h('span', {}, uid), icon('copy', 'i-xs')), statusChips(s))),
       h('div', { class: 'ad-hero-stats' },
         stat('Bakiye', '', { n: s.balance, key: `u:${uid}:bal`, format: mc }), stat('Kademe', s.tier, { sub: `Seviye ${s.level}` }),
-        stat('Toplam harcama', '', { n: s.totalWagered, key: `u:${uid}:wag`, format: mc }), stat('Son görülme', s.online ? 'Çevrimiçi' : ago(s.lastSeenAt), { status: s.online ? 'live' : '', sub: s.online ? d.activity || '' : when(s.lastSeenAt) }))),
+        stat('Toplam harcama', '', { n: s.totalWagered, key: `u:${uid}:wag`, format: mc }), stat('Son görülme', s.online ? 'Çevrimiçi' : ago(s.lastSeenAt), { status: s.online ? 'live' : '', sub: s.online ? d.activity : when(s.lastSeenAt) }))),
     tabs, body);
 }
 
 function pickAvatar(base, current, done) {
-  const m = openModal({ title: 'Avatar seç', wide: true, content: h('div', { class: 'ad-avatars' }, (window.PMCatalog?.AVATARS || []).map(({ id, name }) => h('button', { type: 'button', class: `ad-avatar-opt ${id === current ? 'is-on' : ''}`, title: name, 'aria-label': name, 'aria-pressed': String(id === current), on: { click: async (e) => {
+  const m = openModal({ title: 'Avatar seç', wide: true, content: h('div', { class: 'ad-avatars' }, window.PMCatalog.AVATARS.map(({ id, name }) => h('button', { type: 'button', class: `ad-avatar-opt ${id === current ? 'is-on' : ''}`, title: name, 'aria-label': name, 'aria-pressed': String(id === current), on: { click: async (e) => {
     if (await run(e.currentTarget, () => api.patch(base, { avatar: id }), `Avatar değiştirildi: ${name}`)) { m.close(); done(); }
   } } }, avatar({ avatar: id, size: 48 })))) });
 }

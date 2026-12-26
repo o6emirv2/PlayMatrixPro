@@ -18,12 +18,12 @@ const CONN = { online: 'Bağlı', connecting: 'Bağlanıyor', idle: 'Bağlanıyo
 let connState = 'idle';
 let barKey = '';
 
-const ringOffset = (pct) => (RING * (1 - Math.min(100, Math.max(0, pct || 0)) / 100)).toFixed(2);
+const ringOffset = (pct) => (RING * (1 - pct / 100)).toFixed(2);
 
 function levelRing(p) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 38 38');
-  svg.innerHTML = `<circle class="track" cx="19" cy="19" r="16"></circle><circle class="fill" cx="19" cy="19" r="16" stroke-dasharray="${RING.toFixed(2)}" stroke-dashoffset="${ringOffset(p.progress?.progressPct)}"></circle>`;
+  svg.innerHTML = `<circle class="track" cx="19" cy="19" r="16"></circle><circle class="fill" cx="19" cy="19" r="16" stroke-dasharray="${RING.toFixed(2)}" stroke-dashoffset="${ringOffset(p.progress.progressPct)}"></circle>`;
   return h('span', { class: 'gbar-level', id: 'gLevel' }, svg, h('span', {}, String(p.level)));
 }
 
@@ -31,7 +31,7 @@ function levelRing(p) {
 function paintLevel() {
   const el = qs('#gLevel'); const p = state.profile;
   if (!el || !p) return;
-  const pct = p.progress?.progressPct || 0;
+  const pct = p.progress.progressPct;
   el.setAttribute('title', `Seviye ${p.level}: %${String(pct).replace('.', ',')}`);
   el.querySelector('.fill').setAttribute('stroke-dashoffset', ringOffset(pct));
   el.lastElementChild.textContent = String(p.level);
@@ -47,7 +47,8 @@ function paintConn() {
 function toggleSound() {
   sound.set(!sound.enabled);
   const btn = qs('#gSound');
-  if (btn) { btn.setAttribute('aria-pressed', String(sound.enabled)); btn.replaceChildren(icon(sound.enabled ? 'volume-2' : 'volume-x')); }
+  btn.setAttribute('aria-pressed', String(sound.enabled));
+  btn.replaceChildren(icon(sound.enabled ? 'volume-2' : 'volume-x'));
   if (sound.enabled) sound.play('click');
 }
 
@@ -89,18 +90,18 @@ function rightSide(page, rules) {
 
 /** Okunmamış mesaj noktası: üst çubukta Sosyal Merkez ya da menü düğmesinde, tam ekran oyunda oyun menüsünde. */
 export function paintDots() {
-  const n = state.profile ? state.unread.dm || 0 : 0;
+  const n = state.unread.dm;
   for (const el of document.querySelectorAll('.gbar-dot')) { el.hidden = !n; el.textContent = n > 9 ? '9+' : String(n); }
 }
 
 /** Çubuk yalnızca oturum durumu değişince yeniden kurulur; bakiye ve seviye yerinde güncellenir. */
-export function renderBar(page, rules) {
+function renderBar(page, rules) {
   const bar = qs('#gbar');
   const key = `${state.auth.status}|${state.profile?.uid || ''}`;
   if (!bar.firstElementChild) {
     bar.append(
       h('a', { class: 'gbar-back', href: '/#oyunlar', 'aria-label': 'Oyunlara dön', 'data-tip': 'Oyunlar' }, icon('chevron-left'), h('span', {}, 'Oyunlar')),
-      h('div', { class: 'gbar-title' }, h('span', { class: `gbar-ico gbar-ico-${page}`, 'aria-hidden': 'true' }, icon(ICONS[page] || 'gamepad-2')), h('div', { class: 'gbar-heading' }, h('strong', {}, TITLES[page] || 'PlayMatrix'), h('span', { class: 'conn', id: 'connState' }))));
+      h('div', { class: 'gbar-title' }, h('span', { class: `gbar-ico gbar-ico-${page}`, 'aria-hidden': 'true' }, icon(ICONS[page])), h('div', { class: 'gbar-heading' }, h('strong', {}, TITLES[page]), h('span', { class: 'conn', id: 'connState' }))));
     paintConn();
   }
   if (key !== barKey) {
@@ -112,9 +113,8 @@ export function renderBar(page, rules) {
   paintDots();
 }
 
-export function showRules(page, rules) {
-  const list = typeof rules === 'function' ? rules() : rules;
-  openModal({ title: `${TITLES[page]} kuralları`, wide: true, content: h('ul', { class: 'rules' }, ...list.map((r) => h('li', {}, ...(Array.isArray(r) ? [h('strong', {}, r[0]), ' ', r[1]] : [r])))) });
+function showRules(page, rules) {
+  openModal({ title: `${TITLES[page]} kuralları`, wide: true, content: h('ul', { class: 'rules' }, rules().map(([head, text]) => h('li', {}, h('strong', {}, head), ' ', text))) });
 }
 
 /**
@@ -135,7 +135,7 @@ function requirePlayer() {
 export async function initGame({ page, rules, onReady }) {
   const intro = startIntro(page);
   const rerender = () => renderBar(page, rules);
-  on('auth', () => { if (!requirePlayer()) return; rerender(); onReady?.(state); });
+  on('auth', () => { if (!requirePlayer()) return; rerender(); if (state.auth.status === 'ready') onReady(); });
   on('config', () => setTimeout(requirePlayer)); // bakım kalkınca bekleyen misafir giriş ekranına geçer
   on('profile', rerender);
   on('unread', paintDots);
@@ -146,12 +146,9 @@ export async function initGame({ page, rules, onReady }) {
   rerender();
   onStatus((s) => { connState = s; paintConn(); });
   try {
-    await boot({ page, onSlow: () => intro?.setNote('Sunucu uyanıyor, birazdan hazır.') });
+    await boot({ page, onSlow: () => intro.setNote('Sunucu uyanıyor, birazdan hazır.') });
   } catch (error) {
-    intro?.fail('Sunucuya ulaşılamadı', 'İnternet bağlantını kontrol edip tekrar dene.');
+    intro.fail('Sunucuya ulaşılamadı', 'İnternet bağlantını kontrol edip tekrar dene.');
     throw error;
   }
-  requirePlayer();
-  rerender();
-  return state;
 }

@@ -218,13 +218,12 @@ class TableManager {
       bet: table.bet,
       practice: table.practice,
       prize: this.prizeFor(table),
-      rakePct: table.bot ? 0 : table.rakePct,
       status: table.status,
       cancelReason: table.cancelReason,
       seq: table.seq,
       startedAt: table.startedAt,
       waitUntil: table.status === 'waiting' ? table.createdAt + T.waitTtl : 0,
-      bot: table.bot ? { tier: table.bot.tier, label: table.bot.label, payout: table.bot.payout } : null,
+      bot: table.bot ? { tier: table.bot.tier, payout: table.bot.payout } : null,
       players: table.players.map((p) => ({ ...lite(p), seat: p.seat, connected: p.isBot || this.isConnected(p.uid), graceUntil: p.graceUntil })),
       you: me ? me.uid : null,
       result: table.result ? this.resultFor(table, uid) : null,
@@ -392,7 +391,7 @@ class TableManager {
     table.startedAt = Date.now();
     this.stats.started += 1;
     this.setup(table);
-    // Kanca önce çalışır: ilk görünümde hamle süresi ve "bot düşünüyor" bilgisi hazır olur
+    // Kanca önce çalışır: ilk görünümde hamle süresi hazır olur
     try { this.onStart(table); } catch (error) { this.log.error('Oyun başlatma kancası hatası', error); }
     this.touchLobby();
     this.push(table);
@@ -619,9 +618,9 @@ class TableManager {
   async adminClose(id) {
     const t = this.tables.get(String(id));
     if (!t) throw fail(404, 'NOT_FOUND', 'Oda bulunamadı.');
-    if (t.status !== 'waiting' && t.status !== 'playing') { this.purge(t); return; }
-    if (t.status === 'waiting') await this.cancel(t, 'admin');
-    else await this.finish(t, { reason: 'admin' });
+    if (t.status === 'waiting') { await this.cancel(t, 'admin'); return; } // oda ekranı nedeni kendisi gösterir
+    if (t.status !== 'playing') { this.purge(t); return; }
+    await this.finish(t, { reason: 'admin' });
     for (const p of this.humans(t)) this.emitTo(p.uid, 'notice', { tone: 'warn', text: `Oda yönetici tarafından kapatıldı.${t.practice ? '' : ' Bahsin iade edildi.'}` });
   }
 

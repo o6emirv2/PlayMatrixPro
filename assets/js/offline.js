@@ -1,6 +1,4 @@
-/* Çevrimdışı sayfası: bağlantı gelince otomatik yeniden dener. */
-(function () {
-  var go = function () { location.replace('/'); };
-  document.getElementById('retry').addEventListener('click', go);
-  window.addEventListener('online', go);
-})();
+/* Çevrimdışı sayfası: bağlantı gelince kendiliğinden yeniden dener. */
+const retry = () => location.replace('/');
+document.getElementById('retry').addEventListener('click', retry);
+window.addEventListener('online', retry);

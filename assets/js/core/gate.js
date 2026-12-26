@@ -73,6 +73,6 @@ export function showGateTip({ game, title, body }) {
   place();
   requestAnimationFrame(place);
   const sheet = qs('.auth-sheet');
-  if (sheet && 'ResizeObserver' in window) { t.ro = new ResizeObserver(place); t.ro.observe(sheet); }
+  if (sheet) { t.ro = new ResizeObserver(place); t.ro.observe(sheet); }
   window.addEventListener('resize', place);
 }

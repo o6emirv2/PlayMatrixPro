@@ -20,11 +20,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/admin')) return;
   const isImmutable = /^\/assets\/(fonts|img|icons|vendor)\//.test(url.pathname);
   if (isImmutable) {
-    event.respondWith(caches.open(STATIC).then(async (cache) => {
-      const hit = await cache.match(req);
+    event.respondWith(caches.match(req).then(async (hit) => {
       if (hit) return hit;
       const res = await fetch(req);
-      if (res.ok) cache.put(req, res.clone());
+      if (res.ok) { const copy = res.clone(); caches.open(STATIC).then((c) => c.put(req, copy)); }
       return res;
     }));
     return;

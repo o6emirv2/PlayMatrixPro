@@ -21,7 +21,7 @@ export function initTilt() {
 
 /** Ekranın altında kalan bölümler, kaydırınca bir kez belirir. İlk ekranda görünenlere dokunulmaz. */
 export function initReveal() {
-  if (prefersReducedMotion() || !('IntersectionObserver' in window)) return;
+  if (prefersReducedMotion()) return;
   const io = new IntersectionObserver((list) => {
     for (const e of list) if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
   }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 });

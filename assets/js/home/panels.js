@@ -1,6 +1,7 @@
 /* Bildirimler, destek talepleri, oyuncu kartı ve haftalık yarış ayrıntısı. */
-import { h, icon, fmtNum, fmtMult, timeAgo, dateTime, withLoading, countdown, sleep } from '../core/dom.js?v=7';
+import { h, icon, fmtNum, fmtMult, timeAgo, dateTime, withLoading, timeLeft, sleep, replace } from '../core/dom.js?v=7';
 import { api } from '../core/api.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
 import { state, setUnread, on } from '../core/store.js?v=7';
 import { openDrawer, openModal, toast, toastError, avatar, errorState } from '../core/ui.js?v=7';
 import { openSocialCenter } from '../core/app.js?v=7';
@@ -29,7 +30,7 @@ export function openNotifications() {
           if (!n.read) {
             // Duyurular sunucuda topluca okunmuş sayılır; ekranda da hepsi birlikte işaretlenir
             const seen = n.scope === 'broadcast' ? r.items.filter((x) => x.scope === 'broadcast' && !x.read) : [n];
-            for (const x of seen) { x.read = true; x.el?.classList.remove('is-unread'); }
+            for (const x of seen) { x.read = true; x.el.classList.remove('is-unread'); }
             setUnread({ notifications: Math.max(0, state.unread.notifications - seen.length) });
             const done = api.post('/api/me/notifications/read', { id: n.id }).catch(() => null);
             if (n.link) await Promise.race([done, sleep(800)]); // sayfa değişmeden okundu bilgisi gitsin
@@ -43,19 +44,20 @@ export function openNotifications() {
   readAll.addEventListener('click', () => withLoading(readAll, async () => { await api.post('/api/me/notifications/read-all').catch(toastError); await load(); }));
   clearAll.addEventListener('click', () => withLoading(clearAll, async () => { await api.post('/api/me/notifications/clear').catch(toastError); await load(); }));
   readAll.hidden = true; clearAll.hidden = true;
-  const offs = [on('notify', () => load()), on('auth', () => { if (state.auth.status !== 'ready') drawer.close(); })];
+  const offs = [on('notify', load), on('auth', () => { if (state.auth.status !== 'ready') drawer.close(); })];
   const drawer = openDrawer({ title: 'Bildirimler', headExtra: h('div', { style: { display: 'flex', gap: '4px' } }, readAll, clearAll), content: list, onClose: () => offs.forEach((off) => off()) });
   load();
 }
 
 /* ---------------- Destek ---------------- */
 const STATUS = { open: ['Açık', 'chip-gold'], answered: ['Yanıtlandı', 'chip-mint'], closed: ['Kapalı', ''] };
+const statusChip = (t) => { const [label, tone] = STATUS[t.status] || [t.status, '']; return h('span', { class: `chip ${tone}`.trim() }, label); };
 
 export function openSupport(ticketId = '') {
   const body = h('div', { class: 'form' });
   let screen = { name: 'list', id: '' }; // canlı yanıt gelince hangi görünümün tazeleneceği
   const offs = [
-    on('notify', (n) => { if (n?.type !== 'support') return; if (screen.name === 'ticket') showTicket(screen.id, [], true); else if (screen.name === 'list') showList(); }),
+    on('notify', (n) => { if (n.type !== 'support') return; if (screen.name === 'ticket') showTicket(screen.id, [], true); else if (screen.name === 'list') showList(); }),
     on('auth', () => { if (state.auth.status !== 'ready') drawer.close(); })
   ];
   const drawer = openDrawer({ title: 'Destek', content: body, onClose: () => offs.forEach((off) => off()) });
@@ -69,11 +71,11 @@ export function openSupport(ticketId = '') {
     try {
       const [meta, r] = await Promise.all([api.get('/api/support/meta').catch(() => null), api.get('/api/support/tickets')]);
       if (screen.name !== 'list') return;
-      if (meta?.categories) categories = meta.categories;
+      if (meta) categories = meta.categories;
       setUnread({ support: r.items.filter((t) => t.unreadForUser).length });
       const newBtn = h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: showNew } }, icon('plus'), 'Yeni talep oluştur');
       const items = r.items.map((t) => h('button', { class: 'ticket-item', type: 'button', on: { click: () => showTicket(t.id, r.items) } },
-        h('div', { class: 'ticket-top' }, h('span', { class: 'ticket-subject' }, t.subject), h('span', { class: `chip ${STATUS[t.status]?.[1] || ''}` }, STATUS[t.status]?.[0] || t.status)),
+        h('div', { class: 'ticket-top' }, h('span', { class: 'ticket-subject' }, t.subject), statusChip(t)),
         h('span', { class: 'faint', style: { 'font-size': '13px' } }, `${t.category} · ${timeAgo(t.updatedAt)}${t.unreadForUser ? ' · yeni yanıt' : ''}`)));
       body.replaceChildren(
         h('p', { class: 'muted' }, 'Sorununu yaz, ekip en kısa sürede yanıtlasın. Yanıt geldiğinde bildirim alırsın.'),
@@ -120,7 +122,7 @@ export function openSupport(ticketId = '') {
     if (screen.name !== 'ticket' || screen.id !== id) return;
     if (!t) { showList(); return; }
     drawer.setTitle(t.subject);
-    if (t.unreadForUser) { t.unreadForUser = false; api.post(`/api/support/tickets/${t.id}/seen`).catch(() => null); setUnread({ support: Math.max(0, (state.unread.support || 0) - 1) }); }
+    if (t.unreadForUser) { t.unreadForUser = false; api.post(`/api/support/tickets/${t.id}/seen`).catch(() => null); setUnread({ support: Math.max(0, state.unread.support - 1) }); }
     const old = keepDraft ? body.querySelector('textarea') : null;
     const draft = old?.value || '';
     const hadFocus = !!old && document.activeElement === old;
@@ -141,7 +143,7 @@ export function openSupport(ticketId = '') {
       catch (error) { toastError(error); }
     }));
     body.replaceChildren(
-      h('div', { style: { display: 'flex', gap: '8px', 'align-items': 'center' } }, h('span', { class: `chip ${STATUS[t.status]?.[1] || ''}` }, STATUS[t.status]?.[0]), h('span', { class: 'faint', style: { 'font-size': '13px' } }, t.category)),
+      h('div', { style: { display: 'flex', gap: '8px', 'align-items': 'center' } }, statusChip(t), h('span', { class: 'faint', style: { 'font-size': '13px' } }, t.category)),
       thread,
       t.status === 'closed' ? h('p', { class: 'faint' }, 'Bu talep kapatıldı. Yeni bir sorun için yeni talep oluştur.') : h('div', { class: 'form' }, reply, h('div', { style: { display: 'flex', gap: '8px', 'justify-content': 'space-between' } }, close, send)));
     if (hadFocus) { reply.focus(); reply.setSelectionRange(draft.length, draft.length); }
@@ -167,10 +169,10 @@ export async function openPlayerCard(uid, { onMessage = (p) => openSocialCenter(
 }
 
 function paintPlayer(box, p, rel, { modal, onMessage, reload }) {
-  const s = p.stats || {};
+  const s = p.stats;
   const cell = (label, value) => h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, label), h('div', { class: 'stat-value' }, value));
   const rate = s.played ? Math.round((s.wins / s.played) * 100) : 0;
-  const game = (ic, name, g, extra) => h('div', { class: 'player-game' }, icon(ic), h('span', {}, name), h('b', {}, g?.played ? extra : 'Oynamadı'));
+  const game = (ic, name, g, extra) => h('div', { class: 'player-game' }, icon(ic), h('span', {}, name), h('b', {}, g.played ? extra : 'Oynamadı'));
   const main = []; const minor = [];
   const button = (cls, ic, label, fn, props = {}) => h('button', { class: `btn ${cls}`, type: 'button', ...props, on: { click: (e) => withLoading(e.currentTarget, fn) } }, icon(ic), label);
   if (rel && rel.relation !== 'self') {
@@ -188,18 +190,18 @@ function paintPlayer(box, p, rel, { modal, onMessage, reload }) {
     }
     minor.push(button('btn-ghost btn-sm', 'flag', 'Bildir', async () => reportFlow({ targetUid: p.uid, username: p.username })));
   }
-  box.replaceChildren(
-    h('div', { class: `player-hero is-${p.tierKey || 'base'}` }, avatar({ avatar: p.avatar, frame: p.frame, size: 96, online: !!p.online }),
+  replace(box,
+    h('div', { class: `player-hero is-${p.tierKey}` }, avatar({ avatar: p.avatar, frame: p.frame, size: 96, online: p.online }),
       h('div', { class: 'profile-name' }, p.username),
-      h('div', { class: 'player-chips' }, h('span', { class: 'chip chip-gold' }, `Seviye ${p.level}`), h('span', { class: 'chip' }, p.tier), h('span', { class: `chip ${p.online ? 'chip-mint' : ''}`.trim() }, p.online ? (p.activityLabel || 'Çevrimiçi') : 'Çevrimdışı')),
+      h('div', { class: 'player-chips' }, h('span', { class: 'chip chip-gold' }, `Seviye ${p.level}`), h('span', { class: 'chip' }, p.tier), h('span', { class: `chip ${p.online ? 'chip-mint' : ''}`.trim() }, p.online ? p.activityLabel : 'Çevrimdışı')),
       p.createdAt ? h('div', { class: 'player-since' }, `${new Date(p.createdAt).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })} tarihinden beri üye`) : null),
     h('div', { class: 'stat-grid' }, cell('Oyun', fmtNum(s.played)), cell('Galibiyet', fmtNum(s.wins)), cell('Kazanma', s.played ? `%${rate}` : '—')),
     h('div', { class: 'player-games' },
-      game('rocket', 'Crash', s.crash, `En iyi ${s.crash?.best ? fmtMult(s.crash.best) : '—'}`),
-      game('chess-knight', 'Satranç', s.chess, `${fmtNum(s.chess?.wins)} galibiyet`),
-      game('suit-spade', 'Pişti', s.pisti, `${fmtNum(s.pisti?.wins)} galibiyet`)),
-    main.length ? h('div', { class: 'player-actions' }, main) : '',
-    minor.length ? h('div', { class: 'player-actions is-minor' }, minor) : '');
+      game('rocket', 'Crash', s.crash, s.crash.best ? `En iyi ${fmtMult(s.crash.best)}` : 'Henüz çıkış yok'),
+      game('chess-knight', 'Satranç', s.chess, `${fmtNum(s.chess.wins)} galibiyet`),
+      game('suit-spade', 'Pişti', s.pisti, `${fmtNum(s.pisti.wins)} galibiyet`)),
+    main.length ? h('div', { class: 'player-actions' }, main) : null,
+    minor.length ? h('div', { class: 'player-actions is-minor' }, minor) : null);
 }
 
 /* ---------------- Haftalık yarış ---------------- */
@@ -207,8 +209,7 @@ function paintPlayer(box, p, rel, { modal, onMessage, reload }) {
 async function weeklyData() {
   if (state.auth.status === 'ready') return (await api.get('/api/rewards')).weekly;
   const r = await api.get('/api/public/leaderboard?tab=weekly', { auth: false });
-  const cfg = state.config?.rewards?.weekly || {};
-  return { enabled: cfg.enabled !== false, prizes: cfg.prizes || [], minWager: cfg.minWager || 0, resetsAt: r.resetsAt, top: r.items.slice(0, 10), me: null, lastWeek: null, guest: true };
+  return { ...state.config.rewards.weekly, resetsAt: r.resetsAt, top: r.items.slice(0, 10), me: null, lastWeek: null, guest: true };
 }
 
 export async function openWeekly() {
@@ -220,17 +221,18 @@ export async function openWeekly() {
 async function paintWeekly(box) {
   try {
     const w = await weeklyData();
-    if (!w.enabled) { box.replaceChildren(h('div', { class: 'empty' }, icon('trophy'), h('strong', {}, 'Haftalık yarış şu an kapalı'), h('span', {}, 'Yeniden açıldığında burada görünür.'))); return; }
+    if (!w.enabled) { replace(box, h('div', { class: 'empty' }, icon('trophy'), h('strong', {}, 'Haftalık yarış şu an kapalı'), h('span', {}, 'Yeniden açıldığında burada görünür.'))); return; }
     const rows = w.top.map((row) => h('div', { class: `board-row ${row.uid === state.profile?.uid ? 'is-me' : ''}` },
       h('span', { class: `rank ${row.rank <= 3 ? `rank-${row.rank}` : ''}` }, row.rank),
       avatar({ avatar: row.avatar, frame: row.frame, size: 40 }),
       h('span', { class: 'board-name' }, h('strong', {}, row.username), h('span', {}, `${row.games} oyun`)),
       h('span', { class: 'board-value' }, fmtNum(row.wagered), h('small', {}, 'MC'))));
-    box.replaceChildren(
-      h('p', { class: 'muted' }, `Ödüller Pazartesi 00:00'da (TSİ) otomatik dağıtılır. Kalan süre: ${countdown(w.resetsAt - Date.now())}. Ödül için en az ${fmtNum(w.minWager)} MC harcamış olmak gerekir.`),
+    replace(box,
+      h('p', { class: 'muted' }, `Ödüller Pazartesi 00:00'da (TSİ) otomatik dağıtılır. Kalan süre: ${timeLeft(w.resetsAt - serverNow())}. Ödül için en az ${fmtNum(w.minWager)} MC harcamış olmak gerekir.`),
       h('div', { class: 'stat-grid' }, ...w.prizes.map((amt, i) => h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, `${i + 1}. sıra`), h('div', { class: 'stat-value' }, `${fmtNum(amt)} MC`)))),
-      w.me ? h('div', { class: 'reward-banner' }, icon('chart-line'), h('span', {}, `Bu hafta ${w.me.rank}. sıradasın: ${fmtNum(w.me.wagered)} MC harcadın, ${w.me.games} oyun oynadın.`)) : h('div', { class: 'reward-banner' }, icon('chart-line'), h('span', {}, w.guest ? 'Yarışa katılmak için giriş yap ya da ücretsiz kayıt ol. Oynadığın her bahis sayılır.' : 'Bu hafta henüz sıralamada değilsin. Herhangi bir masada oynadığın her bahis sayılır.')),
+      h('div', { class: 'reward-banner' }, icon('chart-line'), h('span', {}, w.me ? `Bu hafta ${w.me.rank}. sıradasın: ${fmtNum(w.me.wagered)} MC harcadın, ${w.me.games} oyun oynadın.`
+        : w.guest ? 'Yarışa katılmak için giriş yap ya da ücretsiz kayıt ol. Oynadığın her bahis sayılır.' : 'Bu hafta henüz sıralamada değilsin. Herhangi bir masada oynadığın her bahis sayılır.')),
       rows.length ? h('div', { class: 'board' }, ...rows) : h('div', { class: 'empty' }, icon('trophy'), h('span', {}, 'Bu hafta henüz kimse oynamadı. İlk sen ol!')),
-      w.lastWeek?.winners?.length ? h('div', { class: 'form' }, h('div', { class: 'subhead' }, `Geçen hafta (${w.lastWeek.weekKey})`), ...w.lastWeek.winners.map((x) => h('div', { class: 'row-item' }, h('span', { class: `rank rank-${x.rank}` }, x.rank), h('span', {}, x.username), h('span', { class: 'delta-plus' }, `+${fmtNum(x.amount)} MC`)))) : null);
+      w.lastWeek?.winners.length ? h('div', { class: 'form' }, h('div', { class: 'subhead' }, `Geçen hafta (${w.lastWeek.weekKey})`), ...w.lastWeek.winners.map((x) => h('div', { class: 'row-item' }, h('span', { class: `rank rank-${x.rank}` }, x.rank), h('span', {}, x.username), h('span', { class: 'delta-plus' }, `+${fmtNum(x.amount)} MC`)))) : null);
   } catch (error) { box.replaceChildren(errorState(error, () => paintWeekly(box))); }
 }

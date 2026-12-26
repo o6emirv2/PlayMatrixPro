@@ -1,6 +1,9 @@
 /* Pişti masası: deri kenarlı çuha masa, desteden dağıtılan kartlar, alınan kart yığınları, pişti kutlaması ve hamle süresi.
    Kart tıklanır tıklanmaz masaya uçar; sunucunun yanıtı geldiğinde animasyon kaldığı yerden sürer. */
-import { h, icon, fmtNum, prefersReducedMotion, replace } from '../core/dom.js?v=7';
+import { h, icon, prefersReducedMotion, replace } from '../core/dom.js?v=7';
+import { serverNow } from '../core/config.js?v=7';
+import { toast } from '../core/ui.js?v=7';
+import { sound } from '../core/sound.js?v=7';
 import { confetti, celebrate } from '../core/fx.js?v=7';
 import { cardEl, backEl, cardName } from './cards.js?v=7';
 import { createTableClient, ruleText, reasonText } from './tables.js?v=7';
@@ -14,7 +17,7 @@ const rules = (c) => {
     ['Pişti:', 'Yerde tek kart varken aynı değerdeki kartla alırsan Pişti olur: 10 puan. Vale üstüne vale ile pişti 20 puandır.'],
     ['Puanlar:', 'Her as 1, her vale 1, sinek 2\'li 2, karo 10\'lu 3 puandır. En çok kartı toplayan 3 puan alır. Son kalan kartlar son alan oyuncuya gider.'],
     ['Bahis:', `${t.bet} ${t.prize} Puanlar eşitse bahisler iade edilir.`],
-    ['Süre:', `Her hamle için ${c.turnSec || 20} saniyen var. Süre dolarsa senin yerine kart atılır; üst üste 3 kez süre dolarsa oyunu kaybedersin.`],
+    ['Süre:', `Her hamle için ${c.turnSec} saniyen var. Süre dolarsa senin yerine kart atılır; üst üste 3 kez süre dolarsa oyunu kaybedersin.`],
     ['Bağlantı:', 'Bağlantın koparsa 60 saniye içinde dönmelisin; dönmezsen oyunu hükmen kaybedersin.'],
     ['Bot gücü:', t.bot],
     ['Adil oyun:', 'Botlar senin elini ya da destenin sırasını göremez; yalnızca oynanmış kartları hatırlayabilir. Aynı rakiple aynı gün oynanan ilk 5 maç seviyene sayılır.']
@@ -28,9 +31,9 @@ const EASE = 'cubic-bezier(.2,.8,.2,1)';
 const P = { ctx: null, view: null, els: {}, pending: null, flight: null, anim: false, run: 0, lastSeq: 0, timer: 0, keys: {}, beep: 0 };
 
 /* ------------------------------ Sahne ------------------------------ */
-const myUid = () => P.view?.you;
-const oppUid = () => P.view?.players.find((p) => p.uid !== myUid())?.uid;
-const myTurn = () => !!(P.view && P.view.status === 'playing' && P.view.game?.turn === myUid());
+const myUid = () => P.view.you;
+const oppUid = () => P.view.players.find((p) => p.uid !== myUid()).uid;
+const myTurn = () => P.view.game.turn === myUid(); // oyun bitince sıra kimsede değildir
 const calm = () => prefersReducedMotion() || document.hidden;
 
 /** Çuhaya basılı ödeme yazısı: yığının çevresinde altın bir halka. */
@@ -108,13 +111,13 @@ function paintHand() {
 
 function paintOpp() {
   const g = P.view.game; const box = P.els.oppHand;
-  const n = g.handCounts[oppUid()] || 0;
+  const n = g.handCounts[oppUid()];
   const fresh = [];
   while (box.children.length > n) box.lastElementChild.remove();
   while (box.children.length < n) { const el = backEl(); box.append(el); fresh.push(el); }
   [...box.children].forEach((el, i) => el.style.setProperty('--k', String(i - (n - 1) / 2)));
   box.setAttribute('aria-label', `Rakibin elinde ${n} kart var`);
-  box.classList.toggle('is-turn', P.view.status === 'playing' && g.turn === oppUid());
+  box.classList.toggle('is-turn', g.turn === oppUid());
   return fresh;
 }
 
@@ -133,17 +136,15 @@ function paintDeck() {
 function paintWon() {
   const g = P.view.game;
   for (const [box, uid] of [[P.els.wonOpp, oppUid()], [P.els.wonMe, myUid()]]) {
-    const { cards = 0, pisti = 0 } = g.scores[uid] || {};
-    const key = `${cards}|${pisti}`;
-    if (box.dataset.key === key) continue;
-    const grew = box.dataset.key !== undefined && cards > Number(box.dataset.key.split('|')[0]);
-    box.dataset.key = key;
+    const { cards } = g.scores[uid]; const old = box.dataset.cards;
+    if (old === String(cards)) continue;
+    box.dataset.cards = cards;
     const layers = Math.min(5, Math.ceil(cards / 6));
     replace(box,
       h('div', { class: 'ps-won-stack' }, Array.from({ length: layers }, (_, i) => { const el = backEl('ps-won-card'); el.style.setProperty('--l', String(i)); return el; })),
       h('span', { class: 'ps-won-count' }, `${cards} kart`));
     box.setAttribute('aria-label', `${uid === myUid() ? 'Aldığın' : 'Rakibin aldığı'} kartlar: ${cards}`);
-    if (grew && !calm()) box.animate([{ scale: '1.22' }, { scale: '1' }], { duration: 420, easing: EASE });
+    if (cards > Number(old) && !calm()) box.animate([{ scale: '1.22' }, { scale: '1' }], { duration: 420, easing: EASE });
   }
 }
 
@@ -163,7 +164,6 @@ function paintPile() {
 
 /** Masayı son duruma getirir. pile: false ise yer olduğu gibi kalır (alma animasyonu sürerken). Yeni dağıtılan kart elemanlarını döndürür. */
 function paint({ pile = true } = {}) {
-  if (!P.view?.game || !P.els.felt) return [];
   const mine = paintHand(); const theirs = paintOpp();
   paintDeck();
   if (pile) paintPile();
@@ -177,7 +177,6 @@ function paint({ pile = true } = {}) {
 function settle(keep = null) {
   P.run += 1;
   P.anim = false;
-  if (!P.els.felt) return;
   for (const el of P.els.fx.querySelectorAll('.ps-fly')) if (el !== keep) el.remove();
   for (const el of P.els.felt.querySelectorAll('.is-wait, .is-covered')) el.classList.remove('is-wait', 'is-covered');
   paint();
@@ -238,7 +237,7 @@ function sweep(uid) {
     ], { duration: T.sweep, delay: i * 26, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'forwards' });
   });
   const stats = document.querySelector(`.tb-seat[data-uid="${CSS.escape(uid)}"] .ps-seat-stats`);
-  if (stats) setTimeout(() => stats.classList.add('is-bump'), T.sweep - 60);
+  setTimeout(() => stats.classList.add('is-bump'), T.sweep - 60);
 }
 
 /** Dağıtılan kartlar desteden sırayla ellere gelir; benim kartlarım kapalı gelir ve yerinde açılır. */
@@ -256,7 +255,7 @@ function deal(cards, run) {
       el.animate([{ scale: '1 1' }, { scale: '.02 1.04', offset: 0.5 }, { scale: '1 1' }], { duration: T.flip, delay: T.dealFly - 60, easing: 'ease-in-out' });
       setTimeout(() => el.classList.remove('is-covered'), T.dealFly - 60 + T.flip / 2);
     }
-    P.ctx.sound.play('card');
+    sound.play('card');
   }, i * T.deal));
   return cards.length * T.deal + T.dealFly + T.flip;
 }
@@ -272,7 +271,7 @@ function pistiFx(lp) {
   const mine = lp.uid === myUid();
   popup(`ps-pisti ${lp.pisti === 20 ? 'is-double' : ''} ${mine ? 'is-mine' : ''}`.trim(), 1700,
     h('b', {}, lp.pisti === 20 ? 'Vale piştisi!' : 'Pişti!'), h('span', {}, `${mine ? 'Sen' : 'Rakip'} +${lp.pisti} puan`));
-  P.ctx.sound.play(mine ? 'win' : 'notify');
+  sound.play(mine ? 'win' : 'notify');
   if (!mine) return;
   if (lp.pisti === 20) celebrate(); else confetti({ el: P.els.pile, count: 90 });
 }
@@ -281,16 +280,16 @@ function pistiFx(lp) {
 function captureFx(lp, prevView) {
   if (lp.pisti) pistiFx(lp);
   else {
-    const gain = (P.view.game.scores[lp.uid]?.points || 0) - (prevView?.game?.scores?.[lp.uid]?.points || 0);
+    const gain = P.view.game.scores[lp.uid].points - prevView.game.scores[lp.uid].points;
     if (gain > 0) popup(`ps-gain ${lp.uid === myUid() ? 'is-mine' : ''}`.trim(), 900, `+${gain} puan`);
   }
-  if (lp.revealed?.length) popup('ps-reveal', 2300, h('span', {}, 'Kapalı kartlar açıldı'), h('div', { class: 'ps-reveal-cards' }, lp.revealed.map((c) => cardEl(c, { cls: 'is-mini' }))));
+  if (lp.revealed.length) popup('ps-reveal', 2300, h('span', {}, 'Kapalı kartlar açıldı'), h('div', { class: 'ps-reveal-cards' }, lp.revealed.map((c) => cardEl(c, { cls: 'is-mini' }))));
 }
 
 function animatePlay(lp, prevView, flight, from) {
   const run = P.run;
   const later = (ms, fn) => setTimeout(() => { if (run === P.run) fn(); }, ms);
-  const taker = lp.capture ? lp.uid : lp.leftover?.count ? lp.leftover.uid : null;
+  const taker = lp.capture ? lp.uid : lp.leftover ? lp.leftover.uid : null;
   P.anim = true;
   const dealt = paint({ pile: !taker });
   if (lp.dealt) for (const el of dealt) el.classList.add('is-wait');
@@ -301,14 +300,14 @@ function animatePlay(lp, prevView, flight, from) {
   };
   if (!taker) {
     const top = P.els.pile.querySelector('.t0');
-    top?.classList.add('is-wait');
-    later(ghost.left(), () => { ghost.el.remove(); top?.classList.remove('is-wait'); if (!flight) P.ctx.sound.play('card'); finish(); });
+    top.classList.add('is-wait');
+    later(ghost.left(), () => { ghost.el.remove(); top.classList.remove('is-wait'); if (!flight) sound.play('card'); finish(); });
     return;
   }
   later(ghost.left(), () => {
     ghost.el.remove();
     landOnPile(lp.card);
-    if (lp.capture) { P.els.pile.classList.add('is-hit'); P.ctx.sound.play('capture'); captureFx(lp, prevView); }
+    if (lp.capture) { P.els.pile.classList.add('is-hit'); sound.play('capture'); captureFx(lp, prevView); }
     later(lp.pisti ? T.pistiHold : T.hold, () => {
       sweep(taker);
       later(T.sweep + P.els.pile.children.length * 24, () => { paintPile(); finish(); });
@@ -320,19 +319,17 @@ function animatePlay(lp, prevView, flight, from) {
 async function playCard(card) {
   if (!myTurn() || P.pending) return;
   settle();
-  const el = [...P.els.hand.children].find((x) => x.dataset.card === card);
-  if (!el) return;
-  const from = el.getBoundingClientRect();
+  const from = [...P.els.hand.children].find((x) => x.dataset.card === card).getBoundingClientRect();
   const viewId = P.view.id;
   P.pending = card;
   paintHand();
   if (!calm()) P.flight = fly(card, from);
-  P.ctx.sound.play('card');
+  sound.play('card');
   const res = await P.ctx.act('play', { card }, { quiet: true });
   if (!P.els.felt || P.view?.id !== viewId || P.pending !== card) return;
   P.pending = null;
   if (!res.ok) {
-    P.ctx.toast({ title: res.message || 'Kart atılamadı.', tone: 'error' });
+    toast({ title: res.message, tone: 'error' });
     P.flight?.el.remove();
     P.flight = null;
   }
@@ -340,23 +337,22 @@ async function playCard(card) {
 }
 
 function onKey(e) {
-  if (!P.view?.game || e.ctrlKey || e.metaKey || e.altKey || document.documentElement.classList.contains('is-locked') || e.target.closest?.('input, textarea, [contenteditable]')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || document.documentElement.classList.contains('is-locked') || e.target.closest?.('input, textarea, [contenteditable]')) return;
   const card = /^[1-4]$/.test(e.key) && myTurn() ? P.view.game.hand[Number(e.key) - 1] : null;
   if (card) { e.preventDefault(); playCard(card); }
 }
 
 function paintTimer(el) {
-  const v = P.view; const g = v?.game;
-  const active = !!g && v.status === 'playing' && g.turn === el.dataset.uid;
+  const g = P.view.game;
+  const active = g.turn === el.dataset.uid;
   el.classList.toggle('is-active', active);
   if (!active) return;
-  const left = Math.max(0, g.turnDeadline - P.ctx.serverNow());
+  const left = Math.max(0, g.turnDeadline - serverNow());
   el.style.setProperty('--p', Math.min(1, left / g.turnMs).toFixed(3));
   el.classList.toggle('is-low', left < 6000);
-  const text = String(Math.ceil(left / 1000));
-  if (el.lastElementChild.textContent !== text) el.lastElementChild.textContent = text;
   const sec = Math.ceil(left / 1000);
-  if (el.dataset.uid === myUid() && sec > 0 && sec <= 5 && P.beep !== sec) { P.beep = sec; P.ctx.sound.play('count'); }
+  if (el.lastElementChild.textContent !== String(sec)) el.lastElementChild.textContent = String(sec);
+  if (el.dataset.uid === myUid() && sec > 0 && sec <= 5 && P.beep !== sec) { P.beep = sec; sound.play('count'); }
 }
 function tickTimers() { for (const el of document.querySelectorAll('.ps-timer')) paintTimer(el); }
 
@@ -366,22 +362,24 @@ function announce(lp) {
   P.els.say.textContent = `${who}: ${cardName(lp.card)}${lp.pisti ? `, pişti, ${lp.pisti} puan` : lp.capture ? `, yeri aldı, ${lp.takenCount} kart` : ''}`;
 }
 
+/** Oyun sonu dökümü: [benim, rakibin]. Süre, pes ya da iptalle biten oyunda döküm yoktur. */
+function finalScores({ game, you, players }) {
+  return game.final && [game.final[you], game.final[players.find((p) => p.uid !== you).uid]];
+}
+
 /* ------------------------------ Masa arayüzü sözleşmesi ------------------------------ */
 const ui = {
   mount,
   unmount,
   update(view, ctx) {
-    P.ctx = ctx;
-    const g = view.game; if (!g) return;
     const prevView = P.view?.id === view.id ? P.view : null;
-    const lp = g.lastPlay;
+    const lp = view.game.lastPlay;
     if (!prevView) {
       // yeni oyun ya da sayfa yeniden açıldı
       P.pending = null; P.flight = null; P.lastSeq = lp?.seq || 0; P.view = view;
-      const wasOpen = !!P.els.hand.children.length;
-      if (wasOpen) { P.els.hand.replaceChildren(); P.els.oppHand.replaceChildren(); P.keys = {}; }
+      P.els.hand.replaceChildren(); P.els.oppHand.replaceChildren(); P.keys = {};
       settle();
-      if (!lp && view.status === 'playing' && !calm() && ctx.serverNow() - view.startedAt < 5000) {
+      if (!lp && view.status === 'playing' && !calm() && serverNow() - view.startedAt < 5000) {
         const cards = [...P.els.hand.children].flatMap((el, i) => [el, P.els.oppHand.children[i]].filter(Boolean));
         for (const el of cards) el.classList.add('is-wait');
         P.anim = true;
@@ -414,23 +412,22 @@ const ui = {
       flight?.el.remove();
       paint();
       if (lp.capture) captureFx(lp, prevView);
-      P.ctx.sound.play(lp.capture ? 'capture' : 'card');
+      sound.play(lp.capture ? 'capture' : 'card');
     } else animatePlay(lp, prevView, flight, from);
   },
   /** Son alınan kartlar toplanana kadar sonuç kartı bekler. */
-  resultDelay: (view) => (view.game?.final ? 1500 : 500),
-  isTurn(p, view) { return view.status === 'playing' && view.game?.turn === p.uid; },
-  canAbort() { return false; },
+  resultDelay: (view) => (view.game.final ? 1500 : 500),
+  isTurn: (p, view) => view.game.turn === p.uid,
+  canAbort: () => false,
   /** Durum yazısı ve vurgusu. */
   status(view) {
-    const g = view.game; if (!g) return ['', ''];
+    const g = view.game;
     if (view.status === 'finished') return [reasonText(view), ''];
     if (g.turn === view.you) return g.timeouts ? [`Sıra sende (süre uyarısı ${g.timeouts}/${g.maxTimeouts - 1})`, 'mine'] : ['Sıra sende, kartını seç', 'mine'];
     return [view.bot ? 'Bot düşünüyor' : 'Rakibin düşünüyor', 'think'];
   },
   seatExtra(p, view) {
-    const g = view.game; if (!g) return null;
-    const sc = g.scores[p.uid] || { cards: 0, points: 0, pisti: 0 };
+    const sc = view.game.scores[p.uid];
     const timer = h('div', { class: 'ps-timer', data: { uid: p.uid } }, h('i'), h('span', { class: 'num' }));
     paintTimer(timer);
     return [
@@ -442,41 +439,41 @@ const ui = {
   },
   detailsTitle: 'Skor ve hamleler',
   details(view) {
-    const g = view.game; if (!g) return [];
-    const me = view.you; const oppP = view.players.find((p) => p.uid !== me); const opp = oppP?.uid;
-    const sMe = g.scores[me] || {}; const sOpp = g.scores[opp] || {};
-    const total = (sMe.points || 0) + (sOpp.points || 0);
+    const g = view.game;
+    const me = view.you; const opp = view.players.find((p) => p.uid !== me);
+    const sMe = g.scores[me]; const sOpp = g.scores[opp.uid];
+    const total = sMe.points + sOpp.points;
     const row = (lbl, a, b) => h('tr', {}, h('th', { scope: 'row' }, lbl), h('td', {}, a), h('td', {}, b));
     const logItems = g.log.slice().reverse().map((x) => {
-      const who = x.uid === me ? 'Sen' : (oppP?.username || 'Rakip');
+      const who = x.uid === me ? 'Sen' : opp.username;
       const text = x.pisti ? `${who} pişti yaptı (+${x.pisti})` : x.capture ? `${who} yeri aldı (${x.count} kart)` : `${who} kart attı`;
       return h('li', { class: x.pisti ? 'is-pisti' : x.capture ? 'is-capture' : '' }, cardEl(x.card, { cls: 'is-mini' }), h('span', {}, text));
     });
     return [
-      total ? h('div', { class: 'ps-lead', role: 'img', 'aria-label': `Puan: sen ${sMe.points || 0}, rakip ${sOpp.points || 0}` }, h('i', { style: { width: `${((sMe.points || 0) / total) * 100}%` } })) : null,
+      total ? h('div', { class: 'ps-lead', role: 'img', 'aria-label': `Puan: sen ${sMe.points}, rakip ${sOpp.points}` }, h('i', { style: { width: `${(sMe.points / total) * 100}%` } })) : null,
       h('table', { class: 'ps-score' },
-        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { scope: 'col' }, 'Sen'), h('th', { scope: 'col' }, oppP?.isBot ? 'Bot' : 'Rakip'))),
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { scope: 'col' }, 'Sen'), h('th', { scope: 'col' }, opp.isBot ? 'Bot' : 'Rakip'))),
         h('tbody', {},
-          row('Kart', fmtNum(sMe.cards || 0), fmtNum(sOpp.cards || 0)),
-          row('Pişti', String(sMe.pisti || 0), String(sOpp.pisti || 0)),
-          row('Puan', String(sMe.points || 0), String(sOpp.points || 0)))),
+          row('Kart', String(sMe.cards), String(sOpp.cards)),
+          row('Pişti', String(sMe.pisti), String(sOpp.pisti)),
+          row('Puan', String(sMe.points), String(sOpp.points)))),
       h('p', { class: 'faint small' }, `El ${g.round}/${g.rounds}, destede ${g.deckCount} kart. Kart çoğunluğu (3 puan) oyun sonunda eklenir.`),
       logItems.length ? h('div', { class: 'ps-log-wrap' }, h('h3', {}, 'Son hamleler'), h('ol', { class: 'ps-log' }, logItems)) : null
-    ].filter(Boolean);
+    ];
   },
   resultScore(view) {
-    const f = view.game?.final; const me = view.you; const opp = view.players.find((p) => p.uid !== me)?.uid;
-    return f?.[me] && f?.[opp] ? `${f[me].total} – ${f[opp].total}` : null;
+    const pair = finalScores(view);
+    return pair && `${pair[0].total} – ${pair[1].total}`;
   },
   resultExtra(view) {
-    const f = view.game?.final; if (!f) return null;
-    const me = view.you; const opp = view.players.find((p) => p.uid !== me)?.uid;
-    const a = f[me]; const b = f[opp]; if (!a || !b) return null;
+    const pair = finalScores(view);
+    if (!pair) return null;
+    const [a, b] = pair;
     const row = (lbl, x, y) => h('tr', {}, h('th', { scope: 'row' }, lbl), h('td', {}, String(x)), h('td', {}, String(y)));
     return h('table', { class: 'ps-score ps-final' },
       h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { scope: 'col' }, 'Sen'), h('th', { scope: 'col' }, view.bot ? 'Bot' : 'Rakip'))),
       h('tbody', {},
-        row('Kart', `${a.cards}`, `${b.cards}`),
+        row('Kart', a.cards, b.cards),
         row('As', a.aces, b.aces),
         row('Vale', a.jacks, b.jacks),
         row('Sinek 2', a.twoClubs, b.twoClubs),

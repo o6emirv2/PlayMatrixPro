@@ -46,7 +46,7 @@ router.get('/public/live', (_req, res) => res.json({ ok: true, ...live.summary()
 
 router.get('/public/leaderboard', limiter({ windowMs: 60000, max: 60 }), async (req, res) => {
   const tab = V.oneOf(String(req.query.tab || 'level'), ['level', 'weekly', 'balance'], { fallback: 'level' });
-  res.json({ ok: true, ...(await leaderboard.get(tab, 20)) });
+  res.json({ ok: true, ...(await leaderboard.get(tab)) });
 });
 
 router.get('/public/player/:uid', limiter({ windowMs: 60000, max: 60 }), async (req, res) => {

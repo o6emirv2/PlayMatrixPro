@@ -56,9 +56,9 @@ function frame(now) {
 
 /**
  * Konfeti patlatır.
- * @param {{x?:number,y?:number,count?:number,power?:number,colors?:string[],el?:Element}} o  x/y: ekranın oranı (0–1); el verilirse merkezinden çıkar
+ * x, y: ekranın oranı (0–1); el verilirse onun merkezinden çıkar.
  */
-export function confetti({ x = 0.5, y = 0.38, count = 90, power = 1, colors = COLORS, el = null } = {}) {
+export function confetti({ x = 0.5, y = 0.38, count = 90, power = 1, el = null }) {
   if (prefersReducedMotion() || document.hidden) return;
   open();
   const r = el?.getBoundingClientRect?.();
@@ -73,15 +73,15 @@ export function confetti({ x = 0.5, y = 0.38, count = 90, power = 1, colors = CO
       x: cx, y: cy, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, g: 620,
       size: 6 + Math.random() * 7, rot: Math.random() * Math.PI, spin: (Math.random() - 0.5) * 12,
       sway: 18 + Math.random() * 26, seed: Math.random() * 10, life: 1.5 + Math.random() * 1.1,
-      color: colors[(Math.random() * colors.length) | 0]
+      color: COLORS[(Math.random() * COLORS.length) | 0]
     });
   }
   if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
 }
 
 /** Büyük kazançta iki yandan ve ortadan art arda patlama. */
-export function celebrate(power = 1) {
-  confetti({ x: 0.5, y: 0.4, count: 80, power });
-  setTimeout(() => confetti({ x: 0.16, y: 0.55, count: 50, power }), 180);
-  setTimeout(() => confetti({ x: 0.84, y: 0.55, count: 50, power }), 320);
+export function celebrate() {
+  confetti({ x: 0.5, y: 0.4, count: 80 });
+  setTimeout(() => confetti({ x: 0.16, y: 0.55, count: 50 }), 180);
+  setTimeout(() => confetti({ x: 0.84, y: 0.55, count: 50 }), 320);
 }

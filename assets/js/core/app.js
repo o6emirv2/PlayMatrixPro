@@ -3,29 +3,30 @@
  * yapılandırma → tema → bakım/duyuru → kimlik → profil → soket → anlık olaylar → çerez onayı.
  */
 import { h, icon, qs, sleep } from './dom.js?v=7';
-import { loadPublicConfig, getConfig, setConfig, resolveApiBase } from './config.js?v=7';
+import { loadPublicConfig, resolveApiBase } from './config.js?v=7';
 import { api, setTokenProvider, onAuthError } from './api.js?v=7';
 import * as auth from './auth.js?v=7';
-import { state, emit, on, setProfile, setBalance, setUnread, setState, setProgress, balanceVersion } from './store.js?v=7';
-import { connectSocket, reauthSocket, onSocket } from './socket.js?v=7';
-import { toast, toastError, applyTheme, showWaking } from './ui.js?v=7';
+import { state, emit, on, setProfile, setBalance, setUnread, setProgress, balanceVersion } from './store.js?v=7';
+import { connectSocket, reauthSocket, onSocket, onStatus } from './socket.js?v=7';
+import { toast, toastError, applyTheme, showWaking, hideWaking } from './ui.js?v=7';
 import { initAppShell } from './appshell.js?v=7';
 import { guardTouch } from './touch.js?v=7';
 import { sound } from './sound.js?v=7';
 
 let pendingProfile = null;
-let booted = false;
 let inflight = null;
 let retryTimer = 0;
 let retryCount = 0;
 let retryToast = null;
+let guestLink = false; // canlı bağlantı kimliksiz kuruldu
 
 export function setPendingProfile(data) { pendingProfile = data; }
 
 /** Oturum durumunu günceller; 'auth' olayı yalnızca durum gerçekten değişince yayılır. */
 function setAuth(next) {
   const same = state.auth.status === next.status && state.auth.message === next.message;
-  if (same) state.auth = next; else setState({ auth: next }, 'auth');
+  state.auth = next;
+  if (!same) emit('auth');
 }
 
 /** Yöneticinin belirlediği tema kurallarıyla temayı uygular (oyuncu seçimi kapalıysa varsayılan). */
@@ -68,6 +69,7 @@ async function loadProfile() {
     // İstek sürerken soketten daha yeni bir bakiye geldiyse o korunur
     if (balanceVersion() !== version && state.profile?.uid === r.profile.uid) r.profile.balance = state.profile.balance;
     clearRetry();
+    if (guestLink) relink(); // hesap açık ama bağlantı misafir: belirteç o an alınamamıştı
     state.wheel = r.wheel;
     setProfile(r.profile);
     setUnread(r.unread || {});
@@ -94,11 +96,18 @@ async function loadProfile() {
       setAuth({ status: 'banned', message: error.message });
       return null;
     }
-    if (error.code === 'AUTH_INVALID') { clearRetry(); await auth.logout().catch(() => null); return null; }
+    if (error.code === 'AUTH_INVALID') {
+      clearRetry();
+      if (state.profile) toast({ title: 'Oturumun kapandı', body: error.message, tone: 'error', timeout: 9000 });
+      await auth.logout().catch(() => null);
+      return null;
+    }
     retryLoad(error);
     return null;
   }
 }
+
+function relink() { guestLink = false; reauthSocket(); }
 
 /** Firebase hesabı açılmış kullanıcının oyun profilini oluşturur; kayıt ödülü ve bekleyen promosyon kodu burada tetiklenir. */
 export async function createProfile(data) {
@@ -109,6 +118,13 @@ export async function createProfile(data) {
   // Çark hakkı ve okunmamış sayıları profil yanıtında yok; arka planda tamamlanır
   setTimeout(() => refreshProfile({ fresh: true }), 0);
   return created.profile;
+}
+
+/** Oturumu kapatır ve sonucu oyuncuya bildirir; kapanmadıysa false döner. */
+export async function signOut() {
+  try { await auth.logout(); } catch (error) { toastError(error, 'Çıkış yapılamadı'); return false; }
+  toast({ title: 'Çıkış yapıldı', tone: 'ok' });
+  return true;
 }
 
 async function claimEmailBonusIfNeeded() {
@@ -142,21 +158,21 @@ function renderAnnouncement() {
 
 function renderMaintenance(page) {
   if (page === 'admin') return; // yönetici bakım sırasında da panele erişebilmeli
-  const m = state.config?.maintenance;
+  const m = state.config.maintenance;
+  const gameDown = page !== 'home' && (m.games[page] || !state.config.games[page].enabled);
   const existing = qs('.maintenance');
-  const gameDown = page !== 'home' && (m?.games?.[page] || state.config?.games?.[page]?.enabled === false);
-  const down = m?.site || gameDown;
-  if (!down) { existing?.remove(); return; }
-  if (existing) return;
+  if (!m.site && !gameDown) { existing?.remove(); return; }
   // Süren maç ya da açık bahis varken perde inmez: oyun bitince ('ingame' olayı) yeniden değerlendirilir
   if (state.inGame) { toast({ title: 'Bakım başladı', body: 'Oynadığın oyun bitene kadar devam edebilirsin.', tone: 'info', timeout: 8000 }); return; }
-  const card = h('div', { class: 'maintenance', role: 'alert' },
+  const key = `${m.site}|${m.message}`;
+  if (existing?.dataset.key === key) return;
+  const card = h('div', { class: 'maintenance', role: 'alert', data: { key } },
     h('div', { class: 'maintenance-card' },
       h('img', { src: '/assets/img/crest-192.webp', alt: '' }),
-      h('h1', { class: 'display', style: { 'font-size': '38px' } }, gameDown && !m.site ? 'Bu masa kısa süreliğine kapalı' : 'Kısa bir bakımdayız'),
+      h('h1', { class: 'display maintenance-title' }, m.site ? 'Kısa bir bakımdayız' : 'Bu masa kısa süreliğine kapalı'),
       h('p', { class: 'muted' }, m.message),
-      gameDown && !m.site ? h('a', { class: 'btn btn-gold', href: '/' }, 'Ana sayfaya dön') : h('button', { class: 'btn btn-line', type: 'button', on: { click: () => location.reload() } }, 'Yeniden dene')));
-  document.body.append(card);
+      m.site ? h('button', { class: 'btn btn-line', type: 'button', on: { click: () => location.reload() } }, 'Yeniden dene') : h('a', { class: 'btn btn-gold', href: '/' }, 'Ana sayfaya dön')));
+  if (existing) existing.replaceWith(card); else document.body.append(card);
 }
 
 /**
@@ -235,11 +251,13 @@ function onSessionEnded({ reason } = {}) {
   if (reason !== 'KICKED') auth.logout().catch(() => null);
 }
 
-function wireRealtime() {
+function wireRealtime(page) {
+  // Bağlantı kopukken iptal edilen ya da askıya alınan hesap: güncel durum profil isteğiyle öğrenilir
+  onSocket('hello', ({ uid }) => { guestLink = !uid; if (guestLink && state.profile) refreshProfile(); });
+  onStatus((status) => { if (status === 'banned' && state.profile) refreshProfile(); });
   onSocket('wallet', (d) => {
     if (typeof d?.balance === 'number') setBalance(d.balance);
     if (d?.progress) setProgress(d.progress, d.totalWagered);
-    emit('wallet', d);
   });
   onSocket('level:up', (d) => {
     emit('levelup', d);
@@ -265,14 +283,13 @@ function wireRealtime() {
     if (!item.ephemeral && state.profile) setUnread({ notifications: (state.unread.notifications || 0) + 1, ...(item.type === 'support' ? { support: (state.unread.support || 0) + 1 } : {}) });
   });
   onSocket('config', (cfg) => {
-    setConfig(cfg);
     state.config = cfg;
     emit('config', cfg);
     paintTheme();
     renderAnnouncement();
-    renderMaintenance(state.page);
+    renderMaintenance(page);
   });
-  on('ingame', () => renderMaintenance(state.page));
+  on('ingame', () => renderMaintenance(page));
   onSocket('session:ended', onSessionEnded);
   onSocket('dm:new', (d) => {
     emit('dm:new', d);
@@ -293,14 +310,12 @@ function wireRealtime() {
 /**
  * page: 'home' | 'crash' | 'chess' | 'pisti' | 'admin'
  * onSlow: sunucu geç yanıt verince çağrılır; verilmezse genel "uyanıyor" bildirimi gösterilir (oyunlarda bilgi introdadır).
+ * Sunucuya hiç ulaşılamazsa hata fırlatır; mesajı çağıran sayfa kendi düzeninde gösterir.
  */
-export async function boot({ page = 'home', onSlow = null } = {}) {
+export async function boot({ page, onSlow = showWaking }) {
   guardTouch();
-  initAppShell({ page });
-  if (booted) return state;
-  booted = true;
-  state.page = page;
-  applyTheme('cuha');
+  initAppShell(page);
+  applyTheme();
   setTokenProvider(() => auth.getToken());
   onAuthError((err) => {
     const path = err.path || '';
@@ -311,34 +326,28 @@ export async function boot({ page = 'home', onSlow = null } = {}) {
 
   let cfg;
   try {
-    cfg = await loadPublicConfig({ onSlow: onSlow || (() => showWaking(true)) });
-  } catch (error) {
-    showWaking(false);
-    if (!onSlow) toast({ title: 'Sunucuya ulaşılamadı', body: 'Sayfayı birkaç saniye sonra yenile.', tone: 'error', timeout: 0, actions: [{ label: 'Yenile', primary: true, onClick: () => location.reload() }] });
-    throw error;
-  }
-  showWaking(false);
-  if (cfg.setup && cfg.setup.ready === false) {
+    cfg = await loadPublicConfig(onSlow);
+  } catch (error) { auth.failAuth(error); throw error; } finally { hideWaking(); }
+  if (!cfg.setup.ready) {
     state.config = cfg.config;
     applyTheme(cfg.config.theme.default);
     renderSetup(cfg.setup, page);
     return new Promise(() => {}); // kurulum bitene kadar uygulama başlamaz; hazır olunca sayfa yenilenir
   }
   state.config = cfg.config;
-  state.firebase = cfg.firebase;
   state.live = cfg.live;
   paintTheme();
   renderAnnouncement();
   renderMaintenance(page);
   emit('config', cfg.config);
 
-  wireRealtime();
+  wireRealtime(page);
   // Soket, kimlik netleşince tek sefer bağlanır; hesap değişirse yeni kimlikle yeniden bağlanır
   let linked = false;
   const linkSocket = () => {
-    if (linked) { reauthSocket(); return; }
+    if (linked) { relink(); return; }
     linked = true;
-    connectSocket({ page }).catch(() => null);
+    connectSocket(page);
   };
   try {
     await auth.initAuth(cfg);
@@ -374,7 +383,4 @@ export async function boot({ page = 'home', onSlow = null } = {}) {
 
   if (page !== 'admin') renderConsent(cfg, page);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => null);
-  return state;
 }
-
-export { state, on, emit, getConfig };

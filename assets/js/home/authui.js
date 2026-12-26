@@ -1,14 +1,13 @@
 /*
- * Giriş, kayıt, şifre ve kullanıcı adı kurtarma, kullanıcı adı belirleme: video düzeninde alt sayfalar.
- * Giriş: "Mail / Kullanıcı Adı" sekmeleri, "Devam Et" ile şifre adımı. Kayıt: geri düğmeli "Hesap Oluştur".
- * Alanlar solda limon ikonlu, hatalar alanın altında kırmızı ("Boş bırakılamaz").
+ * Giriş, kayıt, şifre ve kullanıcı adı kurtarma, kullanıcı adı belirleme sayfaları.
+ * Giriş iki adımdır: e-posta ya da kullanıcı adı, sonra şifre.
  */
-import { h, icon, debounce, withLoading, fmtNum } from '../core/dom.js?v=7';
+import { h, icon, debounce, withLoading, fmtNum, replace } from '../core/dom.js?v=7';
 import { api } from '../core/api.js?v=7';
 import * as auth from '../core/auth.js?v=7';
 import { state, on, setBalance } from '../core/store.js?v=7';
 import { openDrawer, openModal, toast } from '../core/ui.js?v=7';
-import { setPendingProfile, createProfile } from '../core/app.js?v=7';
+import { setPendingProfile, createProfile, signOut } from '../core/app.js?v=7';
 import { GAMES } from '../core/gate.js?v=7';
 
 const USERNAME_RE = /^[a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]{3,16}$/;
@@ -33,7 +32,7 @@ function passwordScore(pw) {
   return Math.max(pw ? 1 : 0, Math.min(4, s));
 }
 
-/** Video tipi alan: solda limon ikon, sağda temizle ya da göster düğmesi, altında yardım ve hata satırı. */
+/** Yazı alanı: solda ikon, sağda temizle ya da göster düğmesi, altında yardım ve hata satırı. */
 function fld({ id, placeholder, type = 'text', ico = '', autocomplete = 'off', maxlength = 120, help = '', clearable = false, inputmode = '', enterkeyhint = '' }) {
   const input = h('input', {
     class: 'fld-input', id, name: id, type, placeholder, autocomplete, maxlength,
@@ -44,11 +43,11 @@ function fld({ id, placeholder, type = 'text', ico = '', autocomplete = 'off', m
   const helpEl = h('div', { class: 'fld-help', id: `${id}-help` }, help);
   const errEl = h('div', { class: 'fld-err', id: `${id}-err`, 'aria-live': 'polite' });
   const setError = (msg) => {
-    errEl.textContent = msg || '';
+    errEl.textContent = msg;
     box.classList.toggle('is-invalid', !!msg);
     if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
   };
-  const setHelp = (text, tone = '') => { helpEl.textContent = text || ''; helpEl.className = `fld-help${tone ? ` is-${tone}` : ''}`; };
+  const setHelp = (text, tone = '') => { helpEl.textContent = text; helpEl.className = `fld-help${tone ? ` is-${tone}` : ''}`; };
   if (type === 'password') {
     const eye = h('button', { class: 'fld-btn', type: 'button', 'aria-label': 'Şifreyi göster', 'aria-pressed': 'false' }, icon('eye-off'));
     eye.addEventListener('click', () => {
@@ -72,29 +71,31 @@ function fld({ id, placeholder, type = 'text', ico = '', autocomplete = 'off', m
 }
 
 function alertBox() { return h('div', { class: 'form-error', role: 'alert' }); }
-function showAlert(box, msg) { box.textContent = msg || ''; box.classList.toggle('is-visible', !!msg); }
+function showAlert(box, msg) { box.textContent = msg; box.classList.toggle('is-visible', !!msg); }
 const submitBtn = (label) => h('button', { class: 'btn btn-gold btn-block auth-submit', type: 'submit' }, label);
 
-/** Kullanıcı adı alanına canlı uygunluk denetimi bağlar; son sonucu döndüren fonksiyon verir. */
+/** Ad alınabiliyorsa boş metin, alınamıyorsa nedeni döner. */
+async function nameProblem(name) {
+  const r = await api.get(`/api/auth/username-available?name=${encodeURIComponent(name)}`, { auth: false });
+  return r.available ? '' : r.reason || 'Bu kullanıcı adı alınmış';
+}
+
+/** Kullanıcı adı alanına canlı uygunluk denetimi bağlar; alandaki adın boşta olduğu biliniyorsa true dönen fonksiyon verir. */
 function watchUsername(field) {
   let ok = false;
   let seq = 0;
-  const check = debounce(async () => {
-    const v = field.input.value.trim();
-    const mine = ++seq;
-    ok = false;
-    field.setHelp('');
-    if (!v) return;
-    if (!USERNAME_RE.test(v)) { field.setError(BAD_NAME); return; }
+  const check = debounce(async (mine) => {
+    const name = field.input.value.trim();
+    if (mine !== seq || !name) return;
+    if (!USERNAME_RE.test(name)) { field.setError(BAD_NAME); return; }
     try {
-      const r = await api.get(`/api/auth/username-available?name=${encodeURIComponent(v)}`, { auth: false });
+      const problem = await nameProblem(name);
       if (mine !== seq) return;
-      ok = !!r.available;
-      if (r.available) field.setHelp('Bu kullanıcı adı boşta', 'ok');
-      else field.setError(r.reason || 'Bu kullanıcı adı alınmış');
+      ok = !problem;
+      if (ok) field.setHelp('Bu kullanıcı adı boşta', 'ok'); else field.setError(problem);
     } catch (_) { /* denetim gönderimde tekrarlanır */ }
   }, 350);
-  field.input.addEventListener('input', check);
+  field.input.addEventListener('input', () => { ok = false; seq += 1; field.setHelp(''); check(seq); }); // eski sonuç yeni ada sayılmasın
   return () => ok;
 }
 
@@ -112,12 +113,6 @@ function loginView(go) {
   const pwf = fld({ id: 'loginPw', placeholder: 'Şifre', type: 'password', ico: 'key-f', autocomplete: 'current-password', enterkeyhint: 'go' });
   const tabBtns = Object.fromEntries(Object.entries(LOGIN_KINDS).map(([k, v]) => [k, h('button', { class: 'tab', role: 'tab', type: 'button', id: `loginTab-${k}`, 'aria-controls': 'loginId', on: { click: () => setKind(k) } }, v.tab)]));
   const tabs = h('div', { class: 'tabs auth-tabs', role: 'tablist', 'aria-label': 'Giriş yöntemi' }, Object.values(tabBtns));
-  tabs.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    const next = kind === 'mail' ? 'name' : 'mail';
-    setKind(next); tabBtns[next].focus();
-  });
   const pwStep = h('div', { class: 'auth-step', hidden: true }, pwf.el,
     h('div', { class: 'auth-links' }, limeLink('Şifremi unuttum', () => go('forgot')), limeLink('Kullanıcı adımı unuttum', () => go('forgotName'))));
   const alert = alertBox();
@@ -199,7 +194,7 @@ function redeemAfterSignup(code) {
 }
 
 function registerView(go) {
-  const r = state.config?.rewards || {};
+  const { signup = 1000, emailVerify = 2500 } = state.config?.rewards || {}; // form, sunucu uyanırken de açılabilir
   const em = fld({ id: 'regEmail', placeholder: 'Mail Adresi', type: 'email', ico: 'mail-f', autocomplete: 'email', inputmode: 'email', enterkeyhint: 'next' });
   const un = fld({ id: 'regName', placeholder: 'Kullanıcı Adı', ico: 'user-circle-f', autocomplete: 'username', maxlength: 16, enterkeyhint: 'next' });
   const pw = fld({ id: 'regPw', placeholder: 'Şifre', type: 'password', ico: 'key-f', autocomplete: 'new-password', enterkeyhint: 'done' });
@@ -208,10 +203,9 @@ function registerView(go) {
   pw.input.addEventListener('input', () => { strength.hidden = !pw.input.value; strength.dataset.score = String(passwordScore(pw.input.value)); });
   const nameOk = watchUsername(un);
 
-  // Videodaki "Bonus Seçiniz" yerine: gerçek para bonusu yok, ücretsiz MC ödülü bilgisi
   const reward = h('div', { class: 'fld fld-info', role: 'note' },
     h('span', { class: 'fld-ico', 'aria-hidden': 'true' }, icon('gift-f')),
-    h('span', { class: 'fld-text' }, 'Kayıtta ', h('b', {}, `${fmtNum(r.signup ?? 1000)} MC`), ' + onayda ', h('b', {}, `${fmtNum(r.emailVerify ?? 2500)} MC`)));
+    h('span', { class: 'fld-text' }, 'Kayıtta ', h('b', {}, `${fmtNum(signup)} MC`), ' + onayda ', h('b', {}, `${fmtNum(emailVerify)} MC`)));
 
   const promo = fld({ id: 'regPromo', placeholder: 'Promosyon Kodu', ico: 'ticket-f', maxlength: 24 });
   promo.input.addEventListener('input', () => { promo.input.value = promo.input.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''); });
@@ -231,7 +225,7 @@ function registerView(go) {
       h('a', { href: '/legal/gizlilik.html', target: '_blank', rel: 'noopener' }, 'Gizlilik Politikası'), ' ', h('span', { class: 'lime-u' }, 've'), ' ',
       h('a', { href: '/legal/kullanim-kosullari.html', target: '_blank', rel: 'noopener' }, 'Kullanım Koşulları'), ', 18 yaşından büyüğüm. ',
       h('span', { class: 'lime-u' }, 'Katılıyorum')));
-  const setTermsError = (msg) => { termsErr.textContent = msg || ''; tick.classList.toggle('is-invalid', !!msg); };
+  const setTermsError = (msg) => { termsErr.textContent = msg; tick.classList.toggle('is-invalid', !!msg); };
   terms.addEventListener('change', () => { if (terms.checked) setTermsError(''); });
 
   const alert = alertBox();
@@ -258,10 +252,8 @@ function registerView(go) {
     if (problems.length) { if (problems[0] !== terms) problems[0].focus(); return; }
     await withLoading(submit, async () => {
       try {
-        if (!nameOk()) {
-          const a = await api.get(`/api/auth/username-available?name=${encodeURIComponent(username)}`, { auth: false });
-          if (!a.available) { un.setError(a.reason || 'Bu kullanıcı adı alınmış'); un.input.focus(); return; }
-        }
+        const problem = nameOk() ? '' : await nameProblem(username);
+        if (problem) { un.setError(problem); un.input.focus(); return; }
         setPendingProfile({ username });
         redeemAfterSignup(code);
         await auth.register({ email, password });
@@ -307,14 +299,14 @@ function forgotView(go) {
 }
 
 /* ---------------- Kullanıcı adımı unuttum ---------------- */
-/** Giriş sonrası profil (kullanıcı adı) yüklenene kadar bekler. */
-function waitForUsername(timeoutMs = 12000) {
+/** Girişten sonra hesabın durumu belli olana kadar bekler (en çok 12 sn). */
+function accountSettled() {
+  const settled = () => ['ready', 'needsProfile', 'banned'].includes(state.auth.status);
   return new Promise((resolve) => {
-    const settled = () => ['ready', 'needsProfile', 'banned', 'guest'].includes(state.auth.status) && (state.auth.status !== 'ready' || !!state.profile);
-    if (settled() && state.auth.status !== 'guest') { resolve(state.profile?.username || null); return; }
-    let off = () => {};
-    const timer = setTimeout(() => { off(); resolve(state.profile?.username || null); }, timeoutMs);
-    off = on('auth', () => { if (settled() && state.auth.status !== 'guest') { clearTimeout(timer); off(); resolve(state.profile?.username || null); } });
+    if (settled()) { resolve(); return; }
+    const finish = () => { clearTimeout(timer); off(); resolve(); };
+    const off = on('auth', () => { if (settled()) finish(); });
+    const timer = setTimeout(finish, 12000);
   });
 }
 
@@ -341,11 +333,13 @@ function forgotNameView(go) {
     await withLoading(submit, async () => {
       try {
         await auth.login(email, password);
-        const name = await waitForUsername();
-        if (state.auth.status === 'needsProfile') return; // kullanıcı adı hiç seçilmemiş: seçim sayfası açılır
+        await accountSettled();
+        // Adı hiç seçilmemiş hesapta seçim sayfası, askıdaki hesapta uyarı kendiliğinden açılır
+        if (state.auth.status === 'needsProfile' || state.auth.status === 'banned') { go.close(); return; }
+        const name = state.profile?.username;
         fields.hidden = true;
         reveal.hidden = false;
-        reveal.replaceChildren(icon(name ? 'badge-check' : 'circle-check'), h('span', {}, name ? 'Kullanıcı adın' : 'Giriş yapıldı'),
+        replace(reveal, icon(name ? 'badge-check' : 'circle-check'), h('span', {}, name ? 'Kullanıcı adın' : 'Giriş yapıldı'),
           name ? h('strong', {}, name) : null,
           h('p', {}, name ? 'Giriş yaptın. Bundan sonra bu adla ya da e-postanla giriş yapabilirsin.' : 'Kullanıcı adın birazdan profil menüsünde görünecek.'),
           h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: () => go.close() } }, name ? 'Masalara Geç' : 'Tamam'));
@@ -368,9 +362,9 @@ export function openUsernameSetup() {
   const submit = submitBtn('Devam Et');
   const form = h('form', { class: 'auth-form', novalidate: true, 'aria-label': 'Kullanıcı adını seç' },
     h('div', { class: 'fld fld-info', role: 'note' }, h('span', { class: 'fld-ico', 'aria-hidden': 'true' }, icon('gift-f')),
-      h('span', { class: 'fld-text' }, 'Profilini oluştur, ', h('b', {}, `${fmtNum(state.config?.rewards?.signup || 1000)} MC`), ' hesabında')),
+      h('span', { class: 'fld-text' }, 'Profilini oluştur, ', h('b', {}, `${fmtNum(state.config.rewards.signup)} MC`), ' hesabında')),
     un.el, alert, submit,
-    note('Başka bir hesapla mı gireceksin?', 'Çıkış yap', async () => { await auth.logout(); drawer.close(); }));
+    note('Başka bir hesapla mı gireceksin?', 'Çıkış yap', async () => { if (await signOut()) drawer.close(); }));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     showAlert(alert, '');
@@ -379,10 +373,8 @@ export function openUsernameSetup() {
     if (!USERNAME_RE.test(username)) { un.setError(BAD_NAME); un.input.focus(); return; }
     await withLoading(submit, async () => {
       try {
-        if (!nameOk()) {
-          const a = await api.get(`/api/auth/username-available?name=${encodeURIComponent(username)}`, { auth: false });
-          if (!a.available) { un.setError(a.reason || 'Bu kullanıcı adı alınmış'); return; }
-        }
+        const problem = nameOk() ? '' : await nameProblem(username);
+        if (problem) { un.setError(problem); un.input.focus(); return; }
         await createProfile({ username }); // "registered" olayı hoş geldin mesajını ve bekleyen promosyon kodunu işler
         drawer.close();
       } catch (error) {
@@ -396,15 +388,15 @@ export function openUsernameSetup() {
 
 /* ---------------- Askıya alınmış hesap ---------------- */
 export function openBanned() {
-  const mail = state.config?.home?.contact?.email || '';
+  const mail = state.config.home.contact.email;
   openModal({
     title: 'Hesabın askıda',
     content: h('div', { class: 'form' },
-      h('p', { class: 'muted' }, state.auth.message || 'Hesabın yönetici tarafından askıya alındı.'),
+      h('p', { class: 'muted' }, state.auth.message),
       mail ? h('p', { class: 'muted' }, 'İtiraz için ', h('a', { class: 'lime-link', href: `mailto:${mail}` }, mail), ' adresine yazabilirsin.') : null),
     actions: [
       { label: 'Kapat', variant: 'btn-ghost' },
-      { label: 'Çıkış yap', variant: 'btn-danger', onClick: async (close) => { close(); await auth.logout().catch(() => null); } }
+      { label: 'Çıkış yap', variant: 'btn-danger', onClick: (close) => { close(); signOut(); } }
     ]
   });
 }
@@ -417,22 +409,21 @@ const TITLES = { login: 'Giriş Yap', register: 'Hesap Oluştur', forgot: 'Şifr
  * onClose(signedIn): sayfa kapandığında oturumun açılıp açılmadığı bilgisiyle çağrılır.
  * target: girişten sonra açılacak oyun; sayfanın üstünde görseliyle gösterilir ve görünümler arasında kalır.
  */
-export function openAuth(mode = 'login', { onClose = null, target = null } = {}) {
+export function openAuth(mode, { onClose = null, target = null } = {}) {
   const holder = h('div', { class: 'auth' });
   const banner = target ? h('div', { class: 'auth-game', data: { tone: target.game } },
     h('img', { src: GAMES[target.game].art, alt: '', width: '64', height: '64', decoding: 'async' }),
     h('span', {}, h('small', {}, 'Girişten sonra açılacak'), h('strong', {}, target.name)),
     icon('play-f')) : null;
-  const drawer = openDrawer({ title: TITLES[mode] || TITLES.login, content: h('div', { class: 'auth-wrap' }, banner, holder), className: 'auth-sheet', onClose: () => onClose?.(!!auth.currentAuth().signedIn) });
+  const drawer = openDrawer({ title: TITLES[mode], content: h('div', { class: 'auth-wrap' }, banner, holder), className: 'auth-sheet', onClose: () => onClose?.(auth.currentAuth().signedIn) });
   const trail = [];
   let current = null;
   const go = (m, { back = false } = {}) => {
-    if (!VIEWS[m]) m = 'login';
     if (!back && current && current !== m) trail.push(current);
     if (m === 'login') trail.length = 0;
     current = m;
     drawer.setTitle(TITLES[m]);
-    drawer.setBack?.(m === 'login' ? null : () => go(trail.pop() || 'login', { back: true }));
+    drawer.setBack(m === 'login' ? null : () => go(trail.pop() || 'login', { back: true }));
     holder.replaceChildren(VIEWS[m](go));
     drawer.body.scrollTop = 0;
   };
