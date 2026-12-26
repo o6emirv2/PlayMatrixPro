@@ -77,7 +77,7 @@ const rules = () => [
   ['Bahis:', `Süre dolmadan pul seçip alana dokun. Ana bahis ${fmtNum(limits().minBet)}–${fmtNum(limits().maxBet)} MC, yan bahisler en çok ${fmtNum(limits().sideMax)} MC.`],
   ['Karar:', 'Kart al, kal, ilk iki kartta ikiye katla ya da aynı değerdeki iki kartı böl. Bölme bir kez yapılır, aslara birer kart gelir. Süre dolarsa kalmış sayılırsın.'],
   ['Altı kart:', 'Batmadan altı karta ulaşan el, krupiyenin elinden bağımsız kazanır.'],
-  ['Krupiye:', '16\'ya kadar kart çeker, bütün 17\'lerde kalır. Her elde 8 deste yeniden karılır.'],
+  ['Krupiye:', '16\'ya kadar kart çeker, bütün 17\'lerde kalır. Her elde 8 deste sunucuda yeniden karılır. Krupiye, bilgisayarla canlandırılmış dijital bir karakterdir.'],
   ['Ödemeler:', 'BlackJack 3\'e 2, kazanan el 1\'e 1 öder. Beraberlikte bahis geri verilir.'],
   ['Sigorta:', 'Krupiyenin açık kartı as ise ana bahsin yarısıyla sigorta alabilirsin. Krupiye BlackJack yaparsa 2\'ye 1 öder.'],
   ['Yan bahisler:', 'Ana bahisle birlikte konur, ödemeleri "Masa" panelindeki Ödemeler sekmesindedir.'],
@@ -146,7 +146,7 @@ function paintHands() {
     setText(badge, isNatural(x.cards) && x.lane === 'm' ? 'BJ' : soft && sum < 21 && !x.done ? `${sum - 10}/${sum}` : String(sum));
     const result = landed && (x.outcome || (x.done === 'bust' ? 'bust' : ''));
     const text = result ? `${OUTCOME[result]}${x.payout && list.length > 1 ? ` +${fmtNum(x.payout)}` : ''}` : x.move ? MOVE_TAG[x.move] : x.doubled ? `2x · ${fmtNum(x.bet)}` : list.length > 1 ? fmtNum(x.bet) : '';
-    setText(tag, text); tag.hidden = !text;
+    setText(tag, text); tag.hidden = !text || !x.cards.length;
     el.className = `bj-hand ${at === i ? 'is-active' : ''} ${result ? `is-${result}` : ''} ${sum > 21 ? 'is-over' : ''}`.replace(/\s+/g, ' ').trim();
     el.setAttribute('aria-label', `${list.length > 1 ? `${i + 1}. el` : G.me?.locked ? 'Elin' : 'Masanın eli'}: ${x.cards.map((c) => (c ? cardName(c) : 'kapalı kart')).join(', ')}. Toplam ${sum}`);
   });
@@ -443,12 +443,15 @@ function banner(title, text, cls) {
   setTimeout(() => { if (el.isConnected) { el.classList.add('is-out'); setTimeout(() => el.remove(), 400); } }, 3400);
 }
 
-/** Elin sonucu: krupiyenin sözü ana eli, ekrandaki tutar bütün ödemeleri (yan bahis ve sigorta dahil) anlatır. */
+/**
+ * Elin sonucu: krupiyenin sözü ana eli, ekrandaki tutar bütün ödemeleri (yan bahis ve sigorta dahil) anlatır.
+ * Ana eller başa baş kapandıysa yan bahislerle birlikte kazançta olmak da kazanmak sayılır.
+ */
 function verdict(me) {
   const bet = me.hands.reduce((s, x) => s + x.bet, 0); const main = me.hands.reduce((s, x) => s + x.payout, 0);
   const best = me.hands.find((x) => x.outcome === 'bj' || x.outcome === 'six')?.outcome;
-  if (main > bet) return { clip: 'tebrik', line: best || 'win', tone: 'win', title: best === 'bj' ? 'BlackJack!' : best ? 'Altı kart!' : 'Kazandın!' };
-  if (main === bet) return { clip: 'say', line: 'push', tone: me.payout > main ? 'win' : 'push', title: me.hands.every((x) => x.outcome === 'push') ? 'Berabere' : 'Başa baş' };
+  if (main > bet || (main === bet && me.payout > me.staked)) return { clip: 'tebrik', line: best || 'win', tone: 'win', title: best === 'bj' ? 'BlackJack!' : best ? 'Altı kart!' : 'Kazandın!' };
+  if (main === bet) return { clip: 'say', line: 'push', tone: 'push', title: me.hands.every((x) => x.outcome === 'push') ? 'Berabere' : 'Başa baş' };
   const side = Object.values(me.side).some((x) => x.payout);
   return { clip: 'kaybet', line: 'lose', tone: me.payout > me.staked ? 'win' : me.payout ? 'push' : 'loss', title: side ? 'Yan bahis kazandı' : me.insurance?.payout ? 'Sigorta ödendi' : main ? 'Bir elin kazandı' : 'Bu el krupiyenin' };
 }
