@@ -1,9 +1,9 @@
 /* Canlı Crash: afişte, oyun kartında, Oyunlar ekranında ve Canlı Akış panelinde sunucudaki gerçek tur oynar.
    Tur olayları soketten gelir, çarpan yerel saatle hesaplanır; yalnızca ekranda görünen sahneler çizilir. */
-import { h, qsa, fmtNum, fmtMult } from '../core/dom.js?v=8';
-import { onSocket, request, onStatus, send } from '../core/socket.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { createScene, multFor, heat } from '../games/crash-scene.js?v=8';
+import { h, qsa, fmtNum, fmtMult, setText } from '../core/dom.js?v=9';
+import { onSocket, request, onStatus, send } from '../core/socket.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { createScene, multFor, heat } from '../games/crash-scene.js?v=9';
 
 let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, countdownEndsAt: 0, countdownMs: 5000, playersCount: 0 };
 const views = [];
@@ -13,7 +13,6 @@ let wired = false;
 let retry = 0;
 
 const elapsed = () => (st.phase === 'running' ? Math.max(0, serverNow() - st.startedAt) : 0);
-const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
 
 /** Tur bilgisinin yazıya dökülmüş hâli; tüm sahneler aynısını gösterir. */
 function readout() {

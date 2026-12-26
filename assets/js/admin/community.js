@@ -1,8 +1,8 @@
 /* Yönetim: sohbet ve şikâyetler, destek talepleri, duyurular. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { toast, avatar } from '../core/ui.js?v=8';
-import { A, page, card, grid, table, chip, empty, when, ago, run, action, field, num, toggle, bind, touch, saveBar, paintIf, minute } from './kit.js?v=8';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { toast, avatar } from '../core/ui.js?v=9';
+import { A, page, card, grid, table, chip, empty, when, ago, run, action, field, num, toggle, bind, touch, saveBar, paintIf, minute } from './kit.js?v=9';
 
 const userLink = (uid, name) => h('a', { class: 'ad-link', href: `#/users/${encodeURIComponent(uid)}` }, name || uid);
 /** Uzun akış kutuları: yenilemede kullanıcının kaydırdığı yer korunur. */
@@ -214,7 +214,7 @@ export async function renderBroadcasts(ctx) {
   };
   const title = h('input', { class: 'input ad-input', type: 'text', maxlength: '90', placeholder: 'Örn. Hafta sonu turnuvası başladı' });
   const body = h('textarea', { class: 'input ad-input', rows: '3', maxlength: '400', placeholder: 'Oyunculara ne söylemek istiyorsun?' });
-  const link = h('select', { class: 'input ad-input' }, [['', 'Bağlantı yok'], ['/', 'Ana sayfa'], ['/games/crash/', 'Crash'], ['/games/chess/', 'Satranç'], ['/games/pisti/', 'Pişti'], ['/#oduller', 'Ödüller'], ['/?panel=wheel', 'Günlük çark'], ['/?panel=weekly', 'Haftalık yarış']].map(([v, l]) => h('option', { value: v }, l)));
+  const link = h('select', { class: 'input ad-input' }, [['', 'Bağlantı yok'], ['/', 'Ana sayfa'], ['/games/blackjack/', 'BlackJack'], ['/games/crash/', 'Crash'], ['/games/chess/', 'Satranç'], ['/games/pisti/', 'Pişti'], ['/#oduller', 'Ödüller'], ['/?panel=wheel', 'Günlük çark'], ['/?panel=weekly', 'Haftalık yarış']].map(([v, l]) => h('option', { value: v }, l)));
   const pTitle = h('b'); const pBody = h('p'); const left = h('span', { class: 'ad-hint' });
   const preview = () => { pTitle.textContent = title.value.trim() || 'Duyuru başlığı'; pBody.textContent = body.value.trim() || 'Mesajın oyuncunun bildirim merkezinde böyle görünür.'; left.textContent = `${fmtNum(400 - body.value.length)} harf kaldı`; };
   title.addEventListener('input', preview); body.addEventListener('input', preview); preview();

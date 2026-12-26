@@ -513,6 +513,7 @@ button, a, .btn, [role="button"], label.switch, .tab { touch-action: manipulatio
 }
 
 /* ---------- Bölüm renkleri ---------- */
+[data-tone='blackjack'] { --c1: #FFE3A1; --c2: #D08E24; --cg: 236 184 84; --ci: #241600; }
 [data-tone='crash'] { --c1: #FF9A6B; --c2: #FF2F74; --cg: 255 84 116; --ci: #FFFFFF; }
 [data-tone='chess'] { --c1: #6CD2FF; --c2: #3F63FF; --cg: 86 150 255; --ci: #FFFFFF; }
 [data-tone='pisti'] { --c1: #7DF7BC; --c2: #06B37E; --cg: 48 220 150; --ci: #04251A; }

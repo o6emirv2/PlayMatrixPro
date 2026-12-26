@@ -1,16 +1,16 @@
 /* Oyun sayfaları ortak kabuğu: üst çubuk, bakiye/seviye, bağlantı durumu, ses, kurallar. */
-import { h, icon, qs, fmtNum } from '../core/dom.js?v=8';
-import { boot, openSocialCenter } from '../core/app.js?v=8';
-import { state, on } from '../core/store.js?v=8';
-import { onStatus } from '../core/socket.js?v=8';
-import { openModal, openMenu, toast } from '../core/ui.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { updateWallet } from '../core/appshell.js?v=8';
-import { celebrate } from '../core/fx.js?v=8';
-import { loginUrl } from '../core/gate.js?v=8';
-import { startIntro } from './intro.js?v=8';
+import { h, icon, qs, fmtNum } from '../core/dom.js?v=9';
+import { boot, openSocialCenter } from '../core/app.js?v=9';
+import { state, on } from '../core/store.js?v=9';
+import { onStatus } from '../core/socket.js?v=9';
+import { openModal, openMenu, toast } from '../core/ui.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { updateWallet } from '../core/appshell.js?v=9';
+import { celebrate } from '../core/fx.js?v=9';
+import { loginUrl } from '../core/gate.js?v=9';
+import { startIntro } from './intro.js?v=9';
 
-const TITLES = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
+const TITLES = { blackjack: 'ONE BlackJack', crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 const ICONS = { crash: 'rocket', chess: 'chess-knight', pisti: 'suit-spade' };
 const RING = 2 * Math.PI * 16;
 const CONN = { online: 'Bağlı', connecting: 'Bağlanıyor', idle: 'Bağlanıyor', banned: 'Erişim yok' };
@@ -47,8 +47,8 @@ function paintConn() {
 function toggleSound() {
   sound.set(!sound.enabled);
   const btn = qs('#gSound');
-  btn.setAttribute('aria-pressed', String(sound.enabled));
-  btn.replaceChildren(icon(sound.enabled ? 'volume-2' : 'volume-x'));
+  btn?.setAttribute('aria-pressed', String(sound.enabled));
+  btn?.replaceChildren(icon(sound.enabled ? 'volume-2' : 'volume-x'));
   if (sound.enabled) sound.play('click');
 }
 
@@ -97,6 +97,7 @@ export function paintDots() {
 /** Çubuk yalnızca oturum durumu değişince yeniden kurulur; bakiye ve seviye yerinde güncellenir. */
 function renderBar(page, rules) {
   const bar = qs('#gbar');
+  if (!bar) return; // BlackJack'in kendi yayın çubuğu var
   const key = `${state.auth.status}|${state.profile?.uid || ''}`;
   if (!bar.firstElementChild) {
     bar.append(
@@ -132,8 +133,9 @@ function requirePlayer() {
   return false;
 }
 
-export async function initGame({ page, rules, onReady }) {
-  const intro = startIntro(page);
+/** art: oyunun kendi hazırlığı (ör. krupiye videosu); bitmeden giriş sahnesi kapanmaz. */
+export async function initGame({ page, rules, art = null, onReady }) {
+  const intro = startIntro(page, art);
   const rerender = () => renderBar(page, rules);
   on('auth', () => { if (!requirePlayer()) return; rerender(); if (state.auth.status === 'ready') onReady(); });
   on('config', () => setTimeout(requirePlayer)); // bakım kalkınca bekleyen misafir giriş ekranına geçer

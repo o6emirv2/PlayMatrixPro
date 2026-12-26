@@ -1,13 +1,13 @@
 /* Sosyal Merkez: genel sohbet, özel mesajlar, arkadaşlar, istekler ve davetler, oyuncu arama, engellenenler. */
-import { h, icon, fmtNum, fmtMult, timeAgo, clock, debounce, withLoading, replace, append, countdown, prefersReducedMotion } from '../core/dom.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { state, on, setUnread } from '../core/store.js?v=8';
-import { onSocket, onStatus, request, send } from '../core/socket.js?v=8';
-import { toast, toastError, avatar, pushLayer, lockScroll, errorState } from '../core/ui.js?v=8';
-import { sound } from '../core/sound.js?v=8';
-import { openPlayerCard } from '../home/panels.js?v=8';
-import { isBlocked, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from './actions.js?v=8';
+import { h, icon, fmtNum, fmtMult, timeAgo, clock, debounce, withLoading, replace, append, countdown, prefersReducedMotion } from '../core/dom.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { state, on, setUnread } from '../core/store.js?v=9';
+import { onSocket, onStatus, request, send } from '../core/socket.js?v=9';
+import { toast, toastError, avatar, pushLayer, lockScroll, errorState } from '../core/ui.js?v=9';
+import { sound } from '../core/sound.js?v=9';
+import { openPlayerCard } from '../home/panels.js?v=9';
+import { isBlocked, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from './actions.js?v=9';
 
 const TABS = [
   ['global', 'messages-square', 'Genel sohbet'],
@@ -38,7 +38,7 @@ let styles = null;
 /** Stil dosyası ilk açılışta yüklenir; yüklenemezse hata döner ve sonraki açılışta yeniden denenir. */
 function ensureStyles() {
   styles ||= new Promise((resolve, reject) => {
-    const link = h('link', { rel: 'stylesheet', href: `${new URL('../../css/social.css', import.meta.url).pathname}?v=8` });
+    const link = h('link', { rel: 'stylesheet', href: `${new URL('../../css/social.css', import.meta.url).pathname}?v=9` });
     link.addEventListener('load', resolve);
     link.addEventListener('error', () => { link.remove(); styles = null; reject(new Error('social.css yüklenemedi')); });
     document.head.append(link);

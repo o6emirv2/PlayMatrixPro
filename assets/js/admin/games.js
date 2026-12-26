@@ -1,12 +1,12 @@
 /* Yönetim: Crash kontrol merkezi, Satranç / Pişti ayarları ve masaları, bot zorlukları. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { onSocket } from '../core/socket.js?v=8';
-import { toast } from '../core/ui.js?v=8';
-import { multFor, timeFor } from '../games/crash-scene.js?v=8';
-import { mountLiveCrash } from '../home/livecrash.js?v=8';
-import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, mult, when, ago, run, action, field, num, toggle, select, checks, rowsEditor, showIf, saveBar, paintIf, minute } from './kit.js?v=8';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { onSocket } from '../core/socket.js?v=9';
+import { toast } from '../core/ui.js?v=9';
+import { multFor, timeFor } from '../games/crash-scene.js?v=9';
+import { mountLiveCrash } from '../home/livecrash.js?v=9';
+import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, mult, when, ago, run, action, field, num, toggle, select, checks, rowsEditor, showIf, saveBar, paintIf, minute } from './kit.js?v=9';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
@@ -229,7 +229,7 @@ export async function renderTableGame(ctx, game) {
       stat('Ödeme oranı', s.wagered ? pct((s.paid / s.wagered) * 100) : '—', { tone: 'weekly', icon: 'percent', sub: `${mc(s.wagered)} bahis` })));
     const rows = r[game].filter((t) => t.status !== 'finished').concat(r[game].filter((t) => t.status === 'finished').slice(0, 10));
     paintIf(tablesBox, [rows, minute()], () => table([
-      { label: 'Oda', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot oyunu'), h('small', {}, `${t.practice ? 'Antrenman' : VISIBILITY[t.visibility]}${chess ? '' : `, ${t.size} kişi, ${52 * t.decks} kart`}`)) },
+      { label: 'Oda', render: (t) => h('span', { class: 'ad-two' }, h('b', { class: 'num' }, t.code || 'Bot oyunu'), h('small', {}, `${t.practice ? 'Antrenman' : VISIBILITY[t.visibility]}${chess ? '' : `, ${t.size} kişi, ${52 * t.decks} kart, hedef ${t.target}`}`)) },
       { label: 'Oyuncular', wide: true, render: (t) => h('span', { class: 'ad-chips' }, t.players.map((p) => chip(`${p.username}${p.connected ? '' : ' (koptu)'}`, p.isBot ? '' : p.connected ? 'good' : 'warn'))) },
       { label: 'Bahis', num: true, render: (t) => (t.practice ? '—' : mc(t.bet)) },
       { label: 'Durum', render: (t) => h('span', { class: 'ad-two' }, chip(...TABLE_STATUS[t.status]), t.detail ? h('small', {}, t.detail) : null) },

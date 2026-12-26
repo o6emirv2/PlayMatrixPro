@@ -1,7 +1,7 @@
 {
-  "name": "PlayMatrix — Crash, Satranç ve Pişti",
+  "name": "PlayMatrix — BlackJack, Crash, Satranç ve Pişti",
   "short_name": "PlayMatrix",
-  "description": "Sanal MC ile Crash, Satranç ve Pişti oyna. Gerçek para içermez.",
+  "description": "Sanal MC ile BlackJack, Crash, Satranç ve Pişti oyna. Gerçek para içermez.",
   "lang": "tr",
   "dir": "ltr",
   "start_url": "/?source=pwa",
@@ -36,6 +36,19 @@
   ],
   "shortcuts": [
     {
+      "name": "BlackJack oyna",
+      "short_name": "BlackJack",
+      "description": "Canlı krupiyeli masaya git",
+      "url": "/games/blackjack/?source=pwa",
+      "icons": [
+        {
+          "src": "/assets/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Crash oyna",
       "short_name": "Crash",
       "description": "Canlı Crash masasına git",
@@ -64,7 +77,7 @@
     {
       "name": "Pişti oyna",
       "short_name": "Pişti",
-      "description": "Bot ya da oyuncuya karşı pişti",
+      "description": "2 ya da 4 kişilik, puan hedefli pişti",
       "url": "/games/pisti/?source=pwa",
       "icons": [
         {

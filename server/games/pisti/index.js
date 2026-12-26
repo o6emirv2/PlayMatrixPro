@@ -2,22 +2,25 @@
 /**
  * PİŞTİ — sunucu otoriteli masa motoru: 2 ya da 4 oyuncu (karşılıklı oturanlar eş), 52 ya da 104 kart.
  *
+ * Puan hedefi: her masada zorunludur; masayı kuran 50–500 arasında belirler, katılan görüp onaylar. Kartlar bitince
+ * oyun bitmez: puanlar takımların havuzunda birikir, hedefe ilk ulaşan ya da geçen kazanır.
  * Gizlilik: her oyuncu yalnızca kendi elini görür; diğer eller (eşininki de) ve destenin sırası asla istemciye gitmez.
  * Hamle süresi: admin panelindeki "hamle süresi" (varsayılan 20 sn). Süre dolarsa sistem oyuncu adına güvenli
  * bir kart atar; üst üste 3 kez süre dolarsa oyuncu oyundan düşer.
- * Ödeme: oyuncular arası kazanan → 2 × bahis × (1 − kesinti); evin botlarına karşı → bahis × kademe çarpanı; eşitlik → iade.
+ * Ödeme: oyuncular arası kazanan → 2 × bahis × (1 − kesinti); evin botlarına karşı → bahis × kademe çarpanı.
  */
 const crypto = require('crypto');
 const Engine = require('./engine');
 const Bot = require('./bot');
 const { fail } = require('../../lib/errors');
+const V = require('../../lib/validate');
 const log = require('../../lib/logger').child('pisti');
 const { TableManager } = require('../common/tables');
 
 const MAX_TIMEOUTS = 3;
 /** İstemci animasyonlarının süresi (ms): yeni oyuncunun süresi ve botun hamlesi bunların bitmesini bekler. */
-const ANIM = { splash: 1500, deal: (players) => 600 + 280 * players, capture: 500, pisti: 1100 };
-const REASONS = { score: 'Puan üstünlüğü', tie: 'Puanlar eşit', timeout: 'Üst üste 3 kez süre doldu' };
+const ANIM = { splash: 1500, deal: (players) => 600 + 280 * players, capture: 500, pisti: 1100, deckEnd: 2600 };
+const REASONS = { target: 'Puan hedefine ulaşıldı', timeout: 'Üst üste 3 kez süre doldu' };
 
 class PistiTables extends TableManager {
   constructor() {
@@ -26,25 +29,33 @@ class PistiTables extends TableManager {
 
   reasonLabel(reason) { return REASONS[reason] || super.reasonLabel(reason); }
 
-  shape({ size, decks }) {
+  shape({ size, decks, target }) {
     const c = this.cfg();
     const four = Number(size) === 4;
     const double = Number(decks) === 2;
     if (four && !c.fourPlayerEnabled) throw fail(403, 'FORBIDDEN', '4 kişilik masa şu an kapalı.');
     if (double && !c.doubleDeckEnabled) throw fail(403, 'FORBIDDEN', '104 kartlık oyun şu an kapalı.');
-    return { size: four ? 4 : 2, decks: double ? 2 : 1 };
+    return { size: four ? 4 : 2, decks: double ? 2 : 1, target: V.int(target, { ...Engine.TARGET, field: 'Puan hedefi', code: 'TARGET_INVALID' }) };
   }
+
+  /** Katılan oyuncu, ekranında gördüğü puan hedefini onaylayarak girer. */
+  approve(table, { target }) {
+    if (Number(target) !== table.target) throw fail(409, 'TARGET_UNCONFIRMED', `Bu odanın puan hedefi ${table.target}. Katılmak için hedefi onayla.`);
+  }
+
+  isNear(table, { size, decks }) { return table.size === size && table.decks === decks; }
+
+  inviteDetail(table) { return [super.inviteDetail(table), `${table.target} puan hedefli`].filter(Boolean).join(', '); }
 
   setup(table, order) {
     table.state = {
-      g: Engine.create(order.map((p) => p.uid), table.decks),
+      g: Engine.create(order.map((p) => p.uid), table.decks, table.target),
       seed: crypto.randomBytes(8).toString('hex'),
       turnMs: this.cfg().turnSec * 1000,
       turnDeadline: 0,
       timeouts: {},
       lastPlay: null,
       playSeq: 0,
-      final: null,
       timers: {}
     };
   }
@@ -108,19 +119,19 @@ class PistiTables extends TableManager {
     const s = table.state;
     const res = Engine.play(s.g, uid, card);
     s.playSeq += 1;
+    const end = res.deckEnd;
     s.lastPlay = {
-      seq: s.playSeq, uid, card, capture: res.capture, pisti: res.pisti,
+      seq: s.playSeq, uid, card, capture: res.capture, pisti: res.pisti, gain: res.gain,
       takenCount: res.taken.length, revealed: res.revealed, dealt: res.dealt,
-      leftover: res.leftover ? { uid: res.leftover.uid, count: res.leftover.cards.length } : null
+      leftover: end?.leftover ? { uid: end.leftover.uid, count: end.leftover.cards.length, gain: end.leftover.gain } : null,
+      majority: end?.majority || null,
+      newDeck: !!end && !res.over
     };
     if (res.over) {
-      const r = Engine.result(s.g);
-      s.final = this.byPlayer(s.g, r.scores);
-      this.finish(table, { winner: r.winner, draw: r.draw, reason: r.draw ? 'tie' : 'score' })
-        .catch((e) => log.error('Oyun sonu hatası', e));
+      this.finish(table, { winner: s.g.winner, reason: 'target' }).catch((e) => log.error('Oyun sonu hatası', e));
       return;
     }
-    this.beginTurn(table, (res.pisti ? ANIM.pisti : res.capture ? ANIM.capture : 0) + (res.dealt ? ANIM.deal(table.size) : 0));
+    this.beginTurn(table, (res.pisti ? ANIM.pisti : res.capture ? ANIM.capture : 0) + (end ? ANIM.deckEnd : 0) + (res.dealt ? ANIM.deal(table.size) : 0));
     this.push(table);
   }
 
@@ -151,23 +162,22 @@ class PistiTables extends TableManager {
       turn: table.status === 'playing' ? g.turn : null,
       turnDeadline: table.status === 'playing' ? s.turnDeadline : 0,
       turnMs: s.turnMs,
+      deckNo: g.deckNo,
       round: g.round,
       rounds: g.rounds,
-      scores: this.byPlayer(g, Engine.score(g, false).map((t) => ({ cards: t.cards, points: t.total, pisti: t.pistiCount }))),
+      scores: this.byPlayer(g, g.teams.map((t) => ({ ...t.score, deckCards: t.cards.length }))),
       lastPlay: s.lastPlay,
       log: g.log.slice(-8),
-      final: s.final,
       timeouts: mine ? (s.timeouts[mine] || 0) : 0,
       maxTimeouts: MAX_TIMEOUTS
     };
   }
 
-  progress(table) { const { g } = table.state; return `${g.round}/${g.rounds}. el`; }
+  progress(table) { const { g } = table.state; return `${g.deckNo}. deste, ${g.teams.map((t) => t.score.total).join(' – ')}`; }
 
   registerSocket(socket, handler, uid) {
     socket.on('pisti:play', handler(async (d) => this.play(uid, d)));
-    socket.on('pisti:seat', handler(async (d) => this.changeSeat(uid, d)));
-    socket.on('pisti:fill', handler(async () => this.fill(uid)));
+    this.registerTeams(socket, handler, uid);
   }
 }
 

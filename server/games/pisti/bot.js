@@ -5,9 +5,10 @@
  *   mistakePct : bu olasılıkla rastgele kart atar (insan hatası)
  *   memoryPct  : oynanan her kartı bu olasılıkla hatırlar (oyun boyunca tutarlı)
  * Karar: alabiliyorsa yerdeki kartların değerini ve pişti fırsatını tartar; alamıyorsa sıradaki rakibin
- * yeri alma ve pişti yapma olasılığını hesaplayıp beklenen kaybı en aza indiren kartı atar.
+ * yeri alma ve pişti yapma olasılığını hesaplayıp beklenen kaybı en aza indiren kartı atar. Puan hedefini tamamlayan
+ * bir kartı varsa beklemeden onu oynar.
  */
-const { HAND, rank, cardPoints, nextOf } = require('./engine');
+const { HAND, rank, cardPoints, teamOf, nextOf } = require('./engine');
 
 const MAJORITY_WEIGHT = 0.12;
 const HIDDEN_CARD_VALUE = 0.32; // kapalı bir kartın ortalama puan beklentisi (deste başına yaklaşık 16 puan / 50 kart)
@@ -53,7 +54,9 @@ function chooseCard(game, uid, params = {}, seed = '') {
   const rivalCards = game.hands[nextOf(game, uid)].length || (game.deck.length ? HAND : 0);
   const jacksOut = countUnknown('J');
   const perCard = MAJORITY_WEIGHT / decks;
-  const pileVal = pileValue(pile.slice(game.hidden)) + game.hidden * HIDDEN_CARD_VALUE;
+  const openVal = pileValue(pile.slice(game.hidden));
+  const pileVal = openVal + game.hidden * HIDDEN_CARD_VALUE;
+  const missing = game.target - game.teams[teamOf(game, uid)].score.total;
 
   let best = null;
   for (const c of hand) {
@@ -61,8 +64,9 @@ function chooseCard(game, uid, params = {}, seed = '') {
     const r = rank(c);
     const captures = top && (r === rank(top) || r === 'J');
     if (captures) {
-      score = pileVal + cardPoints(c) + (pile.length + 1) * perCard;
-      if (pile.length === 1 && r === rank(top)) score += r === 'J' ? 20 : 10;
+      const pisti = pile.length === 1 && r === rank(top) ? (r === 'J' ? 20 : 10) : 0;
+      if (openVal + cardPoints(c) + pisti >= missing) return c;
+      score = pileVal + cardPoints(c) + (pile.length + 1) * perCard + pisti;
       // valeyi küçük bir yığın için harcamak gelecekteki esnekliği yok eder
       if (r === 'J' && rank(top) !== 'J') score -= pile.length <= 2 && pileVal < 1.5 ? 2.6 : 1.1;
     } else {

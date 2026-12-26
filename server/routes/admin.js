@@ -38,6 +38,7 @@ const router = express.Router();
 const actorOf = (req) => ({ uid: req.admin.uid, email: req.admin.email });
 const log = (req, action, target = null, details = {}) => audit.record(action, { actor: actorOf(req), target, details, ip: clientIp(req) });
 const crash = games.get('crash').admin;
+const blackjack = games.get('blackjack').admin;
 const chess = games.get('chess').admin;
 const pisti = games.get('pisti').admin;
 
@@ -93,6 +94,7 @@ router.get('/admin/dashboard', async (_req, res) => {
     live: liveStats.summary().games,
     users: counts,
     crash: { stats, history: history.slice(0, 20), queue },
+    blackjack: blackjack.state().stats,
     bots: botStats.view(),
     pending,
     weekly: { resetsAt: time.nextWeekReset(), top: standings.slice(0, 5) },
@@ -144,7 +146,7 @@ router.patch('/admin/config', async (req, res) => {
   res.json({ ok: true, config: next });
 });
 
-const SECTIONS = ['maintenance', 'home', 'theme', 'rewards', 'wheel', 'promo', 'levels', 'chat', 'security', 'games.crash', 'games.chess', 'games.pisti', 'games.chess.bot', 'games.pisti.bot'];
+const SECTIONS = ['maintenance', 'home', 'theme', 'rewards', 'wheel', 'promo', 'levels', 'chat', 'security', 'games.blackjack', 'games.crash', 'games.chess', 'games.pisti', 'games.chess.bot', 'games.pisti.bot'];
 router.post('/admin/config/reset', async (req, res) => {
   const section = V.oneOf(req.body?.section, SECTIONS, { field: 'Bölüm' });
   const path = section.split('.');
@@ -332,6 +334,21 @@ for (const [path, action, run] of [
 }
 
 router.post('/admin/crash/simulate', (req, res) => { res.json({ ok: true, result: crash.simulate(req.body || {}) }); });
+
+/* ============================== BlackJack masası ============================== */
+router.get('/admin/blackjack', (_req, res) => { res.json({ ok: true, state: blackjack.state() }); });
+
+for (const [path, action, run] of [
+  ['pause', 'blackjack.pause', blackjack.pause],
+  ['resume', 'blackjack.resume', blackjack.resume],
+  ['reset-stats', 'blackjack.resetStats', blackjack.resetStats]
+]) {
+  router.post(`/admin/blackjack/${path}`, async (req, res) => {
+    const state = run();
+    await log(req, action);
+    res.json({ ok: true, state });
+  });
+}
 
 /* ============================== Masalar ve botlar ============================== */
 router.get('/admin/tables', (_req, res) => {

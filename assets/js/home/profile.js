@@ -1,14 +1,14 @@
 /* Profil çekmecesi: seviye, istatistik, görünüm (avatar/çerçeve), geçmiş, ayarlar, güvenlik. */
-import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import * as auth from '../core/auth.js?v=8';
-import { state, setProfile, on } from '../core/store.js?v=8';
-import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=8';
-import { sound, haptic } from '../core/sound.js?v=8';
-import { install } from '../core/appshell.js?v=8';
-import { checkVerification, signOut } from '../core/app.js?v=8';
+import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import * as auth from '../core/auth.js?v=9';
+import { state, setProfile, on } from '../core/store.js?v=9';
+import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=9';
+import { sound, haptic } from '../core/sound.js?v=9';
+import { install } from '../core/appshell.js?v=9';
+import { checkVerification, signOut } from '../core/app.js?v=9';
 
-const GAMES = { crash: ['Crash', 'trending-up'], chess: ['Satranç', 'chess-knight'], pisti: ['Pişti', 'layers'] };
+const GAMES = { blackjack: ['BlackJack', 'blackjack'], crash: ['Crash', 'rocket'], chess: ['Satranç', 'chess-knight'], pisti: ['Pişti', 'suit-spade'] };
 const OUTCOME = { win: 'Kazandın', loss: 'Kaybettin', draw: 'Berabere', refund: 'İade' };
 
 function verifyCard(p) {
@@ -45,7 +45,7 @@ function levelCard(p) {
 }
 
 function statsGrid(p) {
-  const { crash, chess, pisti } = p.statsDetail;
+  const { blackjack, crash, chess, pisti } = p.statsDetail;
   const cell = (label, value) => h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, label), h('div', { class: 'stat-value' }, value));
   const { played, wins } = p.stats;
   const record = (g) => `${g.wins || 0}/${g.draws || 0}/${g.losses || 0}`;
@@ -53,6 +53,7 @@ function statsGrid(p) {
     cell('Toplam oyun', fmtNum(played)),
     cell('Kazanç oranı', played ? fmtPct((wins / played) * 100) : '—'),
     cell('Harcanan MC', fmtNum(p.totalWagered)),
+    cell('BlackJack G/B/M', record(blackjack)),
     cell('Crash en iyi', crash.best ? fmtMult(crash.best) : '—'),
     cell('Satranç G/B/M', record(chess)),
     cell('Pişti G/B/M', record(pisti)));

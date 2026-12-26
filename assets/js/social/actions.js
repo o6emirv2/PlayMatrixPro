@@ -1,8 +1,8 @@
 /* Oyuncular arası ortak akışlar: arkadaşlık, engelleme, bildirme ve oyun daveti. Oyuncu kartı ile Sosyal Merkez birlikte kullanır. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { state, emit } from '../core/store.js?v=8';
-import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=8';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { state, emit } from '../core/store.js?v=9';
+import { toast, toastError, confirmDialog, openModal } from '../core/ui.js?v=9';
 
 export const isBlocked = (uid) => (state.profile?.blocked || []).includes(uid);
 function setBlocked(uid, on) {
@@ -78,10 +78,17 @@ export function inviteFlow(peer) {
   const limits = () => cfg[game] || { minBet: 500, maxBet: 5000 };
   const bet = h('input', { class: 'input', type: 'number', inputmode: 'numeric', id: 'invBet' });
   const hint = h('div', { class: 'field-hint', id: 'invHint' });
+  /* Pişti'de puan hedefini odayı kuran belirler */
+  const range = cfg.pisti?.target || { min: 50, max: 500 };
+  const goal = h('input', { class: 'input', type: 'number', inputmode: 'numeric', id: 'invGoal', min: String(range.min), max: String(range.max), value: '101' });
+  const goalHint = h('div', { class: 'field-hint' }, `${range.min} ile ${range.max} arasında yaz. Bu puana ilk ulaşan kazanır.`);
+  const goalField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'invGoal' }, 'Puan hedefi'), goal, goalHint);
   const list = h('div', { class: 'invite-games', role: 'group', 'aria-label': 'Oyun' });
   const paint = () => {
     const g = limits();
     bet.min = g.minBet; bet.max = g.maxBet; bet.value = g.minBet;
+    goalField.hidden = game !== 'pisti';
+    goalHint.classList.remove('is-error');
     hint.className = 'field-hint';
     hint.textContent = `Bahis ${fmtNum(g.minBet)} – ${fmtNum(g.maxBet)} MC arası olmalı. Bakiyen ${fmtNum(state.profile?.balance)} MC.`;
     replace(list, open.map(([id, ic, name]) => h('button', { class: `invite-game is-${id}`, type: 'button', 'aria-pressed': String(game === id), on: { click: () => { game = id; paint(); } } }, icon(ic), name)));
@@ -97,13 +104,15 @@ export function inviteFlow(peer) {
       bet.focus();
       return;
     }
+    const target = Number(goal.value);
+    if (game === 'pisti' && !(Number.isInteger(target) && target >= range.min && target <= range.max)) { goalHint.classList.add('is-error'); goal.focus(); return; }
     close();
-    location.href = `/games/${game}/?create=private&bet=${value}&invite=${encodeURIComponent(peer.uid)}`;
+    location.href = `/games/${game}/?create=private&bet=${value}${game === 'pisti' ? `&target=${target}` : ''}&invite=${encodeURIComponent(peer.uid)}`;
   };
   const modal = openModal({
     title: `${peer.username} kullanıcısını davet et`,
-    content: h('div', { class: 'form' }, list, h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'invBet' }, 'Bahis (MC)'), bet, hint), h('p', { class: 'faint small' }, 'Özel oda açılır ve arkadaşına davet gider. Katılınca oyun başlar; katılmazsa bahsin iade edilir.')),
+    content: h('div', { class: 'form' }, list, h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'invBet' }, 'Bahis (MC)'), bet, hint), goalField, h('p', { class: 'faint small' }, 'Özel oda açılır ve arkadaşına davet gider. Katılınca oyun başlar; katılmazsa bahsin iade edilir.')),
     actions: [{ label: 'Vazgeç', variant: 'btn-ghost' }, { label: 'Odayı aç ve davet et', variant: 'btn-gold', onClick: submit }]
   });
-  bet.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(modal.close); } });
+  for (const el of [bet, goal]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(modal.close); } });
 }

@@ -1,8 +1,8 @@
 /* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman düz metin olarak basılır (XSS koruması). */
-import { serverNow } from './config.js?v=8';
+import { serverNow } from './config.js?v=9';
 
 /* ?v=: simge seti değişince önbellekteki eski sprite yerine yenisi alınsın (servis çalışanı simgeleri önbellekten verir) */
-const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=8`;
+const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=9`;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** h('div', { class, on: { click }, data: {...}, attrs }, ...children) */
@@ -42,6 +42,8 @@ export function icon(name, cls = '') {
 export const qs = (sel, root = document) => root.querySelector(sel);
 export const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
 /** Elemanın içeriğini değiştirir; null ve false çocuklar atlanır (yerleşik replaceChildren bunları yazıya döker). */
+/** Yazıyı yalnızca değiştiyse yazar: sık yenilenen alanlar boşuna yeniden çizilmez. */
+export function setText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
 export function replace(el, ...children) { el.replaceChildren(); return append(el, children); }
 
 /* ---------- Biçimlendirme (tr-TR) ---------- */

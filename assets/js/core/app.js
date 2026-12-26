@@ -2,16 +2,16 @@
  * Ortak önyükleme (ana sayfa + oyun sayfaları):
  * yapılandırma → tema → bakım/duyuru → kimlik → profil → soket → anlık olaylar → çerez onayı.
  */
-import { h, icon, qs, sleep } from './dom.js?v=8';
-import { loadPublicConfig, resolveApiBase } from './config.js?v=8';
-import { api, setTokenProvider, onAuthError } from './api.js?v=8';
-import * as auth from './auth.js?v=8';
-import { state, emit, on, setProfile, setBalance, setUnread, setProgress, balanceVersion } from './store.js?v=8';
-import { connectSocket, reauthSocket, onSocket, onStatus } from './socket.js?v=8';
-import { toast, toastError, applyTheme, showWaking, hideWaking } from './ui.js?v=8';
-import { initAppShell } from './appshell.js?v=8';
-import { guardTouch } from './touch.js?v=8';
-import { sound } from './sound.js?v=8';
+import { h, icon, qs, sleep } from './dom.js?v=9';
+import { loadPublicConfig, resolveApiBase } from './config.js?v=9';
+import { api, setTokenProvider, onAuthError } from './api.js?v=9';
+import * as auth from './auth.js?v=9';
+import { state, emit, on, setProfile, setBalance, setUnread, setProgress, balanceVersion } from './store.js?v=9';
+import { connectSocket, reauthSocket, onSocket, onStatus } from './socket.js?v=9';
+import { toast, toastError, applyTheme, showWaking, hideWaking } from './ui.js?v=9';
+import { initAppShell } from './appshell.js?v=9';
+import { guardTouch } from './touch.js?v=9';
+import { sound } from './sound.js?v=9';
 
 let pendingProfile = null;
 let inflight = null;
@@ -227,7 +227,7 @@ function renderConsent(cfg, page) {
 /** Sosyal Merkez ilk açılışta yüklenir; her sayfadan (oyunlar dahil) açılabilir. */
 export async function openSocialCenter(tab = 'global', extra = {}) {
   try {
-    const m = await import('../social/social.js?v=8');
+    const m = await import('../social/social.js?v=9');
     await m.openSocial(tab, extra);
   } catch (error) {
     console.error('[Sosyal Merkez] açılamadı', error);
@@ -254,7 +254,13 @@ function onSessionEnded({ reason } = {}) {
 function wireRealtime(page) {
   // Bağlantı kopukken iptal edilen ya da askıya alınan hesap: güncel durum profil isteğiyle öğrenilir
   onSocket('hello', ({ uid }) => { guestLink = !uid; if (guestLink && state.profile) refreshProfile(); });
-  onStatus((status) => { if (status === 'banned' && state.profile) refreshProfile(); });
+  // Kopukken gönderilen bakiye, seviye ve bildirimler kaybolur; bağlantı dönünce hesap yeniden okunur
+  let dropped = false;
+  onStatus((status) => {
+    if (status === 'offline') dropped = dropped || !!state.profile;
+    else if (status === 'online' && dropped) { dropped = false; refreshProfile({ fresh: true }); }
+    else if (status === 'banned' && state.profile) refreshProfile();
+  });
   onSocket('wallet', (d) => {
     if (typeof d?.balance === 'number') setBalance(d.balance);
     if (d?.progress) setProgress(d.progress, d.totalWagered);

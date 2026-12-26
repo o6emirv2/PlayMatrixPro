@@ -350,6 +350,17 @@ select.ad-input option { background: var(--bg-2); }
 .ad-scene[data-phase='crashed'] { --heat: 255 84 116; }
 .ad-scene[data-phase='crashed'] .ad-scene-read b { animation: bump .4s var(--spring); }
 .ad-scene-status { position: absolute; left: 14px; top: 14px; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 650; color: var(--text); background: rgba(10, 10, 18, .66); border: 1px solid var(--line-2); }
+.ad-bj { position: relative; display: grid; align-content: end; min-height: clamp(250px, 26vw, 340px); padding: 56px 18px 18px; border-radius: 18px; overflow: hidden; background: linear-gradient(90deg, #090A18 14%, rgba(9, 10, 24, .6) 46%, transparent 74%), url('/assets/img/games/blackjack-b.webp') 50% 30% / cover, #090A18; border: 1px solid rgb(var(--cg) / .34); }
+.ad-bj-clock { position: absolute; right: 16px; top: 12px; font-size: 24px; font-weight: 850; letter-spacing: -.03em; color: #FFE3A1; text-shadow: 0 2px 12px #000; }
+.ad-bj-hands > div { display: grid; gap: 10px; }
+.ad-bj-hand { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 5px 12px; justify-items: start; }
+.ad-bj-hand small { grid-column: 1 / -1; font-size: 12.5px; font-weight: 650; color: var(--text-2); }
+.ad-bj-hand > b { font-size: 24px; font-weight: 850; letter-spacing: -.03em; }
+.ad-pcs { display: flex; flex-wrap: wrap; gap: 5px; }
+.ad-pc { display: grid; place-items: center; align-content: center; width: 36px; height: 50px; border-radius: 7px; font-size: 18px; font-weight: 850; line-height: 1; color: #15171B; background: linear-gradient(180deg, #fff, #E6E8EE); box-shadow: 0 8px 14px -8px #000; }
+.ad-pc i { font-size: 15px; font-style: normal; }
+.ad-pc.is-red { color: #D4143C; }
+.ad-pc.is-back { background: repeating-linear-gradient(45deg, #6B1430 0 5px, #8C1D42 5px 10px); box-shadow: 0 8px 14px -8px #000, inset 0 0 0 3px #F3F4F8; }
 .ad-reads { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 1px; border-radius: 14px; overflow: hidden; background: var(--line); border: 1px solid var(--line); }
 .ad-read { display: grid; gap: 2px; align-content: start; padding: 12px 14px 13px; background: #171A26; }
 .ad-read span { font-size: 12.5px; color: var(--text-3); }
@@ -539,6 +550,7 @@ select.ad-input option { background: var(--bg-2); }
 .ad-order li { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 10px; border-radius: 14px; background: linear-gradient(100deg, rgb(var(--cg) / .15), rgba(255, 255, 255, .02) 60%); border: 1px solid rgb(var(--cg) / .2); }
 .ad-order li .ad-ico { color: var(--ci); background: linear-gradient(145deg, var(--c1), var(--c2)); }
 .ad-order b { font-weight: 700; }
+@media (max-width: 360px) { .ad-order .ad-chip { display: none; } }
 .ad-order-actions { display: flex; gap: 2px; margin-left: auto; }
 .ad-order-actions .icon-btn { width: 36px; height: 36px; border-radius: 10px; }
 .ad-themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -566,6 +578,7 @@ select.ad-input option { background: var(--bg-2); }
 .ad-preview-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 14px 14px 0; }
 .ad-preview-game { position: relative; display: grid; align-content: end; gap: 6px; min-height: 92px; padding: 12px; border-radius: 14px; color: var(--ci); background: linear-gradient(145deg, var(--c1), var(--c2)); }
 .ad-preview-game:first-child { grid-column: 1 / -1; min-height: 112px; }
+.ad-preview-game:nth-child(2) { grid-column: 1 / -1; min-height: 84px; }
 .ad-preview-game .i { width: 26px; height: 26px; }
 .ad-preview-game b { font-size: 16px; font-weight: 850; letter-spacing: -.02em; }
 .ad-preview-game em { position: absolute; right: 10px; top: 10px; max-width: 70%; padding: 3px 9px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 750; color: #fff; background: rgba(12, 14, 22, .62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -674,6 +687,7 @@ select.ad-input option { background: var(--bg-2); }
   .ad-page > .ad-grid-3 > :last-child:nth-child(3), .ad-page > .ad-slot > .ad-grid-3 > :last-child:nth-child(3) { grid-column: 1 / -1; }
 }
 @media (max-width: 1140px) {
+  .ad-grid-4:has(> .ad-card) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ad-split, .ad-split.is-wheel { grid-template-columns: minmax(0, 1fr); }
   .ad-card.is-sticky { position: relative; top: 0; }
   .ad-hero { flex-direction: column; align-items: stretch; }

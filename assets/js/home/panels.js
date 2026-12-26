@@ -1,11 +1,11 @@
 /* Bildirimler, destek talepleri, oyuncu kartı ve haftalık yarış ayrıntısı. */
-import { h, icon, fmtNum, fmtMult, timeAgo, dateTime, withLoading, timeLeft, sleep, replace } from '../core/dom.js?v=8';
-import { api } from '../core/api.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { state, setUnread, on } from '../core/store.js?v=8';
-import { openDrawer, openModal, toast, toastError, avatar, errorState } from '../core/ui.js?v=8';
-import { openSocialCenter } from '../core/app.js?v=8';
-import { relationOf, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from '../social/actions.js?v=8';
+import { h, icon, fmtNum, fmtMult, timeAgo, dateTime, withLoading, timeLeft, sleep, replace } from '../core/dom.js?v=9';
+import { api } from '../core/api.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { state, setUnread, on } from '../core/store.js?v=9';
+import { openDrawer, openModal, toast, toastError, avatar, errorState } from '../core/ui.js?v=9';
+import { openSocialCenter } from '../core/app.js?v=9';
+import { relationOf, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from '../social/actions.js?v=9';
 
 const TYPE_ICON = { reward: 'gift', social: 'users', invite: 'swords', support: 'headset', system: 'megaphone', level: 'crown', game: 'gamepad-2' };
 
@@ -197,6 +197,7 @@ function paintPlayer(box, p, rel, { modal, onMessage, reload }) {
       p.createdAt ? h('div', { class: 'player-since' }, `${new Date(p.createdAt).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })} tarihinden beri üye`) : null),
     h('div', { class: 'stat-grid' }, cell('Oyun', fmtNum(s.played)), cell('Galibiyet', fmtNum(s.wins)), cell('Kazanma', s.played ? `%${rate}` : '—')),
     h('div', { class: 'player-games' },
+      game('blackjack', 'BlackJack', s.blackjack, `${fmtNum(s.blackjack.wins)} galibiyet`),
       game('rocket', 'Crash', s.crash, s.crash.best ? `En iyi ${fmtMult(s.crash.best)}` : 'Henüz çıkış yok'),
       game('chess-knight', 'Satranç', s.chess, `${fmtNum(s.chess.wins)} galibiyet`),
       game('suit-spade', 'Pişti', s.pisti, `${fmtNum(s.pisti.wins)} galibiyet`)),

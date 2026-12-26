@@ -1,20 +1,21 @@
 /* PlayMatrix Yönetim Paneli: 3 adımlı giriş, kabuk (menü, üst çubuk), bölüm yönlendirme ve canlı olaylar. */
-import { h, icon, qs, qsa, replace, withLoading } from '../core/dom.js?v=8';
-import { boot, signOut } from '../core/app.js?v=8';
-import { currentAuth, onAuth } from '../core/auth.js?v=8';
-import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=8';
-import { serverNow } from '../core/config.js?v=8';
-import { onSocket, request, onStatus } from '../core/socket.js?v=8';
-import { toast, confirmDialog, errorState } from '../core/ui.js?v=8';
-import { openAuth } from '../home/authui.js?v=8';
-import { A, loadConfig, discardDrafts, page, card, duration } from './kit.js?v=8';
-import { initPalette, openPalette, MOD } from './palette.js?v=8';
-import { renderDashboard } from './dashboard.js?v=8';
-import { renderUsers, renderUser } from './users.js?v=8';
-import { renderCrash, renderTableGame, renderBots } from './games.js?v=8';
-import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=8';
-import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=8';
-import { renderHome, renderMaintenance, renderAudit } from './settings.js?v=8';
+import { h, icon, qs, qsa, replace, withLoading } from '../core/dom.js?v=9';
+import { boot, signOut } from '../core/app.js?v=9';
+import { currentAuth, onAuth } from '../core/auth.js?v=9';
+import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=9';
+import { serverNow } from '../core/config.js?v=9';
+import { onSocket, request, onStatus } from '../core/socket.js?v=9';
+import { toast, confirmDialog, errorState } from '../core/ui.js?v=9';
+import { openAuth } from '../home/authui.js?v=9';
+import { A, loadConfig, discardDrafts, page, card, duration } from './kit.js?v=9';
+import { initPalette, openPalette, MOD } from './palette.js?v=9';
+import { renderDashboard } from './dashboard.js?v=9';
+import { renderUsers, renderUser } from './users.js?v=9';
+import { renderBlackjack } from './blackjack.js?v=9';
+import { renderCrash, renderTableGame, renderBots } from './games.js?v=9';
+import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=9';
+import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=9';
+import { renderHome, renderMaintenance, renderAudit } from './settings.js?v=9';
 
 const SESSION_KEY = 'pm_admin_session';
 const root = qs('#adminRoot');
@@ -35,6 +36,7 @@ const NAV = [
     { id: 'support', icon: 'headset', label: 'Destek talepleri', tone: 'support' },
     { id: 'chat', icon: 'messages-square', label: 'Sohbet ve şikâyetler', tone: 'promo' }]],
   ['Oyunlar', [
+    { id: 'blackjack', icon: 'blackjack', label: 'BlackJack masası', tone: 'blackjack' },
     { id: 'crash', icon: 'rocket', label: 'Crash kontrolü', tone: 'crash' },
     { id: 'chess', icon: 'chess-knight', label: 'Satranç', tone: 'chess' },
     { id: 'pisti', icon: 'suit-spade', label: 'Pişti', tone: 'pisti' },
@@ -289,6 +291,7 @@ async function logout() {
 const ROUTES = {
   dashboard: renderDashboard,
   users: (ctx) => (ctx.arg ? renderUser(ctx) : renderUsers(ctx)),
+  blackjack: renderBlackjack,
   crash: renderCrash,
   chess: (ctx) => renderTableGame(ctx, 'chess'),
   pisti: (ctx) => renderTableGame(ctx, 'pisti'),

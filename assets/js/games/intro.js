@@ -3,9 +3,9 @@
  * dosyalar + yazı tipi → yönetim ayarları → hesap → soket bağlantısı → oyunun sunucudaki güncel durumu → görseller.
  * Son adım bitince sahne kapanış hareketini oynatır ve oyun ekranı açılır.
  */
-import { h, qs, icon, prefersReducedMotion } from '../core/dom.js?v=8';
-import { state, on } from '../core/store.js?v=8';
-import { onStatus } from '../core/socket.js?v=8';
+import { h, qs, icon, prefersReducedMotion } from '../core/dom.js?v=9';
+import { state, on } from '../core/store.js?v=9';
+import { onStatus } from '../core/socket.js?v=9';
 
 const WEIGHT = { files: 14, config: 22, auth: 20, socket: 14, state: 18, art: 12 };
 const ORDER = Object.keys(WEIGHT);
@@ -14,14 +14,15 @@ const LABEL = {
   config: 'Oyun ayarları alınıyor',
   auth: 'Hesabın doğrulanıyor',
   socket: 'Oyun sunucusuna bağlanılıyor',
-  state: { crash: 'Canlı tur alınıyor', chess: 'Odalar hazırlanıyor', pisti: 'Deste karıştırılıyor' },
+  state: { blackjack: 'Masadaki el alınıyor', crash: 'Canlı tur alınıyor', chess: 'Odalar hazırlanıyor', pisti: 'Deste karıştırılıyor' },
   art: 'Görseller hazırlanıyor'
 };
-const READY = { crash: 'Kalkış!', chess: 'Tahta hazır', pisti: 'Kartlar dağıtılıyor' };
+const READY = { blackjack: 'Yayındasın', crash: 'Kalkış!', chess: 'Tahta hazır', pisti: 'Kartlar dağıtılıyor' };
 const IMG = '/assets/img/';
 const boardImg = () => { let id = ''; try { id = localStorage.getItem('pm_board') || ''; } catch (_) { /* yoksay */ } return `${IMG}tables/board-${/^(zumrut|ametist|ceviz)$/.test(id) ? id : 'gece'}.webp`; };
 /** Oyunun ilk ekranında ve masasında görünen görseller: hepsi çözülmeden intro kapanmaz. */
 const ART = {
+  blackjack: () => [`${IMG}cards/courts.webp`, `${IMG}cards/back.webp`],
   crash: () => [`${IMG}games/rocket.webp`],
   chess: () => [`${IMG}games/chess-w.webp`, `${IMG}games/pot.webp`, `${IMG}games/pieces.webp`, boardImg()],
   pisti: () => [`${IMG}games/pisti-w.webp`, `${IMG}games/pot.webp`, `${IMG}cards/courts.webp`, `${IMG}cards/back.webp`, `${IMG}tables/felt.webp`, `${IMG}tables/${window.matchMedia('(min-width: 760px), (orientation: landscape) and (max-height: 520px)').matches ? 'rail-wide' : 'rail'}.webp`]
@@ -47,7 +48,7 @@ function loadArt(page) {
   }));
 }
 
-export function startIntro(page) {
+export function startIntro(page, art = null) {
   const el = qs('#intro');
   const t0 = performance.now();
   const stepEl = qs('#introStep', el); const pctEl = qs('#introPct', el); const noteEl = qs('#introNote', el); const actEl = qs('#introActions', el);
@@ -92,7 +93,7 @@ export function startIntro(page) {
       const list = waiters.splice(0);
       ctl = null;
       for (const fn of list) { try { fn(); } catch (error) { console.error('[intro]', error); } }
-      if (page !== 'crash') (window.requestIdleCallback || ((fn) => setTimeout(fn, 1200)))(() => LATER.forEach((src) => { new Image().src = IMG + src; }));
+      if (page === 'chess' || page === 'pisti') (window.requestIdleCallback || ((fn) => setTimeout(fn, 1200)))(() => LATER.forEach((src) => { new Image().src = IMG + src; }));
     }, reduced ? 0 : 420);
     setTimeout(() => el.remove(), reduced ? 260 : 980);
   }
@@ -143,7 +144,7 @@ export function startIntro(page) {
 
   // Adımların gerçek kaynakları
   document.fonts.ready.then(() => done('files'));
-  loadArt(page).then(() => done('art'));
+  Promise.all([loadArt(page), art]).then(() => done('art'));
   on('config', () => done('config'));
   on('auth', () => { if (state.auth.status === 'ready') done('auth'); });
   onStatus((s) => { if (s === 'online') done('socket'); });

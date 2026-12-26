@@ -7,13 +7,29 @@
   --cloth-blend: soft-light, normal;
 }
 
-.tb-play-pisti { grid-template-rows: auto minmax(0, 1fr); background: radial-gradient(ellipse 90% 60% at 50% 42%, #173A34, #0B1B1C 56%, #05090B); }
+.tb-play-pisti { grid-template-rows: auto auto minmax(0, 1fr); background: radial-gradient(ellipse 90% 60% at 50% 42%, #173A34, #0B1B1C 56%, #05090B); }
 .tb-play-pisti > .tb-hud { grid-area: 1 / 1; }
-.tb-play-pisti > .tb-stage, .tb-play-pisti > .tb-seat-wrap { grid-area: 2 / 1; }
+.tb-play-pisti > .ps-pool { grid-area: 2 / 1; }
+.tb-play-pisti > .tb-stage, .tb-play-pisti > .tb-seat-wrap { grid-area: 3 / 1; }
 .tb-play-pisti > .tb-stage { z-index: 1; container: table / size; }
 .tb-play-pisti > .tb-seat-wrap { justify-self: center; }
 .tb-play-pisti > .is-top { align-self: start; }
 .tb-play-pisti > .is-bottom { align-self: end; margin-bottom: 6px; }
+
+/* ---------------- Puan havuzu: iki takımın hedefe koşusu ---------------- */
+.ps-pool { position: relative; z-index: 7; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; width: min(640px, 100% - 20px); justify-self: center; padding: 0 2px 6px; }
+.ps-pool-side { --c: 188 237 5; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 7px; font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .8); }
+.ps-pool-side.is-opp { --c: 255 96 134; grid-template-columns: minmax(0, 1fr) auto; }
+.ps-pool-side.is-opp > span:first-child { order: 2; }
+.ps-pool-side.is-opp > b { justify-self: end; }
+.ps-pool-side > b { justify-self: start; font-size: 20px; font-weight: 900; line-height: 1.1; letter-spacing: -.03em; color: #fff; font-variant-numeric: tabular-nums; }
+.ps-pool-bar { order: 3; grid-column: 1 / -1; display: flex; height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .14); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .5); overflow: hidden; }
+.is-opp .ps-pool-bar { justify-content: flex-end; }
+.ps-pool-bar i { width: 0; border-radius: 5px; background: linear-gradient(180deg, color-mix(in srgb, rgb(var(--c)) 60%, #fff), rgb(var(--c))); transition: width .6s var(--ease); }
+.ps-pool-side.is-near .ps-pool-bar { box-shadow: 0 0 0 2px rgb(var(--c) / .35), 0 0 16px rgb(var(--c) / .8); }
+.ps-pool-goal { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px 0 9px; border-radius: 999px; color: #2A1800; background: linear-gradient(180deg, #FFF1B5, #FFC53A); box-shadow: 0 6px 14px -6px rgba(0, 0, 0, .8); }
+.ps-pool-goal b { font-size: 16.5px; font-weight: 900; letter-spacing: -.02em; }
+.tb-play-pisti > .tb-hud { min-height: 52px; }
 
 /* ---------------- Masa ---------------- */
 .ps-felt, .ps-fx {
@@ -98,16 +114,21 @@
 .ps-pisti::after { content: ''; position: absolute; left: 50%; top: 46%; z-index: -1; width: min(98cqw, 560px); aspect-ratio: 1; background: url('/assets/img/games/burst.webp') center / contain no-repeat; transform: translate(-50%, -50%); animation: psBurst 1.5s cubic-bezier(.1, .8, .3, 1) both; }
 @keyframes psBurst { from { opacity: 0; transform: translate(-50%, -50%) scale(.2) rotate(-60deg); } 30% { opacity: 1; } }
 .ps-pisti b { padding: .04em .12em .08em; font-size: clamp(70px, 21cqw, 150px); font-weight: 900; font-style: italic; letter-spacing: -.055em; line-height: .95; white-space: nowrap; color: transparent; background: linear-gradient(180deg, #FFFDEB 14%, #FFE388 40%, #F2A015 63%, #FFEDB4 88%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 3px 0 #6B3B00) drop-shadow(0 14px 18px rgba(0, 0, 0, .6)); }
-.ps-pisti span { padding: 7px 20px; border-radius: 999px; font-weight: 900; font-size: 18px; color: #2A1800; background: linear-gradient(180deg, #FFF1B5, #FFC53A); box-shadow: 0 0 0 3px rgba(255, 244, 200, .5), 0 14px 26px -10px rgba(0, 0, 0, .8); }
+.ps-pisti span { padding: 7px 20px; border-radius: 999px; font-weight: 900; font-size: 18px; white-space: nowrap; color: #2A1800; background: linear-gradient(180deg, #FFF1B5, #FFC53A); box-shadow: 0 0 0 3px rgba(255, 244, 200, .5), 0 14px 26px -10px rgba(0, 0, 0, .8); }
 .ps-pisti.is-mine { --ray: 206, 255, 60; }
 .ps-pisti.is-mine span { color: var(--gold-ink); background: linear-gradient(180deg, #E9FF8A, #B4E300); box-shadow: 0 0 0 3px rgba(222, 255, 110, .5), 0 14px 26px -10px rgba(0, 0, 0, .8); }
 .ps-pisti.is-double { --ray: 255, 130, 210; }
 .ps-pisti.is-double b { font-size: clamp(46px, 13.4cqw, 112px); }
-.ps-pisti.is-leaving, .ps-reveal.is-leaving, .ps-gain.is-leaving { animation: fadeOut .35s forwards; }
+.ps-pisti.is-leaving, .ps-reveal.is-leaving, .ps-gain.is-leaving, .ps-newdeck.is-leaving { animation: fadeOut .35s forwards; }
 @keyframes pistiIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.3) rotate(-14deg); } }
 .ps-gain { position: absolute; left: 50%; top: 30%; z-index: 19; padding: 7px 18px; border-radius: 999px; transform: translateX(-50%); font-weight: 900; font-size: 19px; color: #fff; background: rgba(6, 26, 19, .9); border: 1px solid rgba(255, 255, 255, .26); animation: psGain .5s var(--spring); }
 .ps-gain.is-mine { color: var(--gold-ink); background: var(--grad-gold); border-color: transparent; box-shadow: 0 12px 28px -10px rgba(188, 237, 5, .9); }
 @keyframes psGain { from { opacity: 0; transform: translate(-50%, 22px) scale(.7); } }
+.ps-newdeck { position: absolute; left: 50%; top: 44%; z-index: 20; display: grid; justify-items: center; gap: 2px; min-width: 210px; padding: 16px 26px 14px; border-radius: 26px; transform: translate(-50%, -50%); text-align: center; color: #fff; background: radial-gradient(90% 90% at 50% 0%, rgba(255, 201, 74, .3), transparent 70%), rgba(4, 22, 17, .95); border: 1px solid rgba(244, 206, 120, .7); box-shadow: 0 24px 50px -16px rgba(0, 0, 0, .95); animation: psNewDeck .4s var(--spring); }
+.ps-newdeck b { font-size: 22px; font-weight: 850; letter-spacing: -.02em; color: #FFE28A; }
+.ps-newdeck span { font-size: 40px; font-weight: 900; line-height: 1.05; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.ps-newdeck small { font-size: 13.5px; font-weight: 650; color: rgba(255, 255, 255, .82); }
+@keyframes psNewDeck { from { opacity: 0; transform: translate(-50%, -38%) scale(.8); } }
 .ps-reveal { position: absolute; left: 50%; bottom: calc(var(--hand-w) * 1.42 + var(--plate) + 34px); z-index: 18; display: grid; justify-items: center; gap: 7px; padding: 10px 16px 12px; border-radius: 20px; transform: translateX(-50%); background: rgba(4, 26, 19, .94); border: 1px solid rgba(244, 206, 120, .6); box-shadow: 0 18px 34px -14px rgba(0, 0, 0, .9); font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .92); white-space: nowrap; animation: psReveal .3s var(--ease); }
 @keyframes psReveal { from { opacity: 0; transform: translate(-50%, 12px); } }
 .ps-reveal-cards { display: flex; gap: 6px; }
@@ -167,8 +188,6 @@
 /* ---------------- Skor çekmecesi ve sonuç ---------------- */
 .tb-details-body { display: grid; gap: 14px; }
 .tb-details-body h3 { font-size: 16px; font-weight: 750; }
-.ps-lead { position: relative; height: 10px; border-radius: 6px; background: #8B7BFF; overflow: hidden; }
-.ps-lead i { position: absolute; inset: 0 auto 0 0; border-right: 2px solid var(--bg-2); background: linear-gradient(90deg, #12A877, #BCED05); transition: width .5s var(--ease); }
 .ps-score { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .ps-score th, .ps-score td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); }
 .ps-score th:first-child, .ps-score tbody th { text-align: left; color: var(--text-3); font-weight: 600; }
@@ -203,9 +222,25 @@
   .tb-play-pisti .tb-seat .av { --size: 44px !important; }
   .ps-timer { width: 52px; height: 52px; margin-top: -26px; }
 }
+/* Kısa telefon: üst satırlar masaya yer bırakır */
+@media (max-height: 600px) and (orientation: portrait) {
+  .tb-play-pisti > .tb-hud { min-height: 44px; padding-block: 3px; }
+  .ps-pool { padding-bottom: 3px; }
+  .ps-pool-side > b { font-size: 17px; }
+  .ps-pool-bar { height: 6px; }
+  .ps-pool-goal { height: 26px; }
+  .ps-felt > .tb-status { translate: 0 12px; }
+}
 /* Yatay telefon: masa ekranın tamamı, plakalar sol köşelerde */
 @media (max-height: 520px) and (orientation: landscape) {
   .tb-play-pisti { grid-template-rows: minmax(0, 1fr); }
+  .tb-play-pisti > .ps-pool { grid-area: 1 / 1; place-self: start; z-index: 9; gap: 8px; width: min(320px, 100vw - 453px); height: 44px; margin: 6px 0 0 232px; padding: 3px 12px 5px; border-radius: 18px; background: rgba(6, 12, 14, .86); border: 1px solid rgba(243, 200, 100, .4); }
+  .ps-pool-side > b { font-size: 18px; }
+  .ps-pool-side > span:first-child { font-size: 12px; }
+  .ps-pool-bar { height: 6px; }
+  .ps-pool-goal { gap: 3px; height: 26px; padding: 0 8px 0 6px; }
+  .tb-play-pisti > .is-top .tb-seat { max-width: 164px; }
+  .tb-play-pisti .tb-pot .tb-potpic { display: none; }
   .tb-play-pisti > .tb-hud { grid-area: 1 / 1; align-self: start; min-height: 0; padding: 8px 12px; pointer-events: none; }
   .tb-play-pisti > .tb-hud > * { pointer-events: auto; }
   .tb-play-pisti .tb-pot { left: auto; right: 112px; transform: none; }

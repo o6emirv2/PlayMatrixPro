@@ -47,8 +47,8 @@ const list = (limit) => items.slice(0, limit);
 function crashCashout({ uid, multiplier, payout }) {
   if (multiplier >= THRESHOLDS.crashMult || payout >= THRESHOLDS.crashPayout) push({ type: 'crash', game: 'crash', uid, amount: payout, mult: multiplier });
 }
-function tableWin({ game, uid, payout, bot }) {
-  if (payout >= THRESHOLDS.tablePayout) push({ type: 'table', game, uid, amount: payout, detail: bot ? `${bot} Bot` : 'oyuncu' });
+function tableWin({ game, uid, payout, rival }) {
+  if (payout >= THRESHOLDS.tablePayout) push({ type: 'table', game, uid, amount: payout, detail: rival });
 }
 /** Birden çok seviye atlandıysa geçilen en yüksek kademe yazılır. */
 function levelUp({ uid, level, previousLevel }) {
