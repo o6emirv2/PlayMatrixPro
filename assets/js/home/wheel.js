@@ -1,11 +1,11 @@
 /* Günlük çark: küçük önizleme + çevirme penceresi (sonuç sunucuda belirlenir, animasyon sonuca gider). */
-import { h, icon, qs, fmtNum, withLoading, timeLeft, prefersReducedMotion } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { serverNow } from '../core/config.js?v=7';
-import { state, setBalance, holdBalance, emit } from '../core/store.js?v=7';
-import { openModal, toast, toastError } from '../core/ui.js?v=7';
-import { sound } from '../core/sound.js?v=7';
-import { confetti } from '../core/fx.js?v=7';
+import { h, icon, qs, fmtNum, withLoading, timeLeft, prefersReducedMotion } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { state, setBalance, holdBalance, emit } from '../core/store.js?v=8';
+import { openModal, toast, toastError } from '../core/ui.js?v=8';
+import { sound } from '../core/sound.js?v=8';
+import { confetti } from '../core/fx.js?v=8';
 
 /** Dilim renkleri: [iç, dış, yazı]. */
 const COLORS = [

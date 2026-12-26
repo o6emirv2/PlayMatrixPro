@@ -1,21 +1,21 @@
 /* Ana sayfa: üst çubuk, bölüm hapları, kaydırmalı afiş, arama, kategori ve oyun kartları, Göz At sayfası,
    alt sekme çubuğu, ekranlar (Oyunlar, Ödüller, Sıralama, Canlı Akış) ve yönlendirme. */
-import { h, icon, qs, qsa, fmtNum, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=7';
-import { api } from '../core/api.js?v=7';
-import { serverNow } from '../core/config.js?v=7';
-import { boot, refreshProfile, checkVerification, openSocialCenter, signOut } from '../core/app.js?v=7';
-import { currentAuth } from '../core/auth.js?v=7';
-import { state, on, emit, setBalance } from '../core/store.js?v=7';
-import { toast, avatar, openMenu, openDrawer, closeDrawer, openModal, errorState } from '../core/ui.js?v=7';
-import { initLiveCrash } from './livecrash.js?v=7';
-import { initTilt, initReveal } from './art.js?v=7';
-import { openAuth, openUsernameSetup, openBanned } from './authui.js?v=7';
-import { openProfile } from './profile.js?v=7';
-import { openWheel, renderMiniWheel } from './wheel.js?v=7';
-import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=7';
-import { install, updateWallet, animateNumber } from '../core/appshell.js?v=7';
-import { initFeed, setOnline, dative } from './feed.js?v=7';
-import { gameTarget, showGateTip, hideGateTip } from '../core/gate.js?v=7';
+import { h, icon, qs, qsa, fmtNum, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=8';
+import { api } from '../core/api.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { boot, refreshProfile, checkVerification, openSocialCenter, signOut } from '../core/app.js?v=8';
+import { currentAuth } from '../core/auth.js?v=8';
+import { state, on, emit, setBalance } from '../core/store.js?v=8';
+import { toast, avatar, openMenu, openDrawer, closeDrawer, openModal, errorState } from '../core/ui.js?v=8';
+import { initLiveCrash } from './livecrash.js?v=8';
+import { initTilt, initReveal } from './art.js?v=8';
+import { openAuth, openUsernameSetup, openBanned } from './authui.js?v=8';
+import { openProfile } from './profile.js?v=8';
+import { openWheel, renderMiniWheel } from './wheel.js?v=8';
+import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=8';
+import { install, updateWallet, animateNumber } from '../core/appshell.js?v=8';
+import { initFeed, setOnline, dative } from './feed.js?v=8';
+import { gameTarget, showGateTip, hideGateTip } from '../core/gate.js?v=8';
 
 function openSocial(tab, extra) {
   if (requireLogin('login', () => openSocial(tab, extra))) openSocialCenter(tab, extra);

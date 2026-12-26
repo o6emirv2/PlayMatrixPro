@@ -1,6 +1,6 @@
 /* Arayüz bileşenleri: toast, pencere, çekmece, onay, menü, avatar, tema. */
-import { h, icon, qs, append } from './dom.js?v=7';
-import '../../../shared/catalog.js?v=7';
+import { h, icon, qs, append } from './dom.js?v=8';
+import '../../../shared/catalog.js?v=8';
 
 const Catalog = window.PMCatalog;
 

@@ -2,16 +2,16 @@
  * Ortak önyükleme (ana sayfa + oyun sayfaları):
  * yapılandırma → tema → bakım/duyuru → kimlik → profil → soket → anlık olaylar → çerez onayı.
  */
-import { h, icon, qs, sleep } from './dom.js?v=7';
-import { loadPublicConfig, resolveApiBase } from './config.js?v=7';
-import { api, setTokenProvider, onAuthError } from './api.js?v=7';
-import * as auth from './auth.js?v=7';
-import { state, emit, on, setProfile, setBalance, setUnread, setProgress, balanceVersion } from './store.js?v=7';
-import { connectSocket, reauthSocket, onSocket, onStatus } from './socket.js?v=7';
-import { toast, toastError, applyTheme, showWaking, hideWaking } from './ui.js?v=7';
-import { initAppShell } from './appshell.js?v=7';
-import { guardTouch } from './touch.js?v=7';
-import { sound } from './sound.js?v=7';
+import { h, icon, qs, sleep } from './dom.js?v=8';
+import { loadPublicConfig, resolveApiBase } from './config.js?v=8';
+import { api, setTokenProvider, onAuthError } from './api.js?v=8';
+import * as auth from './auth.js?v=8';
+import { state, emit, on, setProfile, setBalance, setUnread, setProgress, balanceVersion } from './store.js?v=8';
+import { connectSocket, reauthSocket, onSocket, onStatus } from './socket.js?v=8';
+import { toast, toastError, applyTheme, showWaking, hideWaking } from './ui.js?v=8';
+import { initAppShell } from './appshell.js?v=8';
+import { guardTouch } from './touch.js?v=8';
+import { sound } from './sound.js?v=8';
 
 let pendingProfile = null;
 let inflight = null;
@@ -227,7 +227,7 @@ function renderConsent(cfg, page) {
 /** Sosyal Merkez ilk açılışta yüklenir; her sayfadan (oyunlar dahil) açılabilir. */
 export async function openSocialCenter(tab = 'global', extra = {}) {
   try {
-    const m = await import('../social/social.js?v=7');
+    const m = await import('../social/social.js?v=8');
     await m.openSocial(tab, extra);
   } catch (error) {
     console.error('[Sosyal Merkez] açılamadı', error);

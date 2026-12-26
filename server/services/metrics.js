@@ -16,13 +16,12 @@ const lag = monitorEventLoopDelay({ resolution: RESOLUTION_MS });
 let bucket = fresh();
 let crashProfit = () => null;
 
-function fresh() { return { wagered: 0, paid: 0, games: 0, byGame: { crash: 0, chess: 0, pisti: 0 } }; }
+function fresh() { return { wagered: 0, paid: 0, games: 0 }; }
 
 economy.events.on('settled', (e) => {
   bucket.wagered += e.amount;
   bucket.paid += e.payout;
   bucket.games += 1;
-  bucket.byGame[e.game] += e.amount;
 });
 
 /** Histogram örnekleme aralığını da içerir; gerçek gecikme = ölçülen − çözünürlük. */
@@ -37,7 +36,6 @@ function snapshot() {
     wagered: bucket.wagered,
     paid: bucket.paid,
     games: bucket.games,
-    byGame: { ...bucket.byGame },
     crashProfit: crashProfit(),
     rssMb: Math.round(mem.rss / 1048576),
     heapMb: Math.round(mem.heapUsed / 1048576),
@@ -63,6 +61,6 @@ function start(getCrashProfit) {
 }
 
 /** Kapanmış dakikalar + içinde bulunulan dakikanın anlık (kısmi) değeri. */
-function series() { return { stepMs: STEP_MS, items: [...samples, { ...snapshot(), partial: true }] }; }
+function series() { return { items: [...samples, { ...snapshot(), partial: true }] }; }
 
 module.exports = { start, sample, series };

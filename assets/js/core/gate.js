@@ -1,5 +1,5 @@
 /* Oyuna giriş denetimi: oyunlar yalnızca oturum açıkken açılır. Ana sayfa ve oyun sayfaları aynı kuralı kullanır. */
-import { h, icon, qs } from './dom.js?v=7';
+import { h, icon, qs } from './dom.js?v=8';
 
 export const GAMES = {
   crash: { name: 'Crash', art: '/assets/img/games/crash-t.webp' },

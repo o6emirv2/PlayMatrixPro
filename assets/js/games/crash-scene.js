@@ -3,7 +3,7 @@
  * sayfadaki canlı panel kullanır. Tuval ölçüleri CSS pikseliyle hesaplanır; gölge bulanıklığı yerine katmanlı çizgi
  * kullanılır ki telefonlarda kare hızı düşmesin. Azaltılmış hareket ayarında yıldız, kıvılcım ve patlama durur.
  */
-import { prefersReducedMotion } from '../core/dom.js?v=7';
+import { prefersReducedMotion } from '../core/dom.js?v=8';
 
 const GROWTH = 0.00006; // sunucudaki büyüme katsayısıyla aynı
 const TAU = Math.PI * 2;

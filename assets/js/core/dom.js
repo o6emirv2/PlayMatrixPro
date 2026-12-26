@@ -1,8 +1,8 @@
 /* DOM ve biçimlendirme yardımcıları. Dinamik metin her zaman düz metin olarak basılır (XSS koruması). */
-import { serverNow } from './config.js?v=7';
+import { serverNow } from './config.js?v=8';
 
 /* ?v=: simge seti değişince önbellekteki eski sprite yerine yenisi alınsın (servis çalışanı simgeleri önbellekten verir) */
-const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=7`;
+const SPRITE = `${new URL('../../icons/sprite.svg', import.meta.url).pathname}?v=8`;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** h('div', { class, on: { click }, data: {...}, attrs }, ...children) */

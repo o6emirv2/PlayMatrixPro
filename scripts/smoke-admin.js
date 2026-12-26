@@ -37,7 +37,7 @@ async function run({ call, connect, emit, next, step, tokens, devToken, wait }) 
     assert.ok(r.users.total >= 2);
     assert.ok(r.crash.stats && r.bots.games && r.server.storage.kind === 'memory');
     assert.deepEqual(r.players.map((p) => p.activityLabel), []);
-    assert.ok(Array.isArray(r.metrics.items) && r.metrics.items.length >= 1 && r.metrics.stepMs === 60000);
+    assert.ok(r.metrics.items.length >= 1 && r.metrics.items.at(-1).partial);
     assert.ok(Array.isArray(r.feed));
   });
 

@@ -1,12 +1,12 @@
 /* Satranç ekranı: mermer ya da ceviz tahta, 3B taşlar, sürükle-bırak ve tıkla-oyna, terfi seçimi, saatler, hamle şeridi,
    geçmişe bakma, görünüm seçimi, beraberlik ve PGN. Tahta her güncellemede yeniden kurulmaz; yalnızca değişen kareler çizilir. */
-import '../../../shared/chess-engine.js?v=7';
-import { h, icon, prefersReducedMotion } from '../core/dom.js?v=7';
-import { toast, openDrawer } from '../core/ui.js?v=7';
-import { serverNow } from '../core/config.js?v=7';
-import { sound } from '../core/sound.js?v=7';
-import { createTableClient, ruleText, reasonText } from './tables.js?v=7';
-import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=7';
+import '../../../shared/chess-engine.js?v=8';
+import { h, icon, prefersReducedMotion } from '../core/dom.js?v=8';
+import { toast, openDrawer } from '../core/ui.js?v=8';
+import { serverNow } from '../core/config.js?v=8';
+import { sound } from '../core/sound.js?v=8';
+import { createTableClient, ruleText, reasonText } from './tables.js?v=8';
+import { injectPieceSprite, pieceEl, PIECE_NAMES } from './chess-pieces.js?v=8';
 
 const Engine = window.PMChess;
 const FILES = 'abcdefgh';
