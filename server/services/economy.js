@@ -4,6 +4,7 @@
  *
  * Oyun bahisleri "emanet" (escrow) modeliyle çalışır:
  *   placeStake  → bakiye düşülür, users.openStakes.<id> kaydı açılır
+ *   raiseStake  → açık emanet büyür (ikiye katlama, bölme, sigorta)
  *   settleStake → ödeme yapılır, kayıt kapanır, harcanan MC seviye/haftalık aktifliğe işlenir
  * Sunucu yeniden başlarsa açık kalan emanetler açılışta otomatik iade edilir (refundOrphanStakes).
  * Böylece yeniden başlatma, çökme veya dağıtım sırasında hiçbir oyuncu MC kaybetmez.
@@ -115,6 +116,26 @@ async function placeStake({ uid, amount, game, ref, stakeId }) {
   users.invalidate(uid);
   events.emit('balance', { uid, balance, delta: placed ? -value : 0, reason: `${game}_stake` });
   return { balance, stakeId: id };
+}
+
+/** Açık emaneti büyütür (BlackJack: ikiye katlama, bölme, sigorta). Emanet kapandıysa ya da until geçtiyse bakiyeye dokunmaz. */
+async function raiseStake({ uid, stakeId, amount, game, until }) {
+  const value = toInt(amount);
+  if (value <= 0) throw fail(400, 'BET_INVALID');
+  const userRef = db().collection('users').doc(uid);
+  const id = stakeKey(stakeId);
+  let balance = 0;
+  await db().runTransaction(async (tx) => {
+    const user = (await tx.get(userRef)).data();
+    const stake = user?.openStakes?.[id];
+    if (!stake || Date.now() > until) throw fail(409, 'CONFLICT', 'Karar zamanında kaydedilemedi, bahsin değişmedi.');
+    const current = toInt(user.balance);
+    if (current < value) throw fail(409, 'INSUFFICIENT_BALANCE');
+    balance = current - value;
+    tx.update(userRef, { balance, [`openStakes.${id}.amount`]: toInt(stake.amount) + value, updatedAt: Date.now() });
+  });
+  users.invalidate(uid);
+  events.emit('balance', { uid, balance, delta: -value, reason: `${game}_stake` });
 }
 
 /**
@@ -292,4 +313,4 @@ async function recentLedger({ before, limit }) {
   return snap.docs.map(ledgerRow);
 }
 
-module.exports = { events, credit, setBalance, placeStake, settleStake, settleReliably, refundOrphanStakes, weekly, ledgerFor, recentLedger, REASON_LABELS };
+module.exports = { events, credit, setBalance, placeStake, raiseStake, settleStake, settleReliably, refundOrphanStakes, weekly, ledgerFor, recentLedger, REASON_LABELS };

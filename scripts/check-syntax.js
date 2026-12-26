@@ -46,7 +46,7 @@ for (const d of CJS_DIRS) for (const f of walk(path.join(ROOT, d))) check(f, fal
 for (const d of ESM_DIRS) for (const f of walk(path.join(ROOT, d))) check(f, true);
 
 // HTML sayfalarında satır içi betik / stil olmamalı (CSP)
-const htmlFiles = ['index.html', '404.html', 'offline.html', 'admin/index.html', 'games/crash/index.html', 'games/chess/index.html', 'games/pisti/index.html', ...fs.readdirSync(path.join(ROOT, 'legal')).map((f) => `legal/${f}`)];
+const htmlFiles = ['index.html', '404.html', 'offline.html', 'admin/index.html', 'games/blackjack/index.html', 'games/crash/index.html', 'games/chess/index.html', 'games/pisti/index.html', ...fs.readdirSync(path.join(ROOT, 'legal')).map((f) => `legal/${f}`)];
 for (const f of htmlFiles) {
   const full = path.join(ROOT, f);
   if (!fs.existsSync(full)) continue;

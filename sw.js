@@ -1,4 +1,4 @@
-/* PlayMatrix servis çalışanı: çevrimdışı kabuk + görsel/yazı tipi önbelleği. API ve soket asla önbelleğe alınmaz. */
+/* PlayMatrix servis çalışanı: çevrimdışı kabuk + görsel, krupiye yayını ve yazı tipi önbelleği. API ve soket asla önbelleğe alınmaz. */
 const VERSION = 'pm-v5.1.0';
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
@@ -18,7 +18,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/admin')) return;
-  const isImmutable = /^\/assets\/(fonts|img|icons|vendor)\//.test(url.pathname);
+  const isImmutable = /^\/assets\/(fonts|img|icons|media|vendor)\//.test(url.pathname);
   if (isImmutable) {
     event.respondWith(caches.match(req).then(async (hit) => {
       if (hit) return hit;

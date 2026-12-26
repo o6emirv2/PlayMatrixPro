@@ -4,7 +4,7 @@ import { api } from '../core/api.js?v=8';
 import { THEMES } from '../core/ui.js?v=8';
 import { A, getPath, setPath, touch, bind, live, page, card, grid, stat, dbStat, table, chip, mc, mult, when, ago, duration, field, text, toggle, select, saveBar, csvButton, stamp, paintIf, minute } from './kit.js?v=8';
 
-const GAMES = [['crash', 'Crash', 'rocket'], ['chess', 'Satranç', 'chess-knight'], ['pisti', 'Pişti', 'suit-spade']];
+const GAMES = [['blackjack', 'BlackJack', 'blackjack'], ['crash', 'Crash', 'rocket'], ['chess', 'Satranç', 'chess-knight'], ['pisti', 'Pişti', 'suit-spade']];
 const GAME = Object.fromEntries(GAMES.map(([id, name, ic]) => [id, { name, ic }]));
 
 /* ============================== ANA SAYFA ============================== */
@@ -68,7 +68,7 @@ export async function renderHome() {
     card('Önizleme', homePreview(), { tone: 'wheel', icon: 'smartphone', sub: 'Kaydetmeden önce sonucu gör', cls: 'is-sticky' })),
   grid(2,
     card('Oyun sırası ve rozetler', h('div', { class: 'ad-stack' }, orderEditor(),
-      grid(3, GAMES.map(([id, name]) => field(`${name} rozeti`, text('home', `gameBadges.${id}`, { max: 16, placeholder: 'Boşsa gösterilmez' }))))), { tone: 'pisti', icon: 'gamepad-2', sub: 'İlk sıradaki oyun büyük kartla öne çıkar' }),
+      grid(2, GAMES.map(([id, name]) => field(`${name} rozeti`, text('home', `gameBadges.${id}`, { max: 16, placeholder: 'Boşsa gösterilmez' }))))), { tone: 'pisti', icon: 'gamepad-2', sub: 'İlk sıradaki oyun büyük kartla öne çıkar' }),
     card('İletişim', h('div', { class: 'ad-stack' },
       field('E-posta', text('home', 'contact.email', { max: 120 })),
       field('Telegram', text('home', 'contact.telegram', { max: 300, placeholder: 'https://t.me/…' })),
@@ -82,6 +82,7 @@ export async function renderHome() {
 /* ============================== BAKIM ============================== */
 export async function renderMaintenance() {
   const rows = [['site', 'server', 'Tüm site', 'Oyuncular giriş yapamaz, bakım ekranını görür. Yönetim paneli çalışmaya devam eder.', 'support'],
+    ['games.blackjack', 'blackjack', 'BlackJack', 'Yeni el açılmaz, süren el tamamlanır ve ödenir.', 'blackjack'],
     ['games.crash', 'rocket', 'Crash', 'Yeni bahis alınmaz, süren tur tamamlanır.', 'crash'],
     ['games.chess', 'chess-knight', 'Satranç', 'Yeni oda açılmaz, bekleyen odalar kapanır ve bahisler iade edilir.', 'chess'],
     ['games.pisti', 'suit-spade', 'Pişti', 'Yeni oda açılmaz, bekleyen odalar kapanır ve bahisler iade edilir.', 'pisti']];
@@ -113,6 +114,7 @@ const ACTIONS = {
   'user.ban': ['Hesap yasaklandı', 'oyuncu'], 'user.unban': ['Yasak kaldırıldı', 'oyuncu'], 'user.mute': ['Oyuncu susturuldu', 'oyuncu'], 'user.unmute': ['Susturma kaldırıldı', 'oyuncu'], 'user.revoke': ['Oturumlar kapatıldı', 'oyuncu'], 'user.kick': ['Bağlantı kesildi', 'oyuncu'],
   'user.verifyEmail': ['E-posta elle doğrulandı', 'oyuncu'], 'user.notify': ['Bildirim gönderildi', 'oyuncu'], 'user.delete': ['Hesap silindi', 'oyuncu'],
   'promo.create': ['Promosyon kodu oluşturuldu', 'ekonomi'], 'promo.update': ['Promosyon kodu düzenlendi', 'ekonomi'], 'promo.delete': ['Promosyon kodu silindi', 'ekonomi'], 'weekly.distribute': ['Haftalık ödül dağıtıldı', 'ekonomi'],
+  'blackjack.pause': ['BlackJack durduruldu', 'oyun'], 'blackjack.resume': ['BlackJack devam ettirildi', 'oyun'], 'blackjack.resetStats': ['BlackJack istatistikleri sıfırlandı', 'oyun'],
   'crash.next': ['Crash: sonraki çarpan', 'oyun'], 'crash.queue': ['Crash: kuyruk değişti', 'oyun'], 'crash.force': ['Crash: tur elle bitirildi', 'oyun'], 'crash.pause': ['Crash durduruldu', 'oyun'], 'crash.resume': ['Crash devam ettirildi', 'oyun'], 'crash.resetStats': ['Crash istatistikleri sıfırlandı', 'oyun'],
   'table.close': ['Oda kapatıldı', 'oyun'], 'bots.resetStats': ['Bot istatistikleri sıfırlandı', 'oyun'],
   'chat.delete': ['Sohbet mesajı silindi', 'topluluk'], 'chat.clear': ['Sohbet temizlendi', 'topluluk'], 'report.resolve': ['Şikâyet kapatıldı', 'topluluk'], 'support.reply': ['Destek yanıtı gönderildi', 'topluluk'], 'support.status': ['Destek talebi durumu', 'topluluk'], 'broadcast.create': ['Duyuru yayınlandı', 'topluluk'], 'broadcast.active': ['Duyuru durumu değişti', 'topluluk']
@@ -122,7 +124,7 @@ const SOURCE = { admin: 'Yönetici girişi', http: 'İstek', process: 'Sunucu' }
 const NOT_DISTRIBUTED = { disabled: 'yarış kapalı', running: 'dağıtım sürüyor' };
 const GROUPS = [['', 'Tüm işlemler'], ['giris', 'Giriş'], ['oyuncu', 'Oyuncular'], ['oyun', 'Oyunlar'], ['ekonomi', 'Ekonomi'], ['topluluk', 'Topluluk'], ['ayar', 'Ayarlar']];
 const GROUP_TONE = { giris: 'support', oyuncu: 'social', oyun: 'crash', ekonomi: 'weekly', topluluk: 'promo', ayar: 'level' };
-const SECTION = { home: 'ana sayfa', theme: 'tema', rewards: 'ödüller', wheel: 'çark', promo: 'promosyon', levels: 'seviye', chat: 'sohbet', security: 'kayıt güvenliği', maintenance: 'bakım', games: 'oyunlar', 'games.crash': 'Crash', 'games.chess': 'Satranç', 'games.pisti': 'Pişti', 'games.chess.bot': 'Satranç botu', 'games.pisti.bot': 'Pişti botu' };
+const SECTION = { home: 'ana sayfa', theme: 'tema', rewards: 'ödüller', wheel: 'çark', promo: 'promosyon', levels: 'seviye', chat: 'sohbet', security: 'kayıt güvenliği', maintenance: 'bakım', games: 'oyunlar', 'games.blackjack': 'BlackJack', 'games.crash': 'Crash', 'games.chess': 'Satranç', 'games.pisti': 'Pişti', 'games.chess.bot': 'Satranç botu', 'games.pisti.bot': 'Pişti botu' };
 const VERDICT = { dismiss: 'yoksayıldı', mute: 'susturuldu', ban: 'yasaklandı', delete: 'mesaj silindi' };
 const TICKET = { open: 'açık', answered: 'yanıtlandı', closed: 'kapalı' };
 const actionName = (a) => ACTIONS[a]?.[0] || a;

@@ -11,6 +11,7 @@ import { A, loadConfig, discardDrafts, page, card, duration } from './kit.js?v=8
 import { initPalette, openPalette, MOD } from './palette.js?v=8';
 import { renderDashboard } from './dashboard.js?v=8';
 import { renderUsers, renderUser } from './users.js?v=8';
+import { renderBlackjack } from './blackjack.js?v=8';
 import { renderCrash, renderTableGame, renderBots } from './games.js?v=8';
 import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=8';
 import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=8';
@@ -35,6 +36,7 @@ const NAV = [
     { id: 'support', icon: 'headset', label: 'Destek talepleri', tone: 'support' },
     { id: 'chat', icon: 'messages-square', label: 'Sohbet ve şikâyetler', tone: 'promo' }]],
   ['Oyunlar', [
+    { id: 'blackjack', icon: 'blackjack', label: 'BlackJack masası', tone: 'blackjack' },
     { id: 'crash', icon: 'rocket', label: 'Crash kontrolü', tone: 'crash' },
     { id: 'chess', icon: 'chess-knight', label: 'Satranç', tone: 'chess' },
     { id: 'pisti', icon: 'suit-spade', label: 'Pişti', tone: 'pisti' },
@@ -289,6 +291,7 @@ async function logout() {
 const ROUTES = {
   dashboard: renderDashboard,
   users: (ctx) => (ctx.arg ? renderUser(ctx) : renderUsers(ctx)),
+  blackjack: renderBlackjack,
   crash: renderCrash,
   chess: (ctx) => renderTableGame(ctx, 'chess'),
   pisti: (ctx) => renderTableGame(ctx, 'pisti'),

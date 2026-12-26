@@ -119,6 +119,7 @@ function bootJob(name, run) {
 function startDataServices() {
   bootJob('yarım kalan bahislerin iadesi', economy.refundOrphanStakes);
   bootJob('Crash istatistikleri', games.get('crash').loadStats);
+  bootJob('BlackJack istatistikleri', games.get('blackjack').loadStats);
   bootJob('bot istatistikleri', botStats.load);
   bootJob('genel sohbet geçmişi', social.loadGlobal);
   botStats.start();

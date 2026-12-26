@@ -28,6 +28,7 @@ function helmetMiddleware() {
         'script-src': ["'self'", 'https://www.googletagmanager.com'],
         'style-src': ["'self'"],
         'img-src': ["'self'", 'data:', 'blob:', 'https://www.google-analytics.com', 'https://www.googletagmanager.com'],
+        'media-src': ["'self'", 'blob:'],
         'font-src': ["'self'"],
         'connect-src': ["'self'", ...apiOrigins, ...wsOrigins,
           'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://firebaseinstallations.googleapis.com',

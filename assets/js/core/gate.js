@@ -2,6 +2,7 @@
 import { h, icon, qs } from './dom.js?v=8';
 
 export const GAMES = {
+  blackjack: { name: 'ONE BlackJack', art: '/assets/img/games/blackjack-t.webp' },
   crash: { name: 'Crash', art: '/assets/img/games/crash-t.webp' },
   chess: { name: 'Satranç', art: '/assets/img/games/chess-t.webp' },
   pisti: { name: 'Pişti', art: '/assets/img/games/pisti-t.webp' }
@@ -17,7 +18,7 @@ export function gameTarget(raw) {
   let url;
   try { url = new URL(raw, location.origin); } catch (_) { return null; }
   if (url.origin !== location.origin) return null;
-  const m = /^\/games\/(crash|chess|pisti)\/(?:index\.html)?$/.exec(url.pathname);
+  const m = /^\/games\/(blackjack|crash|chess|pisti)\/(?:index\.html)?$/.exec(url.pathname);
   if (!m) return null;
   const q = new URLSearchParams();
   for (const [k, re] of Object.entries(QUERY)) { const v = url.searchParams.get(k); if (v && re.test(v)) q.set(k, v); }

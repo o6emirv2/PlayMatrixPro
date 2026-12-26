@@ -6,7 +6,7 @@ import { onSocket, request, onStatus } from '../core/socket.js?v=8';
 import { avatar } from '../core/ui.js?v=8';
 
 const MAX = 12;
-const GAME_AT = { crash: "Crash'te", chess: 'Satrançta', pisti: 'Piştide' };
+const GAME_AT = { blackjack: "BlackJack'te", crash: "Crash'te", chess: 'Satrançta', pisti: 'Piştide' };
 const ORDINAL = ['birinci', 'ikinci', 'üçüncü'];
 let items = [];
 let thresholds = { crashMult: 5, tablePayout: 1000 };

@@ -1,5 +1,5 @@
 /* Crash istemcisi: tur olaylarını dinler, çarpanı sunucu saatiyle hesaplar, yan yana iki bahis paneli yönetir. */
-import { h, icon, qs, qsa, fmtNum, fmtShort, fmtMult, floor2, floorSafe, prefersReducedMotion } from '../core/dom.js?v=8';
+import { h, icon, qs, qsa, fmtNum, fmtShort, fmtMult, floor2, floorSafe, setText, prefersReducedMotion } from '../core/dom.js?v=8';
 import { state, on, setInGame } from '../core/store.js?v=8';
 import { onSocket, request, onStatus } from '../core/socket.js?v=8';
 import { serverNow } from '../core/config.js?v=8';
@@ -40,9 +40,6 @@ const rules = () => [
   ['Güvence:', 'Sunucu yeniden başlarsa yarım kalan bahisler otomatik iade edilir.'],
   ['Seviye:', 'Bu oyunda harcadığın her MC seviyene ve haftalık aktifliğine sayılır.']
 ];
-
-/** Metni yalnızca değiştiyse yazar: saniyede 60 kez çalışan alanlarda gereksiz yerleşim hesabı olmaz. */
-function setText(el, text) { if (el.__t !== text) { el.__t = text; el.textContent = text; } }
 
 /* ------------------------------ Okuma alanı ------------------------------ */
 function stagePhase() { return G.online ? G.phase : 'offline'; }

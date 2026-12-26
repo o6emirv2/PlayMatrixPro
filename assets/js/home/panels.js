@@ -197,6 +197,7 @@ function paintPlayer(box, p, rel, { modal, onMessage, reload }) {
       p.createdAt ? h('div', { class: 'player-since' }, `${new Date(p.createdAt).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })} tarihinden beri üye`) : null),
     h('div', { class: 'stat-grid' }, cell('Oyun', fmtNum(s.played)), cell('Galibiyet', fmtNum(s.wins)), cell('Kazanma', s.played ? `%${rate}` : '—')),
     h('div', { class: 'player-games' },
+      game('blackjack', 'BlackJack', s.blackjack, `${fmtNum(s.blackjack.wins)} galibiyet`),
       game('rocket', 'Crash', s.crash, s.crash.best ? `En iyi ${fmtMult(s.crash.best)}` : 'Henüz çıkış yok'),
       game('chess-knight', 'Satranç', s.chess, `${fmtNum(s.chess.wins)} galibiyet`),
       game('suit-spade', 'Pişti', s.pisti, `${fmtNum(s.pisti.wins)} galibiyet`)),

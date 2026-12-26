@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>PlayMatrix — Crash, Satranç ve Pişti</title>
-  <meta name="description" content="PlayMatrix'te Crash, Satranç ve Pişti oyna. Gerçek para yok: sanal MC ile rekabet et, günlük çark ve haftalık ödülleri topla.">
+  <title>PlayMatrix — BlackJack, Crash, Satranç ve Pişti</title>
+  <meta name="description" content="PlayMatrix'te canlı krupiyeli BlackJack, Crash, Satranç ve Pişti oyna. Gerçek para yok: sanal MC ile rekabet et, günlük çark ve haftalık ödülleri topla.">
   <meta name="theme-color" content="#1D2024">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,8 +17,8 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="tr_TR">
   <meta property="og:site_name" content="PlayMatrix">
-  <meta property="og:title" content="PlayMatrix — Crash, Satranç ve Pişti">
-  <meta property="og:description" content="Üç oyun, tek hesap. Sanal MC ile oyna, günlük çark ve haftalık ödülleri topla.">
+  <meta property="og:title" content="PlayMatrix — BlackJack, Crash, Satranç ve Pişti">
+  <meta property="og:description" content="Dört oyun, tek hesap. Sanal MC ile oyna, günlük çark ve haftalık ödülleri topla.">
   <meta property="og:url" content="https://playmatrix.com.tr/">
   <meta property="og:image" content="https://playmatrix.com.tr/assets/img/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -53,6 +53,7 @@
     <div class="pills-in">
       <a class="pill" data-tone="board" href="#" data-nav="home"><span class="pill-ico"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-home-f"/></svg></span><span>Ana Sayfa</span></a>
       <a class="pill" data-tone="social" href="#oyunlar" data-nav="games"><span class="pill-ico"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-gamepad-f"/></svg></span><span>Oyunlar</span></a>
+      <a class="pill" data-tone="blackjack" href="/games/blackjack/" data-quick="blackjack"><span class="pill-ico"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-blackjack"/></svg></span><span>BlackJack</span></a>
       <a class="pill" data-tone="crash" href="/games/crash/" data-quick="crash"><span class="pill-ico"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-rocket"/></svg></span><span>Crash</span></a>
       <a class="pill" data-tone="chess" href="/games/chess/" data-quick="chess"><span class="pill-ico"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-chess-knight"/></svg></span><span>Satranç</span></a>
       <a class="pill" data-tone="pisti" href="/games/pisti/" data-quick="pisti"><span class="pill-ico"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-suit-spade"/></svg></span><span>Pişti</span></a>
@@ -65,7 +66,7 @@
   <main id="icerik" class="views" tabindex="-1">
     <!-- ============ ANA SAYFA ============ -->
     <section class="view is-active" data-view="home" id="anasayfa" aria-labelledby="homeTitle">
-      <h1 class="sr-only" id="homeTitle">PlayMatrix: Crash, Satranç ve Pişti</h1>
+      <h1 class="sr-only" id="homeTitle">PlayMatrix: ONE BlackJack, Crash, Satranç ve Pişti</h1>
 
       <div class="promo" id="promo" role="region" aria-roledescription="kaydırmalı afiş" aria-label="Öne çıkanlar">
         <div class="promo-track" id="promoTrack">
@@ -77,6 +78,14 @@
               <button class="slide-cta" type="button" id="slideMainCta" data-action="register">Kayıt Ol</button>
             </div>
             <div class="slide-art art-crest" aria-hidden="true"><span class="art-rays"></span><img class="art-burst" src="/assets/img/games/burst.webp" alt="" width="700" height="700" decoding="async"><img class="art-main" src="/assets/img/crest-384.webp" alt="" width="190" height="190"></div>
+          </article>
+          <article class="slide slide-blackjack" data-tone="blackjack" aria-roledescription="afiş">
+            <div class="slide-copy">
+              <span class="slide-kicker is-live">Canlı krupiye</span>
+              <strong class="slide-big">BlackJack</strong>
+              <span class="slide-text">Canlı masada yerini al</span>
+              <a class="slide-cta" href="/games/blackjack/" data-quick="blackjack">Masaya Otur</a>
+            </div>
           </article>
           <article class="slide slide-wheel" data-tone="wheel" aria-roledescription="afiş">
             <div class="slide-copy">
@@ -124,6 +133,7 @@
         </div>
 
         <ul class="cats" aria-label="Hızlı erişim">
+          <li class="cat-lead"><a class="cat" data-tone="blackjack" href="/games/blackjack/" data-quick="blackjack"><span class="cat-ico i3-blackjack"></span><span class="cat-name">BlackJack</span><span class="cat-sub">Canlı krupiye</span></a></li>
           <li><a class="cat" data-tone="crash" href="/games/crash/" data-quick="crash"><span class="cat-ico i3-rocket"></span><span class="cat-name">Crash</span></a></li>
           <li><a class="cat" data-tone="chess" href="/games/chess/" data-quick="chess"><span class="cat-ico i3-knight"></span><span class="cat-name">Satranç</span></a></li>
           <li><a class="cat" data-tone="pisti" href="/games/pisti/" data-quick="pisti"><span class="cat-ico i3-cards"></span><span class="cat-name">Pişti</span></a></li>
@@ -151,6 +161,17 @@
         </div>
 
         <ul class="gcards" id="gcards" aria-label="Oyunlar">
+          <li data-kind="table" data-game-card="blackjack">
+            <a class="gcard" data-tone="blackjack" data-tilt href="/games/blackjack/" data-quick="blackjack">
+              <span class="gcard-art" aria-hidden="true"><span class="gpic"></span></span>
+              <span class="gcard-badges"><b class="bdg bdg-red">CANLI</b><b class="bdg bdg-blue" data-badge-extra hidden></b><span class="gcard-count" data-count hidden><svg class="i" aria-hidden="true"><use href="/assets/icons/sprite.svg?v=8#i-users"/></svg><b>0</b><span class="sr-only"> oyuncu</span></span></span>
+              <span class="gcard-info">
+                <span class="gcard-name">ONE BlackJack</span>
+                <span class="gcard-by"><span class="gcard-genre">Canlı masa</span>Yer sınırı yok</span>
+                <span class="gcard-cta" aria-hidden="true"><span>Oyna</span><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-arrow-right"/></svg></span>
+              </span>
+            </a>
+          </li>
           <li data-kind="instant" data-game-card="crash">
             <a class="gcard" data-tone="crash" data-tilt href="/games/crash/" data-quick="crash">
               <span class="gcard-art" data-live-crash aria-hidden="true"><span class="gpic"></span><span class="gcard-live"><b class="gcard-mult num" data-lc="mult">…</b><span class="gcard-state" data-lc="sub">Tur bekleniyor</span></span><span class="gcard-hist" data-lc="history" data-max="7"></span></span>
@@ -214,6 +235,19 @@
         </div>
       </div>
       <div class="tables" id="tables">
+        <article class="table table-blackjack" data-tone="blackjack" data-game="blackjack">
+          <div class="table-art" aria-hidden="true"><span class="gpic"></span></div>
+          <div class="table-body">
+            <div class="table-top"><h3 class="table-name">ONE BlackJack</h3><span class="chip" data-badge hidden></span></div>
+            <p class="table-desc">Canlı krupiyeye karşı 21 oyna. Dört yan bahis seçeneği var, masada yer sınırı yok.</p>
+            <dl class="table-facts">
+              <div><dt>Bahis</dt><dd data-range>10 – 5.000 MC</dd></div>
+              <div><dt>Masada</dt><dd data-live>—</dd></div>
+            </dl>
+            <a class="btn btn-gold btn-block" href="/games/blackjack/" data-cta>Masaya otur</a>
+          </div>
+        </article>
+
         <article class="table table-crash" data-tone="crash" data-game="crash">
           <div class="table-art" data-live-crash aria-hidden="true">
             <span class="gpic"></span>
@@ -247,7 +281,7 @@
           <div class="table-art" aria-hidden="true"><span class="gpic"></span></div>
           <div class="table-body">
             <div class="table-top"><h3 class="table-name">Pişti</h3><span class="chip" data-badge hidden></span></div>
-            <p class="table-desc">2 ya da 4 kişi, 52 ya da 104 kart. Pişti 10, vale piştisi 20 puan.</p>
+            <p class="table-desc">2 ya da 4 kişi, takımlı oyun. Puan hedefine ilk ulaşan kazanır.</p>
             <dl class="table-facts">
               <div><dt>Bahis</dt><dd data-range>500 – 5.000 MC</dd></div>
               <div><dt>Açık oda</dt><dd data-live>—</dd></div>
@@ -396,7 +430,7 @@
     <div class="foot-in">
       <div class="foot-brand">
         <a class="foot-logo" href="#" aria-label="PlayMatrix ana sayfa"><img src="/assets/img/crest-96.webp" alt="" width="44" height="44"><span class="wordmark wordmark-lg">Play<b>Matrix</b></span></a>
-        <p class="foot-text">PlayMatrix; Crash, Satranç ve Pişti oynayabileceğin ücretsiz bir oyun platformudur. Gerçek para kullanılmaz: MC yalnızca oyun içi sanal puandır; satın alınamaz, nakde çevrilemez ve devredilemez.</p>
+        <p class="foot-text">PlayMatrix; canlı krupiyeli BlackJack, Crash, Satranç ve Pişti oynayabileceğin ücretsiz bir oyun platformudur. Gerçek para kullanılmaz: MC yalnızca oyun içi sanal puandır; satın alınamaz, nakde çevrilemez ve devredilemez.</p>
         <div class="foot-badges">
           <span class="badge-18" aria-label="18 yaş ve üzeri">18<sup>+</sup></span>
           <a class="foot-badge" href="/legal/sorumlu-oyun.html"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-shield-check"/></svg><span>Sorumlu<br>Oyun</span></a>

@@ -44,10 +44,10 @@ function middle(rank, suit) {
   }));
 }
 
-/** Açık kart. card: değer + tür (ör. 'TD' karo onlu). */
-export function cardEl(card, { tag = 'div', cls = '', attrs = {} } = {}) {
+/** Açık kart. card: değer + tür (ör. 'TD' karo onlu). plain: Pişti puanı gösterilmez. */
+export function cardEl(card, { tag = 'div', cls = '', plain = false, attrs = {} } = {}) {
   const [r, s] = card; const suit = SUIT[s];
-  const pts = cardPoints(card);
+  const pts = plain ? 0 : cardPoints(card);
   return h(tag, {
     class: `pc ${suit.red ? 'is-red' : 'is-black'} ${r in COURT ? 'is-court' : ''} ${r === 'T' ? 'is-ten' : ''} ${cls}`.replace(/\s+/g, ' ').trim(),
     'aria-label': cardName(card) + (pts ? `, ${pts} puan` : ''),

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="tr" data-theme="cuha" data-app>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>ONE BlackJack — PlayMatrix</title>
+  <meta name="description" content="PlayMatrix ONE BlackJack: canlı krupiyeli tek masa, sınırsız oyuncu. Herkes aynı elle başlar, kararını kendi verir. Sanal MC ile oynanır.">
+  <meta name="theme-color" content="#0D0F1C">
+  <link rel="canonical" href="https://playmatrix.com.tr/games/blackjack/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:title" content="PlayMatrix ONE BlackJack">
+  <meta property="og:description" content="Canlı krupiyeli tek masa. Herkes aynı elle başlar, kararını kendi verir.">
+  <meta property="og:image" content="https://playmatrix.com.tr/assets/img/og.png">
+  <link rel="preload" href="/assets/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/media/blackjack/plate-s.webp" as="image" type="image/webp">
+  <link rel="stylesheet" href="/assets/css/core.css?v=8">
+  <link rel="stylesheet" href="/assets/css/panels.css?v=8">
+  <link rel="stylesheet" href="/assets/css/game.css?v=8">
+  <link rel="stylesheet" href="/assets/css/cards.css?v=8">
+  <link rel="stylesheet" href="/assets/css/blackjack.css?v=8">
+  <link rel="stylesheet" href="/assets/css/intro.css?v=8">
+  <script type="module" src="/assets/js/games/blackjack.js?v=8"></script>
+</head>
+<body class="game-page page-blackjack has-intro">
+  <div class="intro intro-blackjack" id="intro" role="progressbar" aria-label="ONE BlackJack yükleniyor" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <span class="intro-brand" aria-hidden="true"><img src="/assets/img/crest-96.webp" alt="" width="34" height="34">PlayMatrix</span>
+    <div class="intro-scene" aria-hidden="true">
+      <img class="ib-set" src="/assets/media/blackjack/plate-s.webp" alt="" width="1200" height="632" fetchpriority="high">
+      <img class="ib-set is-blur" src="/assets/media/blackjack/plate-s.webp" alt="" width="1200" height="632">
+      <span class="ib-shade"></span>
+      <span class="ib-live"><i></i>Canlı yayın</span>
+    </div>
+    <div class="intro-panel">
+      <strong class="intro-title">ONE BlackJack</strong>
+      <span class="intro-tag">Canlı krupiye masasına bağlanılıyor</span>
+      <span class="intro-bar" aria-hidden="true"><i></i></span>
+      <span class="intro-row"><span id="introStep" role="status">Oyun dosyaları yükleniyor</span><b id="introPct" aria-hidden="true">%0</b></span>
+      <span class="intro-note" id="introNote" role="alert" hidden></span>
+      <span class="intro-actions" id="introActions" hidden></span>
+      <a class="intro-fallback" href="">Açılmadıysa sayfayı yenile</a>
+    </div>
+  </div>
+  <div id="announce" class="announce" hidden></div>
+
+  <main class="bj" id="bj" data-phase="idle">
+    <div class="bj-view" id="bjView">
+      <div class="bj-plate" id="bjPlate" aria-hidden="true">
+        <img class="bj-set" id="bjSet" src="/assets/media/blackjack/plate-s.webp" alt="" width="2400" height="1264">
+        <div class="bj-cast" id="bjCast"></div>
+        <div class="bj-felt" id="bjFelt"></div>
+      </div>
+      <header class="bj-top">
+        <a class="bj-back" href="/#oyunlar" aria-label="Oyunlara dön"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-chevron-left"/></svg></a>
+        <span class="bj-name"><h1>ONE BlackJack</h1><small id="bjLimits"></small></span>
+        <span class="bj-id"><span class="bj-live" id="bjLive">Canlı</span><small id="bjId"></small></span>
+      </header>
+      <section class="bj-house" id="bjHouse" aria-label="Krupiyenin eli" hidden>
+        <div class="bj-cards" id="bjHouseCards"></div>
+        <span class="bj-who"><b class="bj-total" id="bjHouseTotal"></b>Krupiye</span>
+      </section>
+      <div class="bj-tools">
+        <button class="bj-crowd" id="bjCrowd" type="button"><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-user"/></svg><b id="bjCount">0</b><span class="bj-wait" id="bjWait" hidden><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-hourglass"/></svg><b></b></span></button>
+        <button class="bj-unmute" id="bjUnmute" type="button" hidden><svg class="i"><use href="/assets/icons/sprite.svg?v=8#i-volume-2"/></svg>Sesi aç</button>
+      </div>
+      <div class="bj-banner" id="bjBanner" role="status"></div>
+      <section class="bj-hands" id="bjHands" aria-label="El"></section>
+    </div>
+    <section class="bj-ctl" aria-label="Bahis ve kararlar">
+      <div class="bj-spots" id="bjSpots"></div>
+      <p class="bj-state" id="bjState"><span class="bj-ring" id="bjRing" aria-hidden="true" hidden><b></b></span><span id="bjStateText" role="status">Masaya bağlanılıyor</span></p>
+      <div class="bj-tray" id="bjTray"></div>
+      <div class="bj-bar" id="bjBar"></div>
+      <p class="bj-say" id="bjSay" aria-live="polite"></p>
+      <div class="bj-foot">
+        <span><small>Bakiye</small><b id="bjBalance">…</b></span>
+        <span><small>Toplam bahis</small><b id="bjStaked">0 MC</b></span>
+      </div>
+    </section>
+    <aside class="bj-side" id="bjSide" aria-label="Masa bilgileri"></aside>
+  </main>
+</body>
+</html>

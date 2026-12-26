@@ -13,20 +13,28 @@ const MAX_CRASH_MULTIPLIER = 100; // gereksinim: crash çarpanı en fazla 100x
 const BOT_MODES = ['level', 'choice', 'fixed'];
 const BOT_LABELS = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };
 const THEMES = ['cuha', 'gece', 'bordo', 'obsidyen'];
+/** Oyunlar, ana sayfadaki varsayılan sıralarıyla. */
+const GAMES = ['blackjack', 'crash', 'chess', 'pisti'];
+/** Üç oyunlu sürümün hazır ana sayfa ayarları: yönetici değiştirmediyse yenileri kullanılır. */
+const FORMER_HOME = {
+  heroTitle: 'Üç masa, tek hesap.',
+  heroText: 'Crash\'te zamanlamanı, satrançta hamleni, piştide hafızanı konuştur. Gerçek para yok; sadece MC ve rekabet var.',
+  gameOrder: ['crash', 'chess', 'pisti']
+};
 
 const DEFAULTS = Object.freeze({
   maintenance: {
     site: false,
     message: 'Kısa bir bakım çalışması yapıyoruz. Birazdan tekrar buradayız.',
-    games: { crash: false, chess: false, pisti: false }
+    games: { blackjack: false, crash: false, chess: false, pisti: false }
   },
   theme: { default: 'cuha', allowUserChoice: true },
   home: {
     announcement: { enabled: false, text: '', link: '', tone: 'info' },
-    heroTitle: 'Üç masa, tek hesap.',
-    heroText: 'Crash\'te zamanlamanı, satrançta hamleni, piştide hafızanı konuştur. Gerçek para yok; sadece MC ve rekabet var.',
-    gameBadges: { crash: 'Canlı', chess: '', pisti: '' },
-    gameOrder: ['crash', 'chess', 'pisti'],
+    heroTitle: 'Dört masa, tek hesap.',
+    heroText: 'Canlı krupiyeli BlackJack\'te kararını, Crash\'te zamanlamanı, satrançta hamleni, piştide hafızanı konuştur. Gerçek para yok; sadece MC ve rekabet var.',
+    gameBadges: { blackjack: 'Yeni', crash: 'Canlı', chess: '', pisti: '' },
+    gameOrder: GAMES,
     contact: {
       email: 'playmatrixdestek@gmail.com',
       telegram: 'https://t.me/playmatrixresmi',
@@ -56,6 +64,15 @@ const DEFAULTS = Object.freeze({
   promo: { requireVerified: true },
   levels: { base: 4000, growth: 7, maxLevel: 100 },
   games: {
+    blackjack: {
+      enabled: true,
+      minBet: 10,
+      maxBet: 5000,
+      sideBetsEnabled: true,
+      sideMax: 1000,
+      betSec: 15,
+      decideSec: 10
+    },
     crash: {
       enabled: true,
       minBet: 10,
@@ -201,10 +218,10 @@ function sanitizeBot(input, defaults, kind) {
 }
 
 /**
- * Bahis limitleri. Proje gereksinimi olan mutlak sınırlar (Crash 10–5.000, Satranç/Pişti 500–5.000)
+ * Bahis limitleri. Proje gereksinimi olan mutlak sınırlar (BlackJack/Crash 10–5.000, Satranç/Pişti 500–5.000)
  * admin panelinden daraltılabilir ama aşılamaz.
  */
-const BET_BOUNDS = { crash: [10, 5000], chess: [500, 5000], pisti: [500, 5000] };
+const BET_BOUNDS = { blackjack: [10, 5000], crash: [10, 5000], chess: [500, 5000], pisti: [500, 5000] };
 function sanitizeBets(src, d, game) {
   const [lo, hi] = BET_BOUNDS[game];
   const minBet = clampInt(src.minBet, lo, hi, d.minBet);
@@ -226,14 +243,15 @@ function sanitizeRiskTable(rows, maxMultiplier, fallback) {
 function sanitize(input) {
   const c = deepMerge(DEFAULTS, input);
   const D = DEFAULTS;
+  for (const [k, former] of Object.entries(FORMER_HOME)) if (String(c.home[k]) === String(former)) c.home[k] = D.home[k];
   const out = {};
   out.maintenance = {
     site: bool(c.maintenance.site, false),
     message: text(c.maintenance.message, 300, D.maintenance.message) || D.maintenance.message,
-    games: { crash: bool(c.maintenance.games?.crash, false), chess: bool(c.maintenance.games?.chess, false), pisti: bool(c.maintenance.games?.pisti, false) }
+    games: Object.fromEntries(GAMES.map((g) => [g, bool(c.maintenance.games?.[g], false)]))
   };
   out.theme = { default: THEMES.includes(c.theme.default) ? c.theme.default : 'cuha', allowUserChoice: bool(c.theme.allowUserChoice, true) };
-  const order = Array.isArray(c.home.gameOrder) ? c.home.gameOrder.filter((g) => ['crash', 'chess', 'pisti'].includes(g)) : [];
+  const order = Array.isArray(c.home.gameOrder) ? c.home.gameOrder.filter((g) => GAMES.includes(g)) : [];
   out.home = {
     announcement: {
       enabled: bool(c.home.announcement?.enabled, false),
@@ -243,8 +261,8 @@ function sanitize(input) {
     },
     heroTitle: text(c.home.heroTitle, 80, D.home.heroTitle) || D.home.heroTitle,
     heroText: text(c.home.heroText, 260, D.home.heroText) || D.home.heroText,
-    gameBadges: { crash: text(c.home.gameBadges?.crash, 16), chess: text(c.home.gameBadges?.chess, 16), pisti: text(c.home.gameBadges?.pisti, 16) },
-    gameOrder: [...new Set([...order, 'crash', 'chess', 'pisti'])],
+    gameBadges: Object.fromEntries(GAMES.map((g) => [g, text(c.home.gameBadges?.[g], 16)])),
+    gameOrder: [...new Set([...order, ...GAMES])],
     contact: {
       email: text(c.home.contact?.email, 120, D.home.contact.email),
       telegram: url(c.home.contact?.telegram, ''),
@@ -274,9 +292,19 @@ function sanitize(input) {
     growth: clampNum(c.levels.growth, 0, 50, D.levels.growth, 2),
     maxLevel: clampInt(c.levels.maxLevel, 10, 500, D.levels.maxLevel)
   };
+  const bj = c.games.blackjack;
   const cr = c.games.crash;
   const maxMultiplier = clampNum(cr.maxMultiplier, 2, MAX_CRASH_MULTIPLIER, D.games.crash.maxMultiplier);
+  const bjBets = sanitizeBets(bj, D.games.blackjack, 'blackjack');
   out.games = {
+    blackjack: {
+      enabled: bool(bj.enabled, true),
+      ...bjBets,
+      sideBetsEnabled: bool(bj.sideBetsEnabled, true),
+      sideMax: Math.max(bjBets.minBet, clampInt(bj.sideMax, ...BET_BOUNDS.blackjack, D.games.blackjack.sideMax)),
+      betSec: clampInt(bj.betSec, 8, 30, D.games.blackjack.betSec),
+      decideSec: clampInt(bj.decideSec, 6, 25, D.games.blackjack.decideSec)
+    },
     crash: {
       enabled: bool(cr.enabled, true),
       ...sanitizeBets(cr, D.games.crash, 'crash'),
@@ -342,7 +370,7 @@ function explain(patch, current) {
   const crash = patch.games?.crash;
   if (crash?.riskTable && !(Array.isArray(crash.riskTable) && crash.riskTable.some((r) => Number(r?.weight) > 0))) return "Risk tablosunda ağırlığı 0'dan büyük en az bir satır olmalı.";
   if (crash?.riskTable?.some?.((r) => Number(r?.max) < Number(r?.min))) return 'Risk tablosunda "en çok" değeri "en az" değerinden küçük olamaz.';
-  for (const g of ['crash', 'chess', 'pisti']) if ((patch.games?.[g]?.minBet !== undefined || patch.games?.[g]?.maxBet !== undefined) && Number(next.games[g].minBet) > Number(next.games[g].maxBet)) return 'En düşük bahis, en yüksek bahisten büyük olamaz.';
+  for (const g of GAMES) if ((patch.games?.[g]?.minBet !== undefined || patch.games?.[g]?.maxBet !== undefined) && Number(next.games[g].minBet) > Number(next.games[g].maxBet)) return 'En düşük bahis, en yüksek bahisten büyük olamaz.';
   return '';
 }
 
@@ -410,6 +438,7 @@ class ConfigService extends EventEmitter {
       promo: c.promo,
       levels: c.levels,
       games: {
+        blackjack: { enabled: c.games.blackjack.enabled, minBet: c.games.blackjack.minBet, maxBet: c.games.blackjack.maxBet },
         crash: { enabled: c.games.crash.enabled, minBet: c.games.crash.minBet, maxBet: c.games.crash.maxBet, maxMultiplier: c.games.crash.maxMultiplier, countdownSec: c.games.crash.countdownSec, maxWinPerBet: c.games.crash.maxWinPerBet },
         chess: { enabled: c.games.chess.enabled, minBet: c.games.chess.minBet, maxBet: c.games.chess.maxBet, rakePct: c.games.chess.rakePct, clockMin: c.games.chess.clockMin, incrementSec: c.games.chess.incrementSec, bot: botView('chess') },
         pisti: { enabled: c.games.pisti.enabled, minBet: c.games.pisti.minBet, maxBet: c.games.pisti.maxBet, rakePct: c.games.pisti.rakePct, turnSec: c.games.pisti.turnSec, fourPlayerEnabled: c.games.pisti.fourPlayerEnabled, doubleDeckEnabled: c.games.pisti.doubleDeckEnabled, target: PISTI_TARGET, bot: botView('pisti') }

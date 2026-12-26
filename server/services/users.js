@@ -12,9 +12,10 @@ const { configService, THEMES } = require('./configService');
 const cache = new TtlMap({ ttlMs: 15000, max: 20000 });
 const lastSeenWrites = new TtlMap({ ttlMs: 5 * 60000, max: 50000 });
 const USERNAME_CHANGE_LIMIT = 3;
-const GAMES = ['crash', 'chess', 'pisti'];
+const GAMES = ['blackjack', 'crash', 'chess', 'pisti'];
 
 const emptyStats = () => ({
+  blackjack: { played: 0, wins: 0, losses: 0, draws: 0, wagered: 0, won: 0 },
   crash: { played: 0, wins: 0, losses: 0, wagered: 0, won: 0, best: 0 },
   chess: { played: 0, wins: 0, losses: 0, draws: 0, wagered: 0, won: 0 },
   pisti: { played: 0, wins: 0, losses: 0, draws: 0, wagered: 0, won: 0 }
@@ -71,7 +72,7 @@ function publicProfile(user) {
     tier: p.tier,
     tierKey: p.tierKey,
     createdAt: user.createdAt || 0,
-    stats: { played: sum('played'), wins: sum('wins'), crash: pick('crash', 'best'), chess: pick('chess', 'draws'), pisti: pick('pisti', 'draws') }
+    stats: { played: sum('played'), wins: sum('wins'), blackjack: pick('blackjack', 'draws'), crash: pick('crash', 'best'), chess: pick('chess', 'draws'), pisti: pick('pisti', 'draws') }
   };
 }
 

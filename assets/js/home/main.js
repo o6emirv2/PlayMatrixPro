@@ -269,9 +269,10 @@ function initPromo() {
 
 /* ---------------- Arama ---------------- */
 const SEARCH_ITEMS = [
+  { t: 'ONE BlackJack', c: 'blackjack', s: 'Canlı krupiyeli masa', k: 'blackjack black jack 21 yirmibir krupiye canli casino kart masa one', ic: 'blackjack', go: '/games/blackjack/' },
   { t: 'Crash', c: 'crash', s: 'Canlı çarpan oyunu', k: 'crash roket carpan canli tur', ic: 'rocket', go: '/games/crash/' },
   { t: 'Satranç', c: 'chess', s: 'Bota ya da oyuncuya karşı', k: 'satranc chess bot masa', ic: 'chess-knight', go: '/games/chess/' },
-  { t: 'Pişti', c: 'pisti', s: '2 ya da 4 kişi', k: 'pisti kart iskambil masa esli dort kisilik 104', ic: 'suit-spade', go: '/games/pisti/' },
+  { t: 'Pişti', c: 'pisti', s: '2 ya da 4 kişi', k: 'pisti kart iskambil masa esli takim puan hedefi dort kisilik 104', ic: 'suit-spade', go: '/games/pisti/' },
   { t: 'Tüm Oyunlar', c: 'social', s: 'Masalar ve bahis aralıkları', k: 'oyunlar oyun masalar', ic: 'gamepad-f', go: '#oyunlar' },
   { t: 'Günlük Çark', c: 'wheel', s: 'Her gün ücretsiz çevir', k: 'cark gunluk odul bonus ucretsiz', ic: 'dices', act: 'wheel' },
   { t: 'Haftalık Yarış', c: 'weekly', s: 'İlk üçe ödül', k: 'haftalik yaris odul', ic: 'trophy', act: 'weekly' },
@@ -402,7 +403,7 @@ function renderLiveFacts({ online, games }) {
     qs('b', count).textContent = fmtNum(d.players);
     const cell = qs(`.table[data-game="${g}"] [data-live]`); // Crash satırını canlı tur doldurur
     if (!cell) continue;
-    cell.textContent = `${fmtNum(d.openRooms)} açık, ${fmtNum(d.playing)} oyunda`;
+    cell.textContent = g === 'blackjack' ? (d.players ? `${fmtNum(d.players)} oyuncu` : 'Yerler boş') : `${fmtNum(d.openRooms)} açık, ${fmtNum(d.playing)} oyunda`;
     cell.classList.add('is-live');
   }
 }
@@ -418,6 +419,7 @@ function renderQuick() {
 }
 
 /* ---------------- Oyunlar ekranı ---------------- */
+const TABLE_CTA = { blackjack: 'Masaya otur', crash: 'Tura katıl', chess: 'Lobiye gir', pisti: 'Lobiye gir' };
 function renderTables() {
   const { games, home } = state.config;
   for (const card of inOrder(qs('#tables'), 'data-game')) {
@@ -429,7 +431,7 @@ function renderTables() {
     badge.textContent = down ? 'Bakımda' : home.gameBadges[g];
     badge.className = `chip ${down ? 'chip-red' : 'chip-gold'}`;
     const cta = qs('[data-cta]', card);
-    cta.textContent = down ? 'Şu an kapalı' : !isReady() ? 'Giriş yap ve oyna' : g === 'crash' ? 'Tura katıl' : 'Lobiye gir';
+    cta.textContent = down ? 'Şu an kapalı' : !isReady() ? 'Giriş yap ve oyna' : TABLE_CTA[g];
     cta.classList.toggle('btn-gold', !down);
     cta.classList.toggle('btn-line', down);
     cta.setAttribute('aria-disabled', String(down));
@@ -610,7 +612,7 @@ function openBrowse() {
   const go = (fn) => () => { closeDrawer(); setTimeout(fn, 60); };
   const nav = (hash) => go(() => { location.hash = hash; });
   const tile = (tone, ic, label, fn, dot = false) => h('button', { class: 'cat', type: 'button', data: { tone }, on: { click: fn } }, h('span', { class: `cat-ico i3-${ic}` }), h('span', { class: 'cat-name' }, label), dot ? h('b', { class: 'cat-dot' }) : null);
-  const link = (tone, ic, label, href) => h('a', { class: 'cat', href, data: { tone }, on: { click: () => closeDrawer() } }, h('span', { class: `cat-ico i3-${ic}` }), h('span', { class: 'cat-name' }, label));
+  const link = (tone, ic, label, href, sub = null) => h('a', { class: 'cat', href, data: { tone }, on: { click: () => closeDrawer() } }, h('span', { class: `cat-ico i3-${ic}` }), h('span', { class: 'cat-name' }, label), sub);
   const row = (ic, label, fn, extra = null, cls = '') => h('button', { class: `browse-row ${cls}`.trim(), type: 'button', on: { click: fn } }, icon(ic), h('span', {}, label), extra);
   const ready = isReady();
   const p = state.profile;
@@ -628,6 +630,7 @@ function openBrowse() {
   const content = h('div', { class: 'browse' },
     head,
     h('div', { class: 'browse-cats' },
+      h('div', { class: 'cat-lead' }, link('blackjack', 'blackjack', 'BlackJack', '/games/blackjack/', h('span', { class: 'cat-sub' }, 'Canlı krupiye'))),
       tile('board', 'house', 'Ana Sayfa', nav('')),
       tile('wheel', 'pad', 'Oyunlar', nav('oyunlar')),
       link('crash', 'rocket', 'Crash', '/games/crash/'),
@@ -727,7 +730,7 @@ function handleRoute() {
 /* ---------------- Ekranlar ---------------- */
 const VIEW_BY_HASH = new Map([['anasayfa', 'home'], ['oyunlar', 'games'], ['oduller', 'rewards'], ['siralama', 'board'], ['canli', 'live']]);
 const VIEW_TITLE = {
-  home: 'PlayMatrix — Crash, Satranç ve Pişti',
+  home: 'PlayMatrix — BlackJack, Crash, Satranç ve Pişti',
   games: 'Tüm Oyunlar — PlayMatrix',
   rewards: 'Ödüller — PlayMatrix',
   board: 'Sıralama — PlayMatrix',

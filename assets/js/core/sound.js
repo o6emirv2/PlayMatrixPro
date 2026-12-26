@@ -98,6 +98,8 @@ export const sound = {
     } catch (_) { /* yoksay */ }
   },
   get enabled() { return enabled; },
+  /** Kayıtlı ses (krupiye) çalmak için ortak ses bağlamı; ses kapalıyken ya da ilk dokunuştan önce null. */
+  get context() { return enabled ? ac() : null; },
   set(on) { enabled = !!on; if (!enabled) stopMotor(); try { localStorage.setItem('pm_sound', enabled ? 'on' : 'off'); } catch (_) { /* yoksay */ } }
 };
 

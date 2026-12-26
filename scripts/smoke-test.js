@@ -3,9 +3,9 @@
  * Uçtan uca duman testi (geliştirme modunda, bellek içi veritabanıyla).
  *   npm test                              → bütün bölümler, her biri kendi sunucusunda ve aynı anda
  *   node scripts/smoke-test.js satranc    → tek bölüm
- * Bölümler: temel, canli, crash, tavan, satranc, pisti, esli, yonetim
+ * Bölümler: temel, canli, blackjack, crash, tavan, satranc, pisti, esli, yonetim
  */
-const PARTS = { temel: './smoke-core', canli: './smoke-live', crash: './smoke-crash', tavan: './smoke-crash-cap', satranc: './smoke-chess', pisti: './smoke-pisti', esli: './smoke-pisti-team', yonetim: './smoke-admin' };
+const PARTS = { temel: './smoke-core', canli: './smoke-live', blackjack: './smoke-blackjack', crash: './smoke-crash', tavan: './smoke-crash-cap', satranc: './smoke-chess', pisti: './smoke-pisti', esli: './smoke-pisti-team', yonetim: './smoke-admin' };
 const part = process.argv[2] || '';
 
 if (!part) runAll();

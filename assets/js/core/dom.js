@@ -42,6 +42,8 @@ export function icon(name, cls = '') {
 export const qs = (sel, root = document) => root.querySelector(sel);
 export const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
 /** Elemanın içeriğini değiştirir; null ve false çocuklar atlanır (yerleşik replaceChildren bunları yazıya döker). */
+/** Yazıyı yalnızca değiştiyse yazar: sık yenilenen alanlar boşuna yeniden çizilmez. */
+export function setText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
 export function replace(el, ...children) { el.replaceChildren(); return append(el, children); }
 
 /* ---------- Biçimlendirme (tr-TR) ---------- */

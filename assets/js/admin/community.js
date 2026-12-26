@@ -214,7 +214,7 @@ export async function renderBroadcasts(ctx) {
   };
   const title = h('input', { class: 'input ad-input', type: 'text', maxlength: '90', placeholder: 'Örn. Hafta sonu turnuvası başladı' });
   const body = h('textarea', { class: 'input ad-input', rows: '3', maxlength: '400', placeholder: 'Oyunculara ne söylemek istiyorsun?' });
-  const link = h('select', { class: 'input ad-input' }, [['', 'Bağlantı yok'], ['/', 'Ana sayfa'], ['/games/crash/', 'Crash'], ['/games/chess/', 'Satranç'], ['/games/pisti/', 'Pişti'], ['/#oduller', 'Ödüller'], ['/?panel=wheel', 'Günlük çark'], ['/?panel=weekly', 'Haftalık yarış']].map(([v, l]) => h('option', { value: v }, l)));
+  const link = h('select', { class: 'input ad-input' }, [['', 'Bağlantı yok'], ['/', 'Ana sayfa'], ['/games/blackjack/', 'BlackJack'], ['/games/crash/', 'Crash'], ['/games/chess/', 'Satranç'], ['/games/pisti/', 'Pişti'], ['/#oduller', 'Ödüller'], ['/?panel=wheel', 'Günlük çark'], ['/?panel=weekly', 'Haftalık yarış']].map(([v, l]) => h('option', { value: v }, l)));
   const pTitle = h('b'); const pBody = h('p'); const left = h('span', { class: 'ad-hint' });
   const preview = () => { pTitle.textContent = title.value.trim() || 'Duyuru başlığı'; pBody.textContent = body.value.trim() || 'Mesajın oyuncunun bildirim merkezinde böyle görünür.'; left.textContent = `${fmtNum(400 - body.value.length)} harf kaldı`; };
   title.addEventListener('input', preview); body.addEventListener('input', preview); preview();

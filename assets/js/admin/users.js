@@ -9,7 +9,7 @@ import { signed, ledgerNote } from './economy.js?v=8';
 const SORTS = [['recent', 'Yeni kayıt'], ['active', 'Son görülen'], ['balance', 'Bakiye'], ['level', 'Seviye']];
 const FILTERS = [['', 'Tümü'], ['online', 'Çevrimiçi'], ['banned', 'Yasaklı'], ['muted', 'Susturulmuş'], ['unverified', 'Doğrulanmamış']];
 const STEP = 60; const MOST = 500;
-const GAME = { crash: ['Crash', 'rocket'], chess: ['Satranç', 'chess-knight'], pisti: ['Pişti', 'suit-spade'] };
+const GAME = { blackjack: ['BlackJack', 'blackjack'], crash: ['Crash', 'rocket'], chess: ['Satranç', 'chess-knight'], pisti: ['Pişti', 'suit-spade'] };
 
 function statusChips(u) {
   const out = [u.online && chip('Çevrimiçi', 'good'), u.banned && chip('Yasaklı', 'bad'), u.muted && chip('Susturuldu', 'warn'), !u.emailVerified && chip('E-posta doğrulanmadı')].filter(Boolean);
@@ -169,7 +169,7 @@ export async function renderUser(ctx) {
   /* Oyunlar */
   const games = () => h('div', { class: 'ad-stack is-loose' },
     d.openStakes.length ? h('div', { class: 'ad-alert is-warn' }, icon('hourglass'), `Açık bahis: ${d.openStakes.map((o) => `${GAME[o.game]?.[0] || o.game} ${mc(o.amount)}`).join(', ')}`) : null,
-    grid(3, Object.entries(GAME).map(([g, [label, ic]]) => {
+    grid(4, Object.entries(GAME).map(([g, [label, ic]]) => {
       const x = p.statsDetail[g]; const played = Number(x.played) || 0; const net = (Number(x.won) || 0) - (Number(x.wagered) || 0);
       return card(label, h('dl', { class: 'ad-facts' }, [
         ['Oynanan', fmtNum(played)], ['Kazanılan', `${fmtNum(x.wins || 0)}${played ? ` (%${Math.round(((x.wins || 0) / played) * 100)})` : ''}`],

@@ -739,7 +739,7 @@ class TableManager {
     if (table.practice) return;
     if (!aborted) { this.stats.wagered += table.bet; this.stats.paid += payout; }
     await this.settle(p, payout, outcome, { countWager: counted, extra: { opponent: this.rivalsOf(table, p).map((x) => x.username).join(' ve '), note: this.reasonLabel(reason) } });
-    if (outcome === 'win') feed.tableWin({ game: this.game, uid: p.uid, payout, bot: table.bot ? table.bot.label : '' });
+    if (outcome === 'win') feed.tableWin({ game: this.game, uid: p.uid, payout, rival: table.bot ? `${table.bot.label} Bot` : 'oyuncu' });
   }
 
   /** Oyunu bitirir, bahisleri sonuçlandırır. winner: kazanan takımdan bir uid (yoksa null), reason: reasonLabel anahtarı. */

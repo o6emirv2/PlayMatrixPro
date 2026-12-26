@@ -2,7 +2,7 @@
 /** Çevrimiçi durumu (bellek içi). Bir kullanıcının birden çok sekmesi/soketi olabilir. */
 const { EventEmitter } = require('events');
 
-const ACTIVITY_LABELS = Object.freeze({ home: 'Lobide', crash: 'Crash oynuyor', chess: 'Satranç oynuyor', pisti: 'Pişti oynuyor', admin: 'Yönetim panelinde' });
+const ACTIVITY_LABELS = Object.freeze({ home: 'Lobide', blackjack: 'BlackJack oynuyor', crash: 'Crash oynuyor', chess: 'Satranç oynuyor', pisti: 'Pişti oynuyor', admin: 'Yönetim panelinde' });
 /** Sayfa değiştirirken bağlantı kısa süre kopar; oyuncu bu sürede çevrimdışı görünmez. */
 const LEAVE_GRACE_MS = 5000;
 
@@ -28,7 +28,7 @@ class Presence extends EventEmitter {
   /** Görünen etkinlik değiştiyse duyurur; oyun sekmesi ana sayfa sekmesinden önce gelir. */
   announce(uid, row) {
     const open = [...row.sockets.values()];
-    const activity = ['chess', 'pisti', 'crash'].find((a) => open.includes(a)) || open[0];
+    const activity = ['chess', 'pisti', 'blackjack', 'crash'].find((a) => open.includes(a)) || open[0];
     if (activity === row.activity) return;
     row.activity = activity;
     this.emit('change', { uid, ...this.info(uid) });

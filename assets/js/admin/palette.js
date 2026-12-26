@@ -10,7 +10,7 @@ export const MOD = isMac ? '⌘' : 'Ctrl';
 
 /** G ardından basılan harf → bölüm. */
 const GOTO = [
-  ['d', 'dashboard'], ['k', 'users'], ['t', 'support'], ['s', 'chat'], ['c', 'crash'], ['r', 'chess'], ['i', 'pisti'], ['b', 'bots'],
+  ['d', 'dashboard'], ['k', 'users'], ['t', 'support'], ['s', 'chat'], ['j', 'blackjack'], ['c', 'crash'], ['r', 'chess'], ['i', 'pisti'], ['b', 'bots'],
   ['o', 'rewards'], ['p', 'promos'], ['l', 'levels'], ['h', 'ledger'], ['a', 'home'], ['y', 'broadcasts'], ['m', 'maintenance'], ['e', 'audit']
 ];
 

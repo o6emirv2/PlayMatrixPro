@@ -247,7 +247,7 @@ export async function renderLevels() {
 }
 
 /* ============================== HESAP HAREKETLERİ ============================== */
-const GAME = { crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
+const GAME = { blackjack: 'BlackJack', crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 export const ledgerNote = (r) => [r.meta?.note || r.meta?.code || r.meta?.weekKey || GAME[r.meta?.game], r.actor?.email && `(${r.actor.email})`].filter(Boolean).join(' ');
 export const signed = (n) => h('span', { class: `num ${n >= 0 ? 'is-pos' : 'is-neg'}` }, `${n >= 0 ? '+' : '−'}${fmtNum(Math.abs(n))}`);
 
