@@ -1,6 +1,6 @@
 # PlayMatrix
 
-Crash, Satranç ve Pişti oynanan, sanal **MC** (gerçek para değeri yoktur) ile çalışan oyun platformu.
+BlackJack, Crash, Satranç ve Pişti oynanan, sanal **MC** (gerçek para değeri yoktur) ile çalışan oyun platformu.
 Tek bir Node.js sunucusu hem web sayfalarını hem de API + gerçek zamanlı (Socket.io) bağlantıları sunar;
 veriler Firebase (Firestore + Authentication) üzerinde tutulur. Firestore veritabanı yoksa sunucu onu kendisi
 oluşturmayı dener; oluşturamazsa verileri Firebase Realtime Database'de kalıcı olarak tutar (bkz. *Veri deposu*).
@@ -12,11 +12,12 @@ sayfayla etkileşime geçtikten sonra çalışır (tarayıcı uyarısı oluşmaz
 yakınlaştırma ve basılı tutarak metin seçme kapalıdır; yazı alanlarında ve kopyalanabilir kodlarda seçim çalışır.
 
 - **Ana sayfa:** giriş yapan oyuncuya kişisel karşılama ve "bugün" şeridi (seviye, çark, haftalık sıra), canlı Crash önizlemesi, masalar, günlük çark, haftalık yarış, promosyon kodu, sıralama, **canlı akış** (büyük Crash çıkışları, masa galibiyetleri, seviye atlamaları; oyuncu profilinden kapatılabilir), profil, Sosyal Merkez, bildirimler, destek. Ana ekrana yüklenebilir (PWA) ve çevrimdışı sayfası vardır.
-- **Oyunlar:** Crash (en fazla 100x, yan yana iki bahis paneli), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişi ya da 2'ye 2 eşli 4 kişi, 52 ya da 104 kart, bot + PvP).
+- **Oyunlar:** ONE BlackJack (canlı krupiyeli tek masa, oyuncu sınırı yok, dört yan bahis), Crash (en fazla 100x, yan yana iki bahis paneli), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişi ya da takımlı 4 kişi, 52 ya da 104 kart, 50–500 arası puan hedefi, bot + PvP).
   - **Giriş zorunlu:** hesaba girmeden oyuna geçilmez; giriş ekranı kendiliğinden açılır, girişten sonra seçilen oyun (ya da davet edilen oda) açılır.
   - **İntro:** her oyunun kendi açılış sahnesi vardır. Çubuk gerçek adımlara bağlıdır: dosyalar, ayarlar, hesap, soket, oyunun sunucudaki durumu, görseller.
-  - **Satranç ve Pişti akışı:** İntro → Lobi (oda kur, açık odalar, kodla katıl) → Oda (kod, davet, koltuk seçimi, oyuncu bekleme) → Oyun (tam ekran, yalnızca tahta ya da masa).
-- **Yönetim paneli:** `/admin/` — 3 adımlı giriş, canlı metrik grafikleri (çevrimiçi, bahis hacmi, Crash kasa neti, bellek, olay döngüsü), komut paleti (`Ctrl/⌘ K`), klavye kısayolları (`?`), CSV dışa aktarma (kullanıcılar, hesap hareketleri, denetim kaydı), kullanıcılar, bakiye, seviye, yaptırımlar, Crash kontrol merkezi, bot zorlukları, ödüller, çark, promosyon kodları, ana sayfa içeriği, renk teması, sohbet moderasyonu, destek, duyurular, bakım modu, denetim kaydı.
+  - **BlackJack akışı:** masa sunucuda kesintisiz döner: bahis → kapanış → dağıtım → karar → krupiye → sonuç. Herkes aynı iki kartla başlar ve kararını kendi verir; o adımda çekilen kart, kart isteyen herkese gelir. Krupiye önceden çizilmiş kısa sahnelerden oynar, kartlar sahnenin üstüne sunucudan gelen elle yerleşir. Masada kimse yokken eller durur.
+  - **Satranç ve Pişti akışı:** İntro → Lobi (oda kur, açık odalar, kodla katıl) → Oda (kod, davet, koltuk ya da takım seçimi, oyuncu bekleme) → Oyun (tam ekran, yalnızca tahta ya da masa).
+- **Yönetim paneli:** `/admin/` — 3 adımlı giriş, canlı metrik grafikleri (çevrimiçi, bahis hacmi, Crash kasa neti, bellek, olay döngüsü), komut paleti (`Ctrl/⌘ K`), klavye kısayolları (`?`), CSV dışa aktarma (kullanıcılar, hesap hareketleri, denetim kaydı), kullanıcılar, bakiye, seviye, yaptırımlar, Crash kontrol merkezi, canlı BlackJack masası (durdurma, bahis türüne göre istatistik, süre ve sınırlar), bot zorlukları, ödüller, çark, promosyon kodları, ana sayfa içeriği, renk teması, sohbet moderasyonu, destek, duyurular, bakım modu, denetim kaydı.
 
 ## Hızlı başlangıç (yerel)
 
@@ -25,7 +26,7 @@ Gereken: Node.js 22.
 ```bash
 npm ci
 npm run dev        # http://localhost:3000 — bellek içi veritabanı + geliştirme girişi
-npm test           # 146 test: 11 veri deposu + 135 uçtan uca (canlı bağlantı, ekonomi, oyunlar, sosyal, admin); bölümler aynı anda koşar
+npm test           # 169 test: 11 veri deposu + 158 uçtan uca (canlı bağlantı, ekonomi, oyunlar, sosyal, admin); bölümler aynı anda koşar
 npm run check      # sözdizimi + CSP (satır içi betik/stil yok) denetimi
 ```
 
@@ -133,8 +134,11 @@ yalnızca gerçekten müdahale gereken durumlarda (ör. hizmet hesabı geçersiz
 | E-posta doğrulama ödülü | 2.500 MC |
 | Haftalık aktiflik (en çok harcayan 3 kişi) | 1. 2.500, 2. 1.500, 3. 500 MC — Pazartesi 00:00 TSİ otomatik |
 | Crash bahis | en az 10, en çok 5.000 MC — çarpan tavanı 100x (panelden 2x–100x arası) |
+| BlackJack bahis | ana bahis en az 10, en çok 5.000 MC; yan bahislerin her biri en çok 1.000 MC |
+| BlackJack kuralları | 8 deste her elde yeniden karılır. Krupiye 16'ya kadar çeker, bütün 17'lerde kalır. BlackJack 3'e 2, sigorta 2'ye 1 öder. Batmadan altı kart kazanır. Bölme bir kez yapılır, bölünen aslara birer kart gelir. Ana oyunun geri ödeme oranı temel stratejiyle yaklaşık %99,5'tir. |
 | Satranç / Pişti bahis | en az 500, en çok 5.000 MC |
-| Pişti masası | 2 kişi (52 kart 6 el, 104 kart 12 el) ya da eşli 4 kişi (52 kart 3 el, 104 kart 6 el). Eşli masada kazanan iki oyuncunun her biri bahsinin iki katını alır; oda sahibi boş koltuklara bot ekleyebilir. Oyundan ayrılanın yerine bot geçer. 4 kişi ve 104 kart seçenekleri panelden kapatılabilir. |
+| Pişti puan hedefi | Zorunludur: masayı kuran 50–500 arasında bir sayı yazar, katılan bu hedefi görüp onaylar. Kartlar bitince puanlar havuzda birikir ve yeni deste dağıtılır; hedefe ilk ulaşan ya da onu ilk geçen oyuncu (4 kişilik masada takım) kazanır. |
+| Pişti masası | 2 kişi (52 ya da 104 kart) ya da 2'şer kişilik iki takım. Takımlar odada seçilir: boş yere geçilir ya da bir oyuncuya yer değiştirme isteği gönderilir. Takımlı masada kazanan iki oyuncunun her biri bahsinin iki katını alır; oda sahibi boş koltuklara bot ekleyebilir. Oyundan ayrılanın yerine bot geçer. 4 kişi ve 104 kart seçenekleri panelden kapatılabilir. |
 | Seviye | Yalnızca oyunlarda harcanan MC ile ilerler (XP yok). 1. seviyede her 1.000 MC barı %25 ilerletir; her seviye %7 daha fazla harcama ister. |
 | Bot zorluğu | Seviyeye göre: 1–9 Kolay, 10–24 Orta, 25–44 Zor, 45+ Usta (eşikler arasında kademeli güçlenir). Oyuncu daha zor botu seçip daha yüksek çarpanla oynayabilir. |
 
@@ -147,7 +151,7 @@ Tüm değerler (ödüller, çark dilimleri, Crash oranları, bot parametreleri, 
 - Kimlik: Firebase ID token (çerez yok). Yasaklı hesap ve "tüm oturumları kapat" sunucuda anında uygulanır.
 - Bakiye ve bahisler yalnızca veritabanı işlemleriyle (transaction) değişir; her ödül/düzeltme deftere (ledger) yazılır, tekrar ödeme yapılamaz.
 - Oyun sonuçları tamamen sunucuda hesaplanır; Pişti'de diğer oyuncuların eli ve destenin sırası istemciye hiç gönderilmez, botlar da göremez.
-- Crash noktası tur bitene kadar hiçbir istemciye gönderilmez. Rastgelelik `crypto` tabanlıdır.
+- Crash noktası tur bitene kadar, BlackJack'te krupiyenin kapalı kartı ve sıradaki kartlar açılana kadar hiçbir istemciye gönderilmez; yönetici paneli de kartları göremez ve değiştiremez. Rastgelelik `crypto` tabanlıdır.
 - Sohbet: Türkçe küfür ve bağlantı filtresi, yavaş mod, susturma, engelleme, şikâyet.
 - Yönetici paneli: 3 katmanlı giriş, kilitlenme, süreli/boşta düşen oturum, her işlemin denetim kaydı.
 
@@ -160,21 +164,25 @@ server/lib                günlük, bellek içi Firestore, RTDB REST istemcisi, 
 server/middleware         kimlik, güvenlik başlıkları, hız sınırları
 server/routes             public, auth, me, rewards, social, admin API'leri
 server/services           ekonomi, kullanıcılar, seviyeler, ödüller, çark, promosyon, sosyal, destek, bildirim, yönetim
-server/games              crash, chess (motor + yapay zekâ işçisi), pisti (motor + bot), ortak masa altyapısı
+server/games              blackjack (kurallar + canlı masa), crash, chess (motor + yapay zekâ işçisi), pisti (motor + bot), ortak masa altyapısı
 server/realtime           soket kimliği, odalar, canlı istatistik
 shared                    istemci ve sunucunun ortak kullandığı katalog ve satranç motoru
 assets                    CSS, JS modülleri, yazı tipleri, ikonlar, görseller (tamamı yerel)
-assets/js/games           oyun istemcileri; ortak parçalar: intro.js, shell.js, tables.js (lobi/oda/oyun), cards.js
+assets/js/games           oyun istemcileri; dealer.js (krupiye sahneleri), ortak parçalar: intro.js, shell.js, tables.js (lobi/oda/oyun), cards.js
 assets/img/{games,tables,cards}  3B oyun görselleri, tahta/masa dokuları, iskambil resimleri
-games/{crash,chess,pisti} oyun sayfaları
+assets/media/blackjack    krupiyenin sahneleri (mp4 + webm) ve sesi
+games/{blackjack,crash,chess,pisti} oyun sayfaları
 admin/                    yönetim paneli
 legal/                    kullanım koşulları, gizlilik (KVKK), sorumlu oyun
 firebase/                 güvenlik kuralları ve dizinler
 scripts                   testler, sözdizimi denetimi, şifre özeti aracı
 ```
 
-## Görsellerin kaynağı
+## Görsellerin ve sesin kaynağı
 
 - 3B oyun görselleri (roket, satranç taşları, fişler, kupa, çark, ikonlar) ile tahta ve masa dokuları bu proje için üretilmiştir.
+- BlackJack krupiyesi gerçek bir kişi değil, bilgisayarda hazırlanmış bir insandır: vücut modeli Microsoft'un MIT lisanslı *Rocketbox* arşivinden
+  (<https://github.com/microsoft/microsoft-rocketbox>), sesi CC0 veriyle eğitilmiş açık kaynaklı *Piper* Türkçe sesinden üretilmiştir. Stüdyo, masa, giysi
+  düzeni ve hareketler projeye özeldir. Lisans metni: `assets/media/blackjack/LICENSE.txt`.
 - İskambil kâğıtlarındaki vale, kız ve papaz çizimleri Byron Knoll'un kamu malı *Vector Playing Cards* çalışmasından uyarlanmıştır
   (<https://github.com/notpeter/Vector-Playing-Cards>). Sayı kartları, kart arkası ve satrancın klasik taş çizimleri projeye özeldir.

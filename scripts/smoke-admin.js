@@ -236,7 +236,7 @@ async function run({ call, connect, emit, next, step, tokens, devToken, wait }) 
     await adm('PATCH', '/api/admin/config', { patch: { maintenance: { games: { crash: true, chess: true } } } });
     const r = await adm('POST', '/api/admin/config/reset', { section: 'maintenance' });
     assert.equal(r.ok, true, r.message);
-    assert.deepEqual([r.config.maintenance.site, ...Object.values(r.config.maintenance.games)], [false, false, false, false]);
+    assert.deepEqual([r.config.maintenance.site, ...Object.values(r.config.maintenance.games)], [false, false, false, false, false]);
   });
 
   await step('admin: canlı yönetim odası yalnızca geçerli oturumla açılır, çıkışta kapanır', async () => {

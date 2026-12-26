@@ -254,7 +254,13 @@ function onSessionEnded({ reason } = {}) {
 function wireRealtime(page) {
   // Bağlantı kopukken iptal edilen ya da askıya alınan hesap: güncel durum profil isteğiyle öğrenilir
   onSocket('hello', ({ uid }) => { guestLink = !uid; if (guestLink && state.profile) refreshProfile(); });
-  onStatus((status) => { if (status === 'banned' && state.profile) refreshProfile(); });
+  // Kopukken gönderilen bakiye, seviye ve bildirimler kaybolur; bağlantı dönünce hesap yeniden okunur
+  let dropped = false;
+  onStatus((status) => {
+    if (status === 'offline') dropped = dropped || !!state.profile;
+    else if (status === 'online' && dropped) { dropped = false; refreshProfile({ fresh: true }); }
+    else if (status === 'banned' && state.profile) refreshProfile();
+  });
   onSocket('wallet', (d) => {
     if (typeof d?.balance === 'number') setBalance(d.balance);
     if (d?.progress) setProgress(d.progress, d.totalWagered);

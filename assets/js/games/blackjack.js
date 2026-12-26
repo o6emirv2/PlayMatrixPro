@@ -583,10 +583,12 @@ async function subscribe() {
   clearTimeout(subRetry);
   const res = await request('bj:subscribe');
   if (!res.ok) { subRetry = setTimeout(subscribe, 4000); return; }
+  const missed = G.me?.locked && !G.me.over && G.me.roundId !== res.table.roundId;
   G.online = true; G.pays = res.pays; G.t = res.table; G.me = res.me; G.players = res.players.players;
   bets = { ...blank(), ...res.me?.bets }; saved = { ...bets }; undo = [];
   setInGame(!!G.me?.locked && !G.me.over);
   jump(res.table); paintPanel(true);
+  if (missed) toast({ title: 'Elin sen yokken bitti', body: 'Karar vermediysen kalmış sayıldın. Kazancın varsa bakiyene eklendi.', tone: 'info' });
   introDone('state');
 }
 
