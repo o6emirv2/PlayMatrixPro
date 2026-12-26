@@ -20,6 +20,7 @@ const crypto = require('crypto');
 const { fail } = require('../../lib/errors');
 const V = require('../../lib/validate');
 const { dayKey } = require('../../lib/time');
+const { floorSafe } = require('../../lib/money');
 const { createLimiter } = require('../../lib/ttlMap');
 const economy = require('../../services/economy');
 const users = require('../../services/users');
@@ -174,8 +175,8 @@ class TableManager {
 
   prizeFor(table) {
     if (table.practice) return 0;
-    if (table.bot) return Math.floor(table.bet * table.bot.payout);
-    return Math.floor(2 * table.bet * (1 - table.rakePct / 100));
+    if (table.bot) return floorSafe(table.bet * table.bot.payout);
+    return floorSafe((2 * table.bet * (100 - table.rakePct)) / 100);
   }
 
   /* ----------------------------- Para ----------------------------- */
@@ -403,9 +404,10 @@ class TableManager {
     table.startedAt = Date.now();
     this.stats.started += 1;
     this.setup(table);
+    // Kanca önce çalışır: ilk görünümde hamle süresi ve "bot düşünüyor" bilgisi hazır olur
+    try { this.onStart(table); } catch (error) { this.log.error('Oyun başlatma kancası hatası', error); }
     this.touchLobby();
     this.push(table);
-    try { this.onStart(table); } catch (error) { this.log.error('Oyun başlatma kancası hatası', error); }
   }
 
   async cancel(table, reason = 'cancelled') {
@@ -565,7 +567,7 @@ class TableManager {
       const o = human ? outcomes[human.uid] : null;
       botStats.record(this.game, table.bot.tier, { result: aborted ? 'aborted' : o?.outcome, bet: table.bet, payout: o?.payout || 0, practice: table.practice });
     }
-    if (!aborted && !table.bot && humans.length === 2 && humans.every((p) => this.byUser.get(p.uid) === table.id)) {
+    if (!aborted && !table.bot && humans.length === 2 && humans.every((p) => this.byUser.get(p.uid) === table.id && this.isConnected(p.uid))) {
       table.rematch = { until: Date.now() + T.rematch, requested: new Set(), declined: null, starting: false };
     }
     this.touchLobby();

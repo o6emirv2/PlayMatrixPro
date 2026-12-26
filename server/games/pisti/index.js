@@ -82,7 +82,8 @@ class PistiTables extends TableManager {
       return;
     }
     const card = Bot.chooseCard(s.g, uid, { mistakePct: 0, memoryPct: 0 }, s.seed);
-    this.emitTo(uid, 'notice', { tone: 'warn', text: `Süren doldu, senin yerine kart atıldı (${s.timeouts[uid]}/${MAX_TIMEOUTS - 1}). Bir kez daha olursa oyunu kaybedersin.` });
+    const left = MAX_TIMEOUTS - s.timeouts[uid];
+    this.emitTo(uid, 'notice', { tone: 'warn', text: left <= 1 ? 'Süren doldu, senin yerine kart atıldı. Bir kez daha olursa oyunu kaybedersin.' : `Süren doldu, senin yerine kart atıldı. Üst üste ${MAX_TIMEOUTS} kez olursa oyunu kaybedersin (${s.timeouts[uid]}/${MAX_TIMEOUTS}).` });
     this.applyPlay(table, uid, card, { auto: true });
   }
 

@@ -1,9 +1,9 @@
 /* Canlı akış: büyük Crash çıkışları, masa galibiyetleri, seviye atlamaları ve haftalık ödüller.
    Sunucu olayları soketle anında gönderir; bağlantı yoksa REST ile son durumu çeker. */
-import { h, qs, fmtNum, fmtMult, timeAgo } from '../core/dom.js?v=5';
-import { api } from '../core/api.js?v=5';
-import { onSocket, request, onStatus } from '../core/socket.js?v=5';
-import { avatar } from '../core/ui.js?v=5';
+import { h, qs, fmtNum, fmtMult, timeAgo, prefersReducedMotion } from '../core/dom.js?v=6';
+import { api } from '../core/api.js?v=6';
+import { onSocket, request, onStatus } from '../core/socket.js?v=6';
+import { avatar } from '../core/ui.js?v=6';
 
 const MAX = 12;
 const GAME_AT = { crash: "Crash'te", chess: 'Satrançta', pisti: 'Piştide' };
@@ -38,7 +38,7 @@ export function describe(it) {
 
 function row(it, fresh = false) {
   const d = describe(it);
-  const li = h('li', { class: `feed-item ${d.tone || ''} ${fresh ? 'is-new' : ''}`, data: { id: it.id } },
+  const li = h('li', { class: `feed-item ${d.tone || ''} ${fresh ? 'is-new' : ''}`, data: { id: it.id, tone: it.game || it.type } },
     h('button', { class: 'feed-hit', type: 'button', 'aria-label': `${it.username} oyuncu kartı`, on: { click: () => onOpenPlayer?.(it.uid) } },
       avatar({ avatar: it.avatar, frame: it.frame, size: 38 }),
       h('span', { class: 'feed-body' },
@@ -58,7 +58,25 @@ function emptyState() {
     h('span', {}, `${fmtNum(thresholds.crashMult)}x üstü Crash çıkışları, ${fmtNum(thresholds.tablePayout)} MC üstü masa galibiyetleri ve seviye atlamaları burada anında görünür.`));
 }
 
+/** Ana sayfadaki kayan kazanç şeridi. En az üç gerçek olay varsa görünür; yeni olaylar tur başa dönünce eklenir. */
+let tickerDirty = false;
+function tick(it, clone) {
+  const d = describe(it);
+  return h('button', { class: 'win-tick', type: 'button', data: { tone: it.game || it.type }, tabindex: clone ? '-1' : null, 'aria-hidden': clone ? 'true' : null, on: { click: () => onOpenPlayer?.(it.uid) } },
+    avatar({ avatar: it.avatar, frame: it.frame, size: 26 }), h('strong', {}, it.username), h('span', {}, ...d.text), d.amount ? h('b', { class: 'num' }, `+${fmtNum(d.amount)} MC`) : null);
+}
+function paintTicker() {
+  const box = qs('#ticker'); const track = qs('#tickerTrack');
+  if (!box || !track) return;
+  tickerDirty = false;
+  box.hidden = items.length < 3;
+  if (box.hidden) { track.replaceChildren(); return; }
+  track.replaceChildren(h('div', { class: 'ticker-group' }, items.map((it) => tick(it, false))), h('div', { class: 'ticker-group' }, items.map((it) => tick(it, true))));
+  track.style.setProperty('--dur', `${Math.max(18, items.length * 5)}s`);
+}
+
 function render() {
+  paintTicker();
   if (!listEl) return;
   if (!items.length) { listEl.replaceChildren(emptyState()); return; }
   listEl.replaceChildren(...items.map((it) => row(it)));
@@ -67,6 +85,8 @@ function render() {
 function add(item) {
   if (!item?.id || items.some((x) => x.id === item.id)) return;
   items = [item, ...items].slice(0, MAX);
+  tickerDirty = true;
+  if (items.length <= 3 || prefersReducedMotion()) paintTicker();
   if (!listEl) return;
   if (listEl.querySelector('.feed-empty, .is-skeleton')) { render(); return; }
   listEl.prepend(row(item, true));
@@ -107,6 +127,7 @@ export function initFeed({ openPlayer } = {}) {
   listEl = qs('#feedList');
   if (!listEl) return;
   onOpenPlayer = openPlayer;
+  qs('#tickerTrack')?.addEventListener('animationiteration', (e) => { if (e.target.id === 'tickerTrack' && tickerDirty) paintTicker(); });
   onSocket('feed:item', add);
   onStatus((s) => { if (s === 'online') subscribe(); else if (s === 'offline') subscribed = false; });
   // Soket gecikirse REST ile ilk görüntü

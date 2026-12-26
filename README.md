@@ -21,7 +21,7 @@ Gereken: Node.js 22.
 ```bash
 npm ci
 npm run dev        # http://localhost:3000 — bellek içi veritabanı + geliştirme girişi
-npm test           # 91 test: 11 veri deposu + 80 uçtan uca (ekonomi, oyunlar, admin)
+npm test           # 116 test: 11 veri deposu + 105 uçtan uca (canlı bağlantı, ekonomi, oyunlar, sosyal, admin); bölümler aynı anda koşar
 npm run check      # sözdizimi + CSP (satır içi betik/stil yok) denetimi
 ```
 

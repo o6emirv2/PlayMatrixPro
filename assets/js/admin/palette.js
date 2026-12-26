@@ -1,7 +1,8 @@
 /* Yönetim paneli: komut paleti (Ctrl/⌘ + K ya da /) ve klavye kısayolları (G ardından harf, ? yardım). */
-import { h, icon, fmtNum } from '../core/dom.js?v=5';
-import { api } from '../core/api.js?v=5';
-import { avatar, openModal } from '../core/ui.js?v=5';
+import { h, icon, fmtNum } from '../core/dom.js?v=6';
+import { api } from '../core/api.js?v=6';
+import { avatar, openModal, toast } from '../core/ui.js?v=6';
+import { saveVisible } from './kit.js?v=6';
 
 const fold = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
@@ -9,8 +10,8 @@ export const MOD = isMac ? '⌘' : 'Ctrl';
 
 /** G ardından basılan harf → bölüm. */
 export const GOTO = [
-  ['d', 'dashboard'], ['k', 'users'], ['t', 'support'], ['s', 'chat'], ['c', 'crash'], ['b', 'bots'],
-  ['o', 'rewards'], ['p', 'promos'], ['l', 'levels'], ['y', 'broadcasts'], ['m', 'maintenance'], ['e', 'audit']
+  ['d', 'dashboard'], ['k', 'users'], ['t', 'support'], ['s', 'chat'], ['c', 'crash'], ['r', 'chess'], ['i', 'pisti'], ['b', 'bots'],
+  ['o', 'rewards'], ['p', 'promos'], ['l', 'levels'], ['h', 'ledger'], ['a', 'home'], ['y', 'broadcasts'], ['m', 'maintenance'], ['e', 'audit']
 ];
 
 let ctx = null;
@@ -80,7 +81,7 @@ export function openPalette() {
       ...items.map((it) => {
         const idx = n; n += 1;
         const el = h('div', { class: 'ad-pal-item', role: 'option', id: `pal-${idx}`, 'aria-selected': 'false', on: { click: () => run(it), mousemove: () => { if (active !== idx) setActive(idx); } } },
-          it.avatar ? avatar({ avatar: it.avatar, frame: it.frame, size: 28 }) : h('span', { class: 'ad-pal-ic' }, icon(it.icon)),
+          it.avatar ? avatar({ avatar: it.avatar, frame: it.frame, size: 28 }) : h('span', { class: 'ad-pal-ic', data: it.tone ? { tone: it.tone } : {} }, icon(it.icon)),
           h('span', { class: 'ad-pal-label' }, h('b', {}, it.label), it.sub ? h('small', {}, it.sub) : null),
           it.key ? h('span', { class: 'ad-pal-keys' }, kbd('G'), kbd(it.key.toUpperCase())) : it.hint ? h('span', { class: 'ad-pal-hint' }, it.hint) : null);
         rows.push({ el, it });
@@ -130,6 +131,7 @@ export function showShortcuts() {
   const label = (id) => ctx.sections.find((s) => s.id === id)?.label || id;
   const rows = [
     [[[MOD, 'K'], ['/']], 'Komut paletini aç'],
+    [[[MOD, 'S']], 'Kaydedilmemiş ayarları kaydet'],
     [[['?']], 'Bu listeyi göster'],
     ...GOTO.map(([k, id]) => [[['G', k.toUpperCase()]], label(id)])
   ];
@@ -142,12 +144,12 @@ export function showShortcuts() {
 }
 
 /**
- * @param {{ nav: Array, actions: Array }} options  nav: [grup, [[id, ikon, ad]]] listesi
+ * @param {{ nav: Array, actions: Array }} options  nav: [grup, [{ id, icon, label, tone }]] listesi
  */
 export function initPalette({ nav, actions = [] }) {
   const keyOf = Object.fromEntries(GOTO.map(([k, id]) => [id, k]));
   ctx = {
-    sections: nav.flatMap(([group, items]) => items.map(([id, ic, label]) => ({ id, icon: ic, label, hint: group, key: keyOf[id], run: () => { location.hash = `#/${id}`; } }))),
+    sections: nav.flatMap(([group, items]) => items.map((it) => ({ ...it, hint: group, key: keyOf[it.id], run: () => { location.hash = `#/${it.id}`; } }))),
     actions: [...actions, { icon: 'command', label: 'Klavye kısayolları', keywords: 'yardım kısayol', run: showShortcuts }]
   };
   if (initPalette.wired) return;
@@ -155,6 +157,7 @@ export function initPalette({ nav, actions = [] }) {
   document.addEventListener('keydown', (e) => {
     if (!document.body.classList.contains('is-shell')) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (layer) layer.querySelector('input')?.focus(); else openPalette(); return; }
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); document.activeElement?.blur?.(); if (!saveVisible()) toast({ title: 'Kaydedilecek değişiklik yok', tone: 'info', timeout: 1800 }); return; }
     if (layer || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay')) return;
     if (e.key === '/') { e.preventDefault(); openPalette(); return; }
     if (e.key === '?') { e.preventDefault(); showShortcuts(); return; }

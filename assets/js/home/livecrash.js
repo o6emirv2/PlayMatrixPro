@@ -1,135 +1,129 @@
-/* Ana sayfadaki canlı Crash paneli: sunucudan tur olaylarını dinler, çarpanı yerel saatle hesaplar. */
-import { h, fmtMult, prefersReducedMotion } from '../core/dom.js?v=5';
-import { onSocket, request, onStatus } from '../core/socket.js?v=5';
-import { serverNow } from '../core/config.js?v=5';
+/* Canlı Crash: afişte, oyun kartında, Oyunlar ekranında ve Canlı Akış panelinde sunucudaki gerçek tur oynar.
+   Tur olayları soketten gelir, çarpan yerel saatle hesaplanır; yalnızca ekranda görünen sahneler çizilir. */
+import { h, qsa, fmtNum, fmtMult } from '../core/dom.js?v=6';
+import { onSocket, request, onStatus, send } from '../core/socket.js?v=6';
+import { serverNow } from '../core/config.js?v=6';
+import { createScene, multFor, heat } from '../games/crash-scene.js?v=6';
 
-const GROWTH = 0.00006;
-let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, playersCount: 0 };
-let canvas; let ctx; let multEl; let subEl; let statusEl; let historyEl; let playersEl;
+let st = { phase: 'idle', history: [], speed: 1, maxMultiplier: 100, countdownMs: 5000, playersCount: 0 };
+const views = [];
 let raf = 0;
-let dpr = 1;
+let online = false;
+let wired = false;
+let retry = 0;
 
-const multAt = (ms) => Math.min(st.maxMultiplier || 100, Math.exp(GROWTH * (st.speed || 1) * Math.max(0, ms)));
+const elapsed = () => (st.phase === 'running' ? Math.max(0, serverNow() - st.startedAt) : 0);
+const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
 
-function resize() {
-  if (!canvas) return;
-  dpr = Math.min(2, window.devicePixelRatio || 1);
-  const rect = canvas.getBoundingClientRect();
-  canvas.width = Math.max(1, Math.round(rect.width * dpr));
-  canvas.height = Math.max(1, Math.round(rect.height * dpr));
+/** Tur bilgisinin yazıya dökülmüş hâli; tüm sahneler aynısını gösterir. */
+function readout() {
+  const p = st.playersCount;
+  if (st.phase === 'running') return { phase: 'running', mult: fmtMult(multFor(elapsed(), st.speed, st.maxMultiplier)), sub: p ? `${fmtNum(p)} oyuncu uçuyor` : 'Roket yükseliyor' };
+  if (st.phase === 'crashed') return { phase: st.capped ? 'capped' : 'crashed', mult: fmtMult(st.crashPoint), sub: st.capped ? 'En yüksek çarpana ulaştı' : 'Patladı' };
+  if (st.phase === 'betting') return { phase: 'betting', mult: `${(Math.max(0, st.countdownEndsAt - serverNow()) / 1000).toFixed(1).replace('.', ',')} sn`, sub: 'Bahisler açık, kalkışa hazır' };
+  if (st.phase === 'paused') return { phase: 'paused', mult: 'Ara', sub: 'Crash kısa süreliğine durduruldu' };
+  return { phase: 'idle', mult: '…', sub: 'Tur bekleniyor' };
+}
+const STATUS = { running: 'Tur sürüyor', capped: 'Tur bitti', crashed: 'Tur bitti', betting: 'Bahisler açık', paused: 'Durduruldu', idle: 'Bekleniyor' };
+
+function paintText(v, r) {
+  if (v.root.dataset.phase !== r.phase) v.root.dataset.phase = r.phase;
+  setText(v.mult, r.mult);
+  setText(v.sub, r.sub);
+  if (st.phase !== 'running') return;
+  // Renk basamaklı değişir ki ışık katmanları her karede yeniden boyanmasın
+  const m = multFor(elapsed(), st.speed, st.maxMultiplier);
+  const next = heat(Math.exp(Math.round(Math.log(m) * 16) / 16)).join(' ');
+  if (next !== v.tint) { v.tint = next; v.root.style.setProperty('--heat', next); }
 }
 
-function draw() {
-  const W = canvas.width; const H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
-  // ızgara
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-  ctx.lineWidth = 1 * dpr;
-  for (let i = 1; i < 4; i += 1) { const y = (H / 4) * i; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  for (let i = 1; i < 6; i += 1) { const x = (W / 6) * i; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-  if (st.phase !== 'running' && st.phase !== 'crashed') return;
-  const elapsed = st.phase === 'running' ? serverNow() - st.startedAt : Math.log(st.crashPoint || 1) / (GROWTH * (st.speed || 1));
-  const current = st.phase === 'running' ? multAt(elapsed) : (st.crashPoint || 1);
-  const xRange = Math.max(9000, elapsed * 1.08);
-  const yRange = Math.max(2.2, current * 1.12);
-  const pad = 14 * dpr;
-  const px = (t) => pad + (t / xRange) * (W - pad * 2);
-  const py = (m) => H - pad - ((m - 1) / (yRange - 1)) * (H - pad * 2);
-  const steps = 80;
-  ctx.beginPath();
-  ctx.moveTo(px(0), py(1));
-  for (let i = 1; i <= steps; i += 1) { const t = (elapsed * i) / steps; ctx.lineTo(px(t), py(multAt(t))); }
-  const crashed = st.phase === 'crashed';
-  const color = crashed ? '255,93,115' : '188,237,5';
-  const area = ctx.createLinearGradient(0, 0, 0, H);
-  area.addColorStop(0, `rgba(${color},0.28)`);
-  area.addColorStop(1, `rgba(${color},0)`);
-  ctx.save();
-  ctx.lineTo(px(elapsed), H - pad); ctx.lineTo(px(0), H - pad); ctx.closePath();
-  ctx.fillStyle = area; ctx.fill();
-  ctx.restore();
-  ctx.beginPath();
-  ctx.moveTo(px(0), py(1));
-  for (let i = 1; i <= steps; i += 1) { const t = (elapsed * i) / steps; ctx.lineTo(px(t), py(multAt(t))); }
-  ctx.strokeStyle = `rgb(${color})`;
-  ctx.lineWidth = 3 * dpr;
-  ctx.lineCap = 'round';
-  ctx.shadowColor = `rgba(${color},0.7)`;
-  ctx.shadowBlur = 12 * dpr;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.beginPath(); ctx.arc(px(elapsed), py(current), 5 * dpr, 0, Math.PI * 2); ctx.fillStyle = crashed ? '#FF8A98' : '#D6FF4D'; ctx.fill();
+function drawView(v, now) {
+  const left = st.countdownEndsAt - serverNow();
+  v.scene.draw({ phase: st.phase, elapsed: elapsed(), speed: st.speed, max: st.maxMultiplier, crashPoint: st.crashPoint || 1, capped: st.capped, ready: 1 - Math.max(0, left || 0) / Math.max(1, st.countdownMs) }, now);
 }
 
-function updateReadout() {
-  if (st.phase === 'running') {
-    const m = multAt(serverNow() - st.startedAt);
-    multEl.textContent = fmtMult(m);
-    multEl.className = 'live-mult display num';
-    subEl.textContent = 'Tur devam ediyor';
-  } else if (st.phase === 'crashed') {
-    multEl.textContent = fmtMult(st.crashPoint);
-    multEl.className = 'live-mult display num is-crashed';
-    subEl.textContent = st.capped ? 'Maksimum çarpana ulaşıldı' : 'Patladı';
-  } else if (st.phase === 'betting') {
-    const left = Math.max(0, st.countdownEndsAt - serverNow());
-    multEl.textContent = `${(left / 1000).toFixed(1).replace('.', ',')} sn`;
-    multEl.className = 'live-mult display num is-waiting';
-    subEl.textContent = 'Bahisler açık, yeni tur başlıyor';
-  } else if (st.phase === 'paused') {
-    multEl.textContent = 'Ara';
-    multEl.className = 'live-mult display num is-waiting';
-    subEl.textContent = 'Crash kısa süreliğine durduruldu';
-  }
-}
-
-function loop() {
-  updateReadout();
-  draw();
-  if (st.phase === 'running' || st.phase === 'betting') raf = requestAnimationFrame(loop);
-  else raf = 0;
+/** Görünen sahne yoksa döngü durur (pil ve işlemci); görününce kaldığı turdan sürer. */
+function loop(now) {
+  raf = 0;
+  const shown = views.filter((v) => v.visible);
+  if (!shown.length) return;
+  const r = readout();
+  let busy = false;
+  for (const v of shown) { paintText(v, r); drawView(v, now); busy = busy || v.scene.busy; }
+  if (st.phase === 'running' || st.phase === 'betting' || busy) raf = requestAnimationFrame(loop);
 }
 function kick() { if (!raf) raf = requestAnimationFrame(loop); }
 
-function renderHistory() {
-  historyEl.replaceChildren(...(st.history || []).slice(0, 14).map((r) => h('span', { class: `mult-chip ${r.point >= 10 ? 'is-high' : r.point >= 2 ? 'is-mid' : ''}` }, fmtMult(r.point))));
-}
-function renderPlayers() { playersEl.textContent = st.playersCount ? `Bu turda ${st.playersCount} oyuncu` : 'Bu turda henüz bahis yok'; }
-
-function apply(next) {
-  st = { ...st, ...next };
-  statusEl.textContent = st.phase === 'running' ? 'Canlı tur' : st.phase === 'betting' ? 'Bahis süresi' : st.phase === 'crashed' ? 'Tur bitti' : st.phase === 'paused' ? 'Durduruldu' : 'Bekleniyor';
-  renderHistory();
-  renderPlayers();
-  updateReadout();
-  draw();
+const chip = (r) => h('span', { class: `mult-chip ${r.capped || r.point >= 10 ? 'is-high' : r.point >= 2 ? 'is-mid' : 'is-low'}` }, fmtMult(r.point));
+function paintStatic() {
+  const r = readout();
+  for (const v of views) {
+    paintText(v, r);
+    if (v.history) v.history.replaceChildren(...st.history.slice(0, Number(v.history.dataset.max) || 6).map(chip));
+    setText(v.status, online ? STATUS[r.phase] : 'Bağlantı bekleniyor…');
+    setText(v.players, st.playersCount ? `Bu turda ${fmtNum(st.playersCount)} oyuncu` : 'Bu turda henüz bahis yok');
+  }
+  // Oyunlar ekranındaki "Şu an" hücresi de aynı turu anlatır
+  for (const cell of qsa('[data-crash-now]')) {
+    setText(cell, !online ? 'Bağlanıyor…' : r.phase === 'crashed' || r.phase === 'capped' ? `Son tur ${r.mult}` : STATUS[r.phase]);
+    cell.classList.toggle('is-live', online && r.phase !== 'paused');
+  }
   kick();
 }
 
-export function initLiveCrash() {
-  canvas = document.getElementById('liveCanvas');
-  if (!canvas) return;
-  ctx = canvas.getContext('2d');
-  multEl = document.getElementById('liveMult');
-  subEl = document.getElementById('liveSub');
-  statusEl = document.getElementById('liveStatus');
-  historyEl = document.getElementById('liveHistory');
-  playersEl = document.getElementById('livePlayers');
-  resize();
-  window.addEventListener('resize', () => { resize(); draw(); });
-  if (prefersReducedMotion()) { /* yine de çalışır; animasyon yalnızca sayı güncellemesidir */ }
+function apply(next) { st = { ...st, ...next }; paintStatic(); }
 
-  const subscribe = async () => {
-    const r = await request('crash:subscribe', { lite: true });
-    if (r && r.ok && r.state) apply(r.state);
-    else statusEl.textContent = 'Crash şu an ulaşılamıyor';
+function mount(root, compact) {
+  const canvas = root.querySelector('canvas');
+  if (!canvas) return null;
+  const part = (name) => root.querySelector(`[data-lc="${name}"]`);
+  const v = { root, scene: createScene(canvas, { compact }), visible: false, tint: '', mult: part('mult'), sub: part('sub'), history: part('history'), status: part('status'), players: part('players') };
+  views.push(v);
+  const fit = () => { if (v.scene.resize()) { drawView(v, performance.now()); kick(); } };
+  const size = new ResizeObserver(fit);
+  size.observe(canvas);
+  const seen = new IntersectionObserver((entries) => { v.visible = entries[entries.length - 1].isIntersecting; if (v.visible) fit(); }, { rootMargin: '40px' });
+  seen.observe(root);
+  return () => {
+    size.disconnect(); seen.disconnect();
+    const at = views.indexOf(v);
+    if (at < 0) return;
+    views.splice(at, 1);
+    if (!views.length) { clearTimeout(retry); send('crash:unsubscribe'); }
   };
-  onStatus((s) => { if (s === 'online') subscribe(); else if (s === 'offline') statusEl.textContent = 'Bağlantı bekleniyor…'; });
-  onSocket('crash:round', (d) => apply({ phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, crashPoint: null, capped: false, playersCount: 0 }));
-  onSocket('crash:start', (d) => apply({ phase: 'running', roundId: d.roundId, startedAt: d.startedAt, speed: d.speed || st.speed }));
-  onSocket('crash:crash', (d) => { st.history = [{ point: d.point, roundId: d.roundId }, ...(st.history || [])].slice(0, 30); apply({ phase: 'crashed', crashPoint: d.point, capped: !!d.capped }); });
-  onSocket('crash:players', (d) => { st.playersCount = d.playersCount ?? (d.players || []).length; renderPlayers(); });
-  onSocket('crash:paused', () => apply({ phase: 'paused' }));
 }
 
-export function liveCrashState() { return st; }
+async function subscribe() {
+  clearTimeout(retry);
+  if (!views.length) return;
+  const r = await request('crash:subscribe', {});
+  if (r?.ok && r.state) { for (const v of views) v.scene.reset(); apply(r.state); } else if (views.length) retry = setTimeout(subscribe, 8000);
+}
+
+/** Sayfadaki sabit sahneler (ana sayfa). */
+export function initLiveCrash() { for (const root of qsa('[data-live-crash]')) mountLiveCrash(root); }
+
+/** Tek sahne bağlar; dönen fonksiyon sahneyi kaldırır, son sahne de kalkınca tur aboneliği bırakılır. */
+export function mountLiveCrash(root, { compact = true } = {}) {
+  const off = mount(root, compact);
+  if (!off) return () => {};
+  if (wired) { if (views.length === 1 && online) subscribe(); } else wire();
+  paintStatic();
+  return off;
+}
+
+function wire() {
+  wired = true;
+  onStatus((s) => {
+    online = s === 'online';
+    if (online) subscribe(); else if (s === 'offline') apply({ phase: 'idle' });
+  });
+  onSocket('crash:round', (d) => { for (const v of views) v.scene.reset(); apply({ phase: 'betting', roundId: d.roundId, countdownEndsAt: d.countdownEndsAt, countdownMs: d.countdownMs || Math.max(1000, d.countdownEndsAt - serverNow()), crashPoint: null, capped: false, playersCount: 0, maxMultiplier: d.maxMultiplier || st.maxMultiplier }); });
+  onSocket('crash:start', (d) => apply({ phase: 'running', roundId: d.roundId, startedAt: d.startedAt, speed: d.speed || st.speed }));
+  onSocket('crash:crash', (d) => {
+    if (!d.capped) for (const v of views) if (v.visible) v.scene.explode();
+    apply({ phase: 'crashed', crashPoint: d.point, capped: !!d.capped, history: [{ point: d.point, capped: !!d.capped, roundId: d.roundId }, ...st.history].slice(0, 30) });
+  });
+  onSocket('crash:players', (d) => { st.playersCount = d.playersCount ?? (d.players || []).length; paintStatic(); });
+  onSocket('crash:paused', () => apply({ phase: 'paused' }));
+}

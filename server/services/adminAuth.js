@@ -8,6 +8,7 @@
  * Hatalı denemeler UID ve IP bazında sayılır; 5 hatada 15 dakika kilitlenir ve denetim kaydına yazılır.
  */
 const crypto = require('crypto');
+const { EventEmitter } = require('events');
 const env = require('../config/env');
 const { fail } = require('../lib/errors');
 const { TtlMap } = require('../lib/ttlMap');
@@ -15,6 +16,7 @@ const audit = require('./audit');
 
 const tickets = new TtlMap({ ttlMs: 5 * 60000, max: 1000 });
 const sessions = new Map();
+const events = new EventEmitter(); // 'end' { token, reason }: oturum bitti; canlı yönetim odasındaki soketler çıkarılır
 const failures = new TtlMap({ ttlMs: 15 * 60000, max: 10000 });
 const MAX_FAILURES = 5;
 const DEV_PASSWORD_HASH = 'dev-only';
@@ -112,14 +114,17 @@ function validate(token, decoded) {
   const s = sessions.get(String(token || ''));
   if (!s) return null;
   const now = Date.now();
-  if (s.expiresAt < now || now - s.lastSeen > env.admin.idleMinutes * 60000 || s.uid !== decoded?.uid) { sessions.delete(s.token); return null; }
+  if (s.uid !== decoded?.uid) return null; // başka hesabın denemesi, sahibinin oturumunu düşürmesin
+  if (expired(s, now)) { end(s.token, 'expired'); return null; }
   s.lastSeen = now;
   return s;
 }
 
-function logout(token) { sessions.delete(String(token || '')); }
+const expired = (s, now) => s.expiresAt < now || now - s.lastSeen > env.admin.idleMinutes * 60000;
+function end(token, reason) { if (sessions.delete(token)) events.emit('end', { token, reason }); }
+function logout(token) { end(String(token || ''), 'logout'); }
 function activeSessions() { const now = Date.now(); return [...sessions.values()].filter((s) => s.expiresAt > now).map((s) => ({ email: s.email, ip: s.ip, createdAt: s.createdAt, lastSeen: s.lastSeen, expiresAt: s.expiresAt })); }
 
-setInterval(() => { const now = Date.now(); for (const [k, s] of sessions) if (s.expiresAt < now || now - s.lastSeen > env.admin.idleMinutes * 60000) sessions.delete(k); }, 60000).unref();
+setInterval(() => { const now = Date.now(); for (const [k, s] of sessions) if (expired(s, now)) end(k, 'expired'); }, 60000).unref();
 
-module.exports = { hashSecret, verifySecret, isAdminIdentity, start, step, validate, logout, activeSessions, configured };
+module.exports = { events, hashSecret, verifySecret, isAdminIdentity, start, step, validate, logout, activeSessions, configured };

@@ -1,130 +1,172 @@
-/* PlayMatrix Yönetim Paneli: 3 adımlı giriş, kenar menü, bölüm yönlendirme ve genel bakış. */
-import { h, icon, qs, fmtNum, replace } from '../core/dom.js?v=5';
-import { boot } from '../core/app.js?v=5';
-import * as auth from '../core/auth.js?v=5';
-import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=5';
-import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=5';
-import { toast, toastError, avatar, confirmDialog } from '../core/ui.js?v=5';
-import { openAuth } from '../home/authui.js?v=5';
-import { A, loadConfig, page, card, grid, stat, dbStat, table, chip, mc, pct, when, duration } from './kit.js?v=5';
-import { trendChart, chartCard, bucketize, clock } from './charts.js?v=5';
-import { describe as describeFeedItem } from '../home/feed.js?v=5';
-import { initPalette, openPalette, MOD } from './palette.js?v=5';
-import { renderUsers, renderUser } from './users.js?v=5';
-import { renderCrash, renderTableGame, renderBots } from './games.js?v=5';
-import { renderHome, renderRewards, renderPromos, renderLevels, renderChat, renderSupport, renderBroadcasts, renderMaintenance, renderAudit } from './settings.js?v=5';
+/* PlayMatrix Yönetim Paneli: 3 adımlı giriş, kabuk (menü, üst çubuk), bölüm yönlendirme ve canlı olaylar. */
+import { h, icon, qs, qsa, replace, withLoading } from '../core/dom.js?v=6';
+import { boot } from '../core/app.js?v=6';
+import * as auth from '../core/auth.js?v=6';
+import { api, setAdminSessionProvider, onAuthError } from '../core/api.js?v=6';
+import { connectSocket, onSocket, request, onStatus } from '../core/socket.js?v=6';
+import { toast, avatar, confirmDialog, errorState } from '../core/ui.js?v=6';
+import { openAuth } from '../home/authui.js?v=6';
+import { A, loadConfig, discardDrafts, page, card, duration, setAvatarRenderer } from './kit.js?v=6';
+import { initPalette, openPalette, MOD } from './palette.js?v=6';
+import { renderDashboard } from './dashboard.js?v=6';
+import { renderUsers, renderUser } from './users.js?v=6';
+import { renderCrash, renderTableGame, renderBots } from './games.js?v=6';
+import { renderRewards, renderPromos, renderLevels, renderLedger } from './economy.js?v=6';
+import { renderChat, renderSupport, renderBroadcasts } from './community.js?v=6';
+import { renderHome, renderMaintenance, renderAudit } from './settings.js?v=6';
 
 const SESSION_KEY = 'pm_admin_session';
 const root = qs('#adminRoot');
 let session = null;
 let sessionExpires = 0;
-let currentRoute = '';
-let refreshTimer = 0;
 let sessionTimer = 0;
+let badgeTimer = 0;
 let shellWired = false;
 
 try { const raw = sessionStorage.getItem(SESSION_KEY); if (raw) ({ token: session, expiresAt: sessionExpires } = JSON.parse(raw)); } catch (_) { session = null; }
 setAdminSessionProvider(() => session);
+setAvatarRenderer((p, size, online) => avatar({ avatar: p.avatar, frame: p.frame, size, online }));
 
+/** Menü: [grup, bölümler]. tone: bölümün rengi (core.css data-tone). */
 const NAV = [
-  ['Genel', [['dashboard', 'layout-dashboard', 'Genel bakış']]],
-  ['Oyuncular', [['users', 'users', 'Kullanıcılar'], ['support', 'life-buoy', 'Destek talepleri'], ['chat', 'message-square', 'Sohbet ve şikâyetler']]],
-  ['Oyunlar', [['crash', 'trending-up', 'Crash kontrolü'], ['chess', 'chess-knight', 'Satranç'], ['pisti', 'suit-spade', 'Pişti'], ['bots', 'bot', 'Bot zorlukları']]],
-  ['Ekonomi', [['rewards', 'gift', 'Ödüller ve çark'], ['promos', 'ticket', 'Promosyon kodları'], ['levels', 'trophy', 'Seviye sistemi']]],
-  ['İçerik', [['home', 'house', 'Ana sayfa'], ['broadcasts', 'megaphone', 'Duyurular']]],
-  ['Sistem', [['maintenance', 'wrench', 'Bakım modu'], ['audit', 'shield-check', 'Denetim ve sistem']]]
+  ['Genel', [{ id: 'dashboard', icon: 'layout-dashboard', label: 'Genel bakış', tone: 'board' }]],
+  ['Oyuncular', [
+    { id: 'users', icon: 'users', label: 'Kullanıcılar', tone: 'social' },
+    { id: 'support', icon: 'headset', label: 'Destek talepleri', tone: 'support' },
+    { id: 'chat', icon: 'messages-square', label: 'Sohbet ve şikâyetler', tone: 'promo' }]],
+  ['Oyunlar', [
+    { id: 'crash', icon: 'rocket', label: 'Crash kontrolü', tone: 'crash' },
+    { id: 'chess', icon: 'chess-knight', label: 'Satranç', tone: 'chess' },
+    { id: 'pisti', icon: 'suit-spade', label: 'Pişti', tone: 'pisti' },
+    { id: 'bots', icon: 'bot', label: 'Bot zorlukları', tone: 'wheel' }]],
+  ['Ekonomi', [
+    { id: 'rewards', icon: 'gift', label: 'Ödüller ve çark', tone: 'weekly' },
+    { id: 'promos', icon: 'ticket', label: 'Promosyon kodları', tone: 'promo' },
+    { id: 'levels', icon: 'trophy', label: 'Seviye sistemi', tone: 'level' },
+    { id: 'ledger', icon: 'wallet', label: 'Hesap hareketleri', tone: 'pisti' }]],
+  ['İçerik', [
+    { id: 'home', icon: 'house', label: 'Ana sayfa', tone: 'social' },
+    { id: 'broadcasts', icon: 'megaphone', label: 'Duyurular', tone: 'crash' }]],
+  ['Sistem', [
+    { id: 'maintenance', icon: 'wrench', label: 'Bakım modu', tone: 'weekly' },
+    { id: 'audit', icon: 'shield-check', label: 'Denetim ve sistem', tone: 'support' }]]
 ];
+const SECTIONS = Object.fromEntries(NAV.flatMap(([group, items]) => items.map((it) => [it.id, { ...it, group }])));
 /** Mobil alt sekme çubuğundaki hızlı bölümler (kalanlar "Menü" çekmecesinde). */
-const TABS = [['dashboard', 'layout-dashboard', 'Genel'], ['users', 'users', 'Oyuncular'], ['crash', 'trending-up', 'Crash'], ['support', 'life-buoy', 'Destek']];
-const NAV_LABEL = Object.fromEntries(NAV.flatMap(([, items]) => items.map(([id, , label]) => [id, label])));
+const TABS = [['dashboard', 'Genel'], ['users', 'Oyuncular'], ['crash', 'Crash'], ['support', 'Destek']];
 
 /* ------------------------------ Oturum ------------------------------ */
 function saveSession(token, expiresAt) {
   session = token; sessionExpires = expiresAt;
   try { if (token) sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token, expiresAt })); else sessionStorage.removeItem(SESSION_KEY); } catch (_) { /* yoksay */ }
 }
-
-onAuthError((err) => {
+/** Oturumu bırakıp giriş kapısına döner. */
+function endSession(message = '') {
   if (!session) return;
-  if (err.code === 'AUTH_INVALID' || err.status === 401) { saveSession(null, 0); renderGate('Oturumun sona erdi. Güvenlik için yeniden doğrula.'); }
-});
+  saveSession(null, 0);
+  renderGate(message);
+}
+onAuthError((err) => { if (err.code === 'AUTH_INVALID' || err.status === 401) endSession('Oturumun sona erdi. Güvenlik için yeniden doğrula.'); });
+onSocket('admin:ended', () => endSession('Yönetici oturumun sona erdi. Devam etmek için yeniden doğrula.'));
 
 /* ------------------------------ Giriş kapısı ------------------------------ */
-function gateFrame(...children) {
-  return h('div', { class: 'ad-gate' },
+const sky = () => h('div', { class: 'ad-sky', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
+function gate(title, text, ...children) {
+  replace(root, sky(), h('div', { class: 'ad-gate' },
     h('div', { class: 'ad-gate-card' },
-      h('div', { class: 'ad-gate-brand' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' }), h('div', {}, h('b', {}, 'PlayMatrix'), h('span', {}, 'Yönetim paneli'))),
+      h('div', { class: 'ad-gate-brand' }, h('span', { class: 'ad-gate-crest' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' })), h('div', {}, h('b', {}, 'PlayMatrix'), h('span', {}, 'Yönetim paneli'))),
+      h('h1', { class: 'ad-gate-title' }, title),
+      text ? h('p', { class: 'muted' }, text) : null,
       ...children,
-      h('p', { class: 'ad-gate-foot' }, icon('shield-check'), 'Tüm girişler ve işlemler denetim kaydına yazılır.')));
+      h('p', { class: 'ad-gate-foot' }, icon('shield-check'), 'Tüm girişler ve işlemler denetim kaydına yazılır.'))));
 }
 
+let gateSeq = 0;
 async function renderGate(message = '') {
-  clearInterval(refreshTimer);
+  const mine = ++gateSeq;
+  leaveSection();
   clearInterval(sessionTimer);
-  document.body.classList.remove('is-shell');
+  clearInterval(badgeTimer);
+  document.body.classList.remove('is-shell', 'nav-open');
+  document.title = 'Yönetim — PlayMatrix';
+  const note = message ? h('p', { class: 'ad-gate-msg' }, message) : null;
   const a = auth.currentAuth();
   if (!a.signedIn) {
-    replace(root, gateFrame(
-      h('h1', { class: 'ad-gate-title' }, 'Yönetici girişi'),
-      h('p', { class: 'muted' }, 'Önce yönetici olarak tanımlı PlayMatrix hesabınla giriş yap. Ardından panel şifresi ve güvenlik PIN\'i istenir.'),
-      message ? h('p', { class: 'ad-gate-msg' }, message) : null,
+    gate('Yönetici girişi', 'Önce yönetici olarak tanımlı PlayMatrix hesabınla giriş yap. Ardından panel şifresi ve güvenlik PIN\'i istenir.', note,
       h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: () => openAuth('login') } }, icon('log-in'), 'Hesabınla giriş yap'),
-      h('a', { class: 'btn btn-ghost btn-block', href: '/' }, 'Siteye dön')));
+      h('a', { class: 'btn btn-ghost btn-block', href: '/' }, 'Siteye dön'));
     return;
   }
   let status;
-  try { status = await api.get('/api/admin/auth/status'); } catch (error) { replace(root, gateFrame(h('p', { class: 'ad-gate-msg' }, error.message || 'Sunucuya ulaşılamadı.'))); return; }
+  try { status = await api.get('/api/admin/auth/status'); } catch (error) {
+    if (mine === gateSeq) gate('Sunucuya ulaşılamadı', 'Bağlantını kontrol edip yeniden dene. Sunucu uykudaysa ilk istek bir dakika sürebilir.', errorState(error, () => renderGate(message)));
+    return;
+  }
+  if (mine !== gateSeq) return;
   if (!status.isAdmin) {
-    replace(root, gateFrame(
-      h('h1', { class: 'ad-gate-title' }, 'Yetkin yok'),
-      h('p', { class: 'muted' }, `${a.email || 'Bu hesap'} yönetici olarak tanımlı değil. Yönetici hesabıyla giriş yapmalısın.`),
-      h('button', { class: 'btn btn-line btn-block', type: 'button', on: { click: async () => { await auth.logout(); renderGate(); } } }, icon('log-out'), 'Çıkış yap ve başka hesapla gir')));
+    gate('Yetkin yok', `${a.email || 'Bu hesap'} yönetici olarak tanımlı değil. Yönetici hesabıyla giriş yapmalısın.`,
+      h('button', { class: 'btn btn-line btn-block', type: 'button', on: { click: (e) => withLoading(e.currentTarget, async () => { await auth.logout(); renderGate(); }) } }, icon('log-out'), 'Çıkış yap ve başka hesapla gir'));
     return;
   }
   if (session && status.session) { enterShell(); return; }
   if (!status.configured) {
-    replace(root, gateFrame(h('h1', { class: 'ad-gate-title' }, 'Kurulum eksik'), h('p', { class: 'muted' }, 'Sunucuda ADMIN_PASSWORD_HASH ve ADMIN_PIN_HASH ortam değişkenleri tanımlı değil. README\'deki adımlarla tanımladıktan sonra sunucuyu yeniden başlat.')));
+    gate('Kurulum eksik', 'Sunucuda ADMIN_PASSWORD_HASH ve ADMIN_PIN_HASH ortam değişkenleri tanımlı değil. README\'deki adımlarla tanımladıktan sonra sunucuyu yeniden başlat.');
     return;
   }
   saveSession(null, 0);
   let ticket = null;
-  try { const s = await api.post('/api/admin/auth/start'); ticket = s.ticket; } catch (error) { replace(root, gateFrame(h('h1', { class: 'ad-gate-title' }, 'Giriş başlatılamadı'), h('p', { class: 'ad-gate-msg' }, error.message))); return; }
+  try { ticket = (await api.post('/api/admin/auth/start')).ticket; } catch (error) {
+    if (mine === gateSeq) gate('Giriş başlatılamadı', '', errorState(error, () => renderGate()));
+    return;
+  }
+  if (mine !== gateSeq) return;
+  identify(a, ticket, message);
+}
+
+/** Şifre ve PIN adımları. */
+function identify(a, firstTicket, message) {
+  let ticket = firstTicket;
   const err = h('p', { class: 'ad-gate-msg', role: 'alert', hidden: !message }, message);
+  const fail = (text) => { err.textContent = text; err.hidden = false; err.classList.remove('is-shake'); void err.offsetWidth; err.classList.add('is-shake'); };
   const steps = h('ol', { class: 'ad-steps' }, h('li', { class: 'is-done' }, 'Hesap'), h('li', { class: 'is-current' }, 'Şifre'), h('li', {}, 'PIN'));
-  const pass = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: 'Panel şifresi', required: true, autofocus: true });
+  const pass = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: 'Panel şifresi', required: true });
+  const eye = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Şifreyi göster', on: { click: () => { const on = pass.type === 'password'; pass.type = on ? 'text' : 'password'; replace(eye, icon(on ? 'eye-off' : 'eye')); eye.setAttribute('aria-label', on ? 'Şifreyi gizle' : 'Şifreyi göster'); pass.focus(); } } }, icon('eye'));
   const form = h('form', { class: 'ad-gate-form', on: { submit: async (e) => {
     e.preventDefault();
-    const btn = form.querySelector('button[type=submit]');
-    btn.disabled = true; err.hidden = true;
+    err.hidden = true;
     try {
-      const r = await api.post('/api/admin/auth/password', { ticket, password: pass.value });
+      const r = await withLoading(form.querySelector('button[type=submit]'), () => api.post('/api/admin/auth/password', { ticket, password: pass.value }));
       ticket = r.ticket;
       pinStep();
-    } catch (error2) { err.textContent = error2.message; err.hidden = false; pass.select(); } finally { btn.disabled = false; }
+    } catch (error) { fail(error.message); pass.select(); }
   } } },
-  h('label', { class: 'ad-field' }, h('span', { class: 'ad-label' }, 'Panel şifresi'), pass),
-  h('button', { class: 'btn btn-gold btn-block', type: 'submit' }, 'Devam et'));
-  replace(root, gateFrame(h('h1', { class: 'ad-gate-title' }, 'Kimliğini doğrula'), h('p', { class: 'muted' }, `${a.email || ''} hesabıyla giriş yapıldı.`), steps, err, form));
+  h('label', { class: 'ad-field' }, h('span', { class: 'ad-label' }, 'Panel şifresi'), h('span', { class: 'input-group' }, pass, eye)),
+  h('button', { class: 'btn btn-gold btn-block', type: 'submit' }, 'Devam et', icon('arrow-right')));
+  gate('Kimliğini doğrula', `${a.email || ''} hesabıyla giriş yapıldı.`, steps, err, form);
   pass.focus();
 
   function pinStep() {
     steps.children[1].className = 'is-done';
     steps.children[2].className = 'is-current';
     const boxes = Array.from({ length: 6 }, (_, i) => h('input', { class: 'input ad-pin', type: 'password', inputmode: 'numeric', maxlength: '1', autocomplete: 'one-time-code', 'aria-label': `PIN ${i + 1}. hane` }));
+    const wrap = h('div', { class: 'ad-pins' }, boxes);
     const submit = async () => {
       const pin = boxes.map((b) => b.value).join('');
-      if (pin.length < 6) return;
+      if (pin.length < 6 || boxes[0].disabled) return;
       err.hidden = true;
+      wrap.classList.add('is-busy');
       boxes.forEach((b) => { b.disabled = true; });
       try {
         const r = await api.post('/api/admin/auth/pin', { ticket, pin });
         saveSession(r.sessionToken, r.expiresAt);
+        wrap.classList.add('is-ok');
         enterShell();
-      } catch (error3) {
-        err.textContent = error3.message; err.hidden = false;
+      } catch (error) {
+        fail(error.message);
+        wrap.classList.remove('is-busy');
         boxes.forEach((b) => { b.disabled = false; b.value = ''; });
         boxes[0].focus();
-        if (/geçersiz|süresi doldu|Baştan/.test(error3.message)) setTimeout(() => renderGate(error3.message), 1200);
+        if (/geçersiz|süresi doldu|Baştan/.test(error.message)) setTimeout(() => { if (!session) renderGate(error.message); }, 1200);
       }
     };
     boxes.forEach((b, i) => {
@@ -139,22 +181,23 @@ async function renderGate(message = '') {
         submit();
       });
     });
-    form.replaceWith(h('div', { class: 'ad-gate-form' }, h('span', { class: 'ad-label' }, 'Güvenlik PIN\'i'), h('div', { class: 'ad-pins' }, boxes)));
+    form.replaceWith(h('div', { class: 'ad-gate-form' }, h('span', { class: 'ad-label' }, 'Güvenlik PIN\'i'), wrap));
     boxes[0].focus();
   }
 }
 
 /* ------------------------------ Kabuk ------------------------------ */
-async function enterShell() {
+const badge = (id) => h('i', { class: 'ad-badge', data: { badge: id }, hidden: true });
+function enterShell() {
   document.body.classList.add('is-shell');
-  const nav = h('nav', { class: 'ad-nav', 'aria-label': 'Yönetim menüsü' }, NAV.map(([group, items]) => h('div', { class: 'ad-nav-group' },
-    h('span', { class: 'ad-nav-label' }, group),
-    items.map(([id, ic, label]) => h('a', { class: 'ad-nav-link', href: `#/${id}`, data: { route: id } }, icon(ic), h('span', {}, label), h('i', { class: 'ad-badge', data: { badge: id }, hidden: true }))))));
-  const a = auth.currentAuth();
-  const who = a.email || 'Yönetici';
-  const timer = h('span', { class: 'ad-session num', title: 'Oturum süresi' });
+  const who = auth.currentAuth().email || 'Yönetici';
+  const timer = h('span', { class: 'ad-session num', title: 'Oturumun bitmesine kalan süre' });
+  const nav = h('nav', { class: 'ad-nav', 'aria-label': 'Yönetim menüsü' }, h('span', { class: 'ad-nav-ind', 'aria-hidden': 'true' }),
+    NAV.map(([group, items]) => h('div', { class: 'ad-nav-group' },
+      h('span', { class: 'ad-nav-label' }, group),
+      items.map((it) => h('a', { class: 'ad-nav-link', href: `#/${it.id}`, data: { route: it.id, tone: it.tone } }, h('span', { class: 'ad-nav-ico', 'aria-hidden': 'true' }, icon(it.icon)), h('span', { class: 'ad-nav-text' }, it.label), badge(it.id))))));
   const side = h('aside', { class: 'ad-side' },
-    h('a', { class: 'ad-brand', href: '#/dashboard' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' }), h('div', {}, h('b', {}, 'PlayMatrix'), h('span', {}, 'Yönetim'))),
+    h('a', { class: 'ad-brand', href: '#/dashboard' }, h('img', { src: '/assets/img/crest-96.webp', alt: '' }), h('div', {}, h('b', {}, 'PlayMatrix'), h('span', {}, 'Yönetim paneli'))),
     h('button', { class: 'ad-find', type: 'button', 'aria-label': `Ara veya git (${MOD} K)`, on: { click: () => { document.body.classList.remove('nav-open'); openPalette(); } } },
       icon('search'), h('span', {}, 'Ara veya git'), h('span', { class: 'ad-pal-keys', 'aria-hidden': 'true' }, h('kbd', { class: 'ad-kbd' }, MOD), h('kbd', { class: 'ad-kbd' }, 'K'))),
     nav,
@@ -163,21 +206,19 @@ async function enterShell() {
       h('div', { class: 'ad-side-actions' },
         h('a', { class: 'icon-btn', href: '/', target: '_blank', rel: 'noopener', title: 'Siteyi aç', 'aria-label': 'Siteyi yeni sekmede aç' }, icon('external-link')),
         h('button', { class: 'icon-btn', type: 'button', title: 'Çıkış', 'aria-label': 'Panelden çık', on: { click: logout } }, icon('log-out')))));
-  const menuBtn = h('button', { class: 'icon-btn ad-menu-btn', type: 'button', 'aria-label': 'Menüyü aç', on: { click: () => document.body.classList.toggle('nav-open') } }, icon('menu'));
-  const main = h('main', { class: 'ad-main', id: 'adMain', tabindex: '-1' });
-  const findBtn = h('button', { class: 'icon-btn ad-find-btn', type: 'button', 'aria-label': 'Ara veya git', on: { click: () => openPalette() } }, icon('search'));
-  const tabbar = h('nav', { class: 'ad-tabbar', 'aria-label': 'Hızlı menü' },
-    TABS.map(([id, ic, label]) => h('a', { class: 'ad-tab', href: `#/${id}`, data: { route: id } }, icon(ic), h('span', {}, label), h('i', { class: 'ad-badge', data: { badge: id }, hidden: true }))),
-    h('button', { class: 'ad-tab', type: 'button', 'aria-label': 'Tüm menüyü aç', on: { click: (e) => { e.stopPropagation(); document.body.classList.toggle('nav-open'); } } }, icon('menu'), h('span', {}, 'Menü')));
-  const live = h('span', { class: 'ad-live', role: 'status' }, h('span', {}, 'Bağlanıyor'));
-  const refreshBtn = h('button', { class: 'icon-btn ad-refresh-btn', type: 'button', title: 'Yenile', 'aria-label': 'Bu bölümü yenile', on: { click: () => route() } }, icon('refresh-cw'));
-  const topbar = h('div', { class: 'ad-topbar' }, menuBtn,
+  const topbar = h('header', { class: 'ad-topbar' },
+    h('button', { class: 'icon-btn ad-menu-btn', type: 'button', 'aria-label': 'Menüyü aç', on: { click: () => document.body.classList.toggle('nav-open') } }, icon('menu')),
     h('div', { class: 'ad-crumbs' }, h('span', { class: 'ad-crumbs-root' }, 'Yönetim'), icon('chevron-right'), h('span', { class: 'ad-topbar-title' }, 'Genel bakış')),
-    live, refreshBtn, findBtn);
-  replace(root, h('div', { class: 'ad-shell' }, side, h('div', { class: 'ad-content' }, topbar, main), tabbar));
+    h('span', { class: 'ad-live', role: 'status' }, h('span', {}, 'Bağlanıyor')),
+    h('button', { class: 'icon-btn ad-refresh-btn', type: 'button', title: 'Yenile', 'aria-label': 'Bu bölümü yenile', on: { click: () => refresh() } }, icon('refresh-cw')),
+    h('button', { class: 'icon-btn ad-find-btn', type: 'button', 'aria-label': 'Ara veya git', on: { click: () => openPalette() } }, icon('search')));
+  const tabbar = h('nav', { class: 'ad-tabbar', 'aria-label': 'Hızlı menü' },
+    TABS.map(([id, label]) => h('a', { class: 'ad-tab', href: `#/${id}`, data: { route: id, tone: SECTIONS[id].tone } }, h('span', { class: 'ad-tab-ico' }, icon(SECTIONS[id].icon)), h('span', {}, label), badge(id))),
+    h('button', { class: 'ad-tab', type: 'button', 'aria-label': 'Tüm menüyü aç', on: { click: (e) => { e.stopPropagation(); document.body.classList.toggle('nav-open'); } } }, h('span', { class: 'ad-tab-ico' }, icon('menu')), h('span', {}, 'Menü')));
+  replace(root, sky(), h('div', { class: 'ad-shell' }, side, h('div', { class: 'ad-content' }, topbar, h('main', { class: 'ad-main', id: 'adMain', tabindex: '-1' })), tabbar));
   paintLive();
   initPalette({ nav: NAV, actions: [
-    { icon: 'refresh-cw', label: 'Bu bölümü yenile', keywords: 'yenile güncelle', run: () => route() },
+    { icon: 'refresh-cw', label: 'Bu bölümü yenile', keywords: 'yenile güncelle', run: () => refresh() },
     { icon: 'external-link', label: 'Siteyi yeni sekmede aç', keywords: 'site ana sayfa', run: () => window.open('/', '_blank', 'noopener') },
     { icon: 'log-out', label: 'Panelden çık', keywords: 'çıkış oturum', run: () => logout() }
   ] });
@@ -188,25 +229,27 @@ async function enterShell() {
       if (document.body.classList.contains('nav-open') && !e.target.closest('.ad-side') && !e.target.closest('.ad-menu-btn')) document.body.classList.remove('nav-open');
     });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('nav-open'); });
+    window.addEventListener('resize', () => paintNav());
   }
-  clearInterval(sessionTimer);
-  sessionTimer = setInterval(() => {
+  const tick = () => {
     const left = Math.max(0, Math.floor((sessionExpires - Date.now()) / 1000));
     timer.textContent = sessionExpires ? `Oturum ${duration(left)}` : '';
-    if (sessionExpires && left <= 0) { saveSession(null, 0); renderGate('Oturum süresi doldu.'); }
-  }, 15000);
-  timer.textContent = `Oturum ${duration(Math.max(0, Math.floor((sessionExpires - Date.now()) / 1000)))}`;
-  try { await loadConfig(); } catch (error) { toastError(error, 'Ayarlar yüklenemedi'); }
+    timer.classList.toggle('is-low', left < 600);
+    if (sessionExpires && left <= 0) endSession('Oturum süresi doldu.');
+  };
+  clearInterval(sessionTimer);
+  sessionTimer = setInterval(tick, 15000);
+  tick();
   joinAdminRoom();
+  current = { hash: '', refresh: null };
   route();
   refreshBadges();
+  clearInterval(badgeTimer);
+  badgeTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshBadges(); }, 60000);
 }
 
-async function joinAdminRoom() {
-  const r = await request('admin:join', { session });
-  if (!r.ok) return;
-}
-/* Üst çubuktaki canlı bağlantı göstergesi */
+/* ---------------- Canlı bağlantı ---------------- */
+function joinAdminRoom() { return request('admin:join', { session }); }
 let socketStatus = 'idle';
 const LIVE_TEXT = { online: 'Canlı', connecting: 'Bağlanıyor', offline: 'Bağlantı yok', idle: 'Bağlanıyor' };
 function paintLive() {
@@ -219,27 +262,24 @@ function paintLive() {
 }
 onStatus((s) => { socketStatus = s; paintLive(); if (s === 'online' && session) joinAdminRoom(); });
 onSocket('admin:event', (e) => {
-  if (e.type === 'report') toast({ title: 'Yeni şikâyet', body: 'Sohbet ve şikâyetler bölümünde inceleyebilirsin.', tone: 'info' });
-  if (e.type === 'ticket') toast({ title: 'Yeni destek talebi', body: e.subject || '', tone: 'info' });
+  if (!session) return;
+  const go = (id, label) => [{ label, primary: true, onClick: () => { location.hash = `#/${id}`; } }];
+  if (e.type === 'report') toast({ title: 'Yeni şikâyet', body: 'Bir oyuncu şikâyet gönderdi.', tone: 'info', icon: 'flag', timeout: 8000, actions: go('chat', 'İncele') });
+  if (e.type === 'ticket') toast({ title: 'Yeni destek talebi', body: e.subject || '', tone: 'info', icon: 'headset', timeout: 8000, actions: go(e.id ? `support/${e.id}` : 'support', 'Aç') });
   refreshBadges();
+  for (const fn of [...A.listeners]) fn(e);
 });
 
-async function refreshBadges() {
-  try {
-    const d = await api.get('/api/admin/dashboard');
-    setBadge('support', d.pending.tickets);
-    setBadge('chat', d.pending.reports);
-    return d;
-  } catch (_) { return null; }
-}
-function setBadge(id, n) {
-  for (const el of document.querySelectorAll(`[data-badge="${id}"]`)) { el.hidden = !n; el.textContent = n > 99 ? '99+' : String(n || ''); }
-}
+async function refreshBadges() { try { setPending((await api.get('/api/admin/pending')).pending); } catch (_) { /* bir sonraki turda yeniden denenir */ } }
+function setPending(p) { setBadge('support', p.tickets); setBadge('chat', p.reports); }
+function setBadge(id, n) { for (const el of qsa(`[data-badge="${id}"]`)) { el.hidden = !n; el.textContent = n > 99 ? '99+' : String(n || ''); } }
 
 async function logout() {
   const ok = await confirmDialog({ title: 'Panelden çık', body: 'Yönetici oturumun kapatılacak. Tekrar girişte şifre ve PIN istenir.', confirmText: 'Çıkış yap' });
   if (!ok) return;
-  await api.post('/api/admin/auth/logout').catch(() => null);
+  discardDrafts();
+  const done = api.post('/api/admin/auth/logout').catch(() => null);
+  await done;
   saveSession(null, 0);
   renderGate();
 }
@@ -247,16 +287,16 @@ async function logout() {
 /* ------------------------------ Yönlendirme ------------------------------ */
 const ROUTES = {
   dashboard: renderDashboard,
-  users: renderUsers,
-  user: renderUser,
+  users: (ctx) => (ctx.arg ? renderUser(ctx) : renderUsers(ctx)),
   crash: renderCrash,
-  chess: (m, a, o) => renderTableGame(m, 'chess', o),
-  pisti: (m, a, o) => renderTableGame(m, 'pisti', o),
+  chess: (ctx) => renderTableGame(ctx, 'chess'),
+  pisti: (ctx) => renderTableGame(ctx, 'pisti'),
   bots: renderBots,
   home: renderHome,
   rewards: renderRewards,
   promos: renderPromos,
   levels: renderLevels,
+  ledger: renderLedger,
   chat: renderChat,
   support: renderSupport,
   broadcasts: renderBroadcasts,
@@ -264,161 +304,113 @@ const ROUTES = {
   audit: renderAudit
 };
 
-async function route() {
-  if (!session || !document.body.classList.contains('is-shell')) return;
-  const hash = location.hash.replace(/^#\/?/, '') || 'dashboard';
-  const [name, arg] = hash.split('/');
-  const key = name === 'users' && arg ? 'user' : name;
-  const fn = ROUTES[key] || renderDashboard;
-  if (A.dirty.size && currentRoute && currentRoute !== hash) {
-    const ok = await confirmDialog({ title: 'Kaydedilmemiş değişiklikler', body: 'Bu sayfadan ayrılırsan kaydetmediğin değişiklikler kaybolur.', confirmText: 'Kaydetmeden çık', danger: true });
-    if (!ok) { history.replaceState(null, '', `#/${currentRoute}`); return; }
-    A.draft = JSON.parse(JSON.stringify(A.config)); A.dirty.clear();
+let seq = 0;            // her geçişte artar; geç gelen eski bölüm yanıtı yenisinin üstüne yazılmaz
+let current = { hash: '', refresh: null };
+let cleanup = [];
+let asking = false;
+
+function leaveSection() {
+  seq += 1;
+  for (const fn of cleanup.splice(0)) { try { fn(); } catch (_) { /* yoksay */ } }
+  A.listeners.clear();
+}
+
+function paintNav(id = current.hash.split('/')[0] || 'dashboard') {
+  for (const el of qsa('.ad-nav-link, .ad-tab[data-route]')) { const on = el.dataset.route === id; el.classList.toggle('is-active', on); if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); }
+  const link = qs(`.ad-nav-link[data-route="${id}"]`);
+  const ind = qs('.ad-nav-ind');
+  if (!link || !ind) return;
+  ind.dataset.tone = link.dataset.tone;
+  ind.style.setProperty('--y', `${link.offsetTop}px`);
+  ind.style.setProperty('--h', `${link.offsetHeight}px`);
+  ind.classList.add('is-on');
+  if (link.offsetTop < link.parentElement.parentElement.scrollTop || link.offsetTop + link.offsetHeight > link.parentElement.parentElement.scrollTop + link.parentElement.parentElement.clientHeight) link.scrollIntoView({ block: 'nearest' });
+}
+
+const skeleton = () => h('div', { class: 'ad-page ad-skel', 'aria-busy': 'true' }, h('span', { class: 'sr-only' }, 'Yükleniyor'),
+  h('span', { class: 'skel is-title' }),
+  h('div', { class: 'ad-grid ad-grid-4' }, Array.from({ length: 4 }, () => h('span', { class: 'skel is-tile' }))),
+  h('div', { class: 'ad-grid ad-grid-2' }, h('span', { class: 'skel is-card' }), h('span', { class: 'skel is-card' })));
+
+const hashNow = () => location.hash.replace(/^#\/?/, '') || 'dashboard';
+
+/** quiet: aynı bölümü giriş animasyonu ve kaydırma olmadan yeniler. */
+async function route({ quiet = false } = {}) {
+  if (!session || asking || !document.body.classList.contains('is-shell')) return;
+  if (A.dirty.size && current.hash && current.hash !== hashNow()) {
+    asking = true;
+    const ok = await confirmDialog({ title: 'Kaydedilmemiş değişiklikler', body: 'Bu sayfadan ayrılırsan kaydetmediğin değişiklikler kaybolur.', confirmText: 'Kaydetmeden çık', cancelText: 'Sayfada kal', danger: true });
+    asking = false;
+    if (!ok) { history.replaceState(null, '', `#/${current.hash}`); return; }
+    discardDrafts();
   }
-  currentRoute = hash;
-  clearInterval(refreshTimer);
-  for (const el of document.querySelectorAll('.ad-nav-link, .ad-tab[data-route]')) el.classList.toggle('is-active', el.dataset.route === name);
-  const topTitle = qs('.ad-topbar-title');
-  if (topTitle) topTitle.textContent = NAV_LABEL[name] || 'Yönetim';
+  const hash = hashNow();
+  const [name, rawArg] = hash.split('/');
+  const id = ROUTES[name] ? name : 'dashboard';
+  leaveSection();
+  const mine = seq;
+  current = { hash, refresh: null };
+  A.section = SECTIONS[id];
+  paintNav(id);
+  const title = qs('.ad-topbar-title');
+  if (title) title.textContent = A.section.label;
+  const crumb = qs('.ad-crumbs-root');
+  if (crumb) crumb.textContent = A.section.group;
+  document.title = `${A.section.label} — PlayMatrix Yönetim`;
   const main = qs('#adMain');
-  replace(main, h('div', { class: 'ad-loading' }, h('span', { class: 'spinner' })));
+  if (!quiet) replace(main, skeleton());
+  const alive = () => mine === seq;
+  let arg = '';
+  try { arg = rawArg ? decodeURIComponent(rawArg) : ''; } catch (_) { arg = rawArg; }
+  /** Bölüm bağlamı: bölümden çıkılınca zamanlayıcılar, dinleyiciler ve abonelikler kendiliğinden kalkar. */
+  const ctx = {
+    arg, main, alive, setPending, refreshPending: refreshBadges,
+    refresh: () => (alive() ? route({ quiet: true }) : null),
+    onRefresh: (fn) => { if (alive()) current.refresh = fn; },
+    onLeave: (fn) => { if (alive()) cleanup.push(fn); else fn(); },
+    onEvent: (fn) => { if (alive()) A.listeners.add(fn); },
+    every: (fn, ms) => {
+      if (!alive()) return;
+      const t = setInterval(() => { if (alive() && document.visibilityState === 'visible') fn(); }, ms);
+      cleanup.push(() => clearInterval(t));
+    }
+  };
   try {
-    const view = await fn(main, arg ? decodeURIComponent(arg) : '', { setRefresh: (f, ms) => { clearInterval(refreshTimer); refreshTimer = setInterval(f, ms); } });
-    if (view) replace(main, view);
-    main.focus({ preventScroll: true });
-    window.scrollTo({ top: 0 });
+    if (!A.config) await loadConfig();
+    const view = await ROUTES[id](ctx);
+    if (!alive()) return;
+    if (quiet) view.classList.add('is-quiet');
+    replace(main, view);
+    if (!quiet) { main.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }
   } catch (error) {
-    replace(main, page('Bir sorun oluştu', '', card('', h('p', { class: 'ad-gate-msg' }, error.message || 'Bölüm yüklenemedi.'))));
+    if (!alive()) return;
+    replace(main, page(A.section.label, '', card('', errorState(error, () => route()))));
   }
 }
-window.addEventListener('hashchange', route);
-window.addEventListener('beforeunload', (e) => { if (A.dirty.size) { e.preventDefault(); e.returnValue = ''; } });
 
-/* ------------------------------ Genel bakış ------------------------------ */
-const WINDOWS = [{ id: '60', label: 'Son 1 saat', minutes: 60, bucket: 2 }, { id: '360', label: 'Son 6 saat', minutes: 360, bucket: 10 }];
-let dashWindow = (() => { try { return localStorage.getItem('pm_admin_window') || '60'; } catch (_) { return '60'; } })();
-const fmtMs = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')} ms`;
-
-function windowLabel(w) { return w.minutes === 60 ? 'son 1 saatte' : 'son 6 saatte'; }
-
-function metricCharts(m) {
-  const w = WINDOWS.find((x) => x.id === dashWindow) || WINDOWS[0];
-  const items = (m?.items || []).slice(-(w.minutes + 1));
-  const last = items[items.length - 1] || {};
-  const first = items.find((it) => Number.isFinite(it.crashProfit)) || last;
-  const wagered = items.reduce((a, it) => a + (it.wagered || 0), 0);
-  const paid = items.reduce((a, it) => a + (it.paid || 0), 0);
-  const played = items.reduce((a, it) => a + (it.games || 0), 0);
-  const peak = items.reduce((a, it) => Math.max(a, it.online || 0), 0);
-  const profitDelta = Number.isFinite(last.crashProfit) && Number.isFinite(first.crashProfit) ? last.crashProfit - first.crashProfit : null;
-  const deltaOf = (v) => (v === null ? null : { tone: v > 0 ? 'good' : v < 0 ? 'bad' : 'flat', text: `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtNum(Math.abs(v))} MC ${windowLabel(w)}` });
-  return {
-    trends: grid(3,
-      chartCard({ title: 'Çevrimiçi oyuncular', value: fmtNum(last.online || 0), note: `${fmtNum(last.sockets || 0)} bağlantı, ${windowLabel(w)} en çok ${fmtNum(peak)}`,
-        chart: trendChart({ points: bucketize(items, 1, (it) => it.online), name: 'Çevrimiçi oyuncular', format: (v) => `${fmtNum(v)} oyuncu` }) }),
-      chartCard({ title: 'Bahis hacmi', value: mc(wagered), note: played ? `${fmtNum(played)} el, geri ödeme ${pct(wagered ? (paid / wagered) * 100 : 0)}` : `${windowLabel(w)} bahis yok`,
-        chart: trendChart({ kind: 'bar', points: bucketize(items, w.bucket, (it) => it.wagered, 'sum'), name: `Bahis hacmi, ${w.bucket} dakikalık`, format: (v) => mc(v) }) }),
-      chartCard({ title: 'Crash kasa neti', value: Number.isFinite(last.crashProfit) ? mc(last.crashProfit) : '—', delta: deltaOf(profitDelta), note: 'Tüm zamanların toplamı',
-        chart: trendChart({ zero: true, points: bucketize(items, 1, (it) => (Number.isFinite(it.crashProfit) ? it.crashProfit : null), 'last'), name: 'Crash kasa neti', format: (v) => mc(v) }) })),
-    server: grid(2,
-      chartCard({ title: 'Bellek', value: `${fmtNum(last.rssMb || 0)} MB`, note: `Yığın ${fmtNum(last.heapMb || 0)} MB`,
-        chart: trendChart({ height: 96, points: bucketize(items, 1, (it) => it.rssMb), name: 'Bellek kullanımı', format: (v) => `${fmtNum(v)} MB` }) }),
-      chartCard({ title: 'Olay döngüsü gecikmesi', value: fmtMs(last.lagMs || 0), note: `Yüzde 99 dilimi ${fmtMs(last.lagP99Ms || 0)}. 50 ms üstü yavaşlama demektir.`,
-        chart: trendChart({ height: 96, points: bucketize(items, 1, (it) => it.lagMs), name: 'Olay döngüsü gecikmesi', format: fmtMs }) }))
-  };
+/** Üst çubuktaki yenile düğmesi: bölümün kendi yenilemesi varsa onu, yoksa sessiz yeniden çizimi çalıştırır. */
+async function refresh() {
+  const btn = qs('.ad-refresh-btn');
+  btn?.classList.add('is-spinning');
+  const started = Date.now();
+  try { await (current.refresh ? current.refresh() : route({ quiet: true })); } finally {
+    setTimeout(() => btn?.classList.remove('is-spinning'), Math.max(0, 600 - (Date.now() - started)));
+  }
 }
-
-function feedList(items) {
-  if (!items?.length) return h('div', { class: 'ad-empty' }, 'Henüz canlı akışa düşen bir an yok. Büyük Crash çıkışları, masa galibiyetleri ve seviye atlamaları burada görünür.');
-  return h('ol', { class: 'ad-feed' }, items.map((it) => {
-    const d = describeFeedItem(it);
-    return h('li', {}, h('a', { class: 'ad-feed-row', href: `#/users/${encodeURIComponent(it.uid)}` },
-      avatar({ avatar: it.avatar, frame: it.frame, size: 30 }),
-      h('span', { class: 'ad-feed-text' }, h('b', {}, it.username), h('span', {}, ...d.text)),
-      d.amount ? h('span', { class: 'num ad-feed-amt' }, `+${fmtNum(d.amount)}`) : d.badge ? chip(`Sv. ${d.badge}`) : h('span'),
-      h('time', { class: 'ad-feed-time' }, clock(it.at))));
-  }));
-}
-
-function windowSwitch(onChange) {
-  return h('div', { class: 'ad-seg', role: 'radiogroup', 'aria-label': 'Zaman aralığı', title: 'Grafikler dakikada bir örneklenir ve sunucu yeniden başlayınca sıfırlanır.' }, WINDOWS.map((w) => h('button', {
-    type: 'button', role: 'radio', 'aria-checked': String(w.id === dashWindow), class: w.id === dashWindow ? 'is-on' : '',
-    on: { click: () => { if (w.id === dashWindow) return; dashWindow = w.id; try { localStorage.setItem('pm_admin_window', w.id); } catch (_) { /* yoksay */ } onChange(); } }
-  }, w.label)));
-}
-
-async function renderDashboard(main, _arg, { setRefresh }) {
-  let data = await api.get('/api/admin/dashboard');
-  const build = (x) => {
-    const c = x.crash;
-    const u = x.users || {};
-    const chess = x.live?.chess || {}; const pisti = x.live?.pisti || {};
-    const botRows = [];
-    for (const g of ['chess', 'pisti']) for (const [tier, r] of Object.entries(x.bots.games[g] || {})) if (r.games || r.practice) botRows.push({ game: g === 'chess' ? 'Satranç' : 'Pişti', tier, ...r });
-    const charts = metricCharts(x.metrics);
-    return page('Genel bakış', { text: `Son güncelleme ${new Date(x.server.serverTime).toLocaleTimeString('tr-TR')} · 15 saniyede bir kendiliğinden yenilenir`, actions: windowSwitch(() => replace(main, build(data))) },
-      x.maintenance?.site ? h('div', { class: 'ad-alert is-warn' }, icon('wrench'), 'Site bakım modunda. Oyuncular siteye erişemiyor.', h('a', { href: '#/maintenance' }, 'Bakım ayarları')) : null,
-      grid(5,
-        stat('Çevrimiçi', fmtNum(x.online), { sub: `${fmtNum(x.sockets)} bağlantı`, tone: 'live', icon: 'activity' }),
-        stat('Toplam kullanıcı', u.total == null ? '—' : fmtNum(u.total), { sub: u.newDay == null ? '' : `Son 24 saatte +${fmtNum(u.newDay)}`, icon: 'users' }),
-        stat('Bu hafta yeni', u.newWeek == null ? '—' : fmtNum(u.newWeek), { sub: u.banned ? `${fmtNum(u.banned)} yasaklı hesap` : 'Yasaklı hesap yok', icon: 'user-plus' }),
-        stat('Açık destek', fmtNum(x.pending.tickets), { sub: `${fmtNum(x.pending.ticketsActive)} aktif talep`, tone: x.pending.tickets ? 'warn' : '', icon: 'life-buoy' }),
-        stat('Bekleyen şikâyet', fmtNum(x.pending.reports), { sub: x.pending.reports ? 'İnceleme bekliyor' : 'Bekleyen şikâyet yok', tone: x.pending.reports ? 'warn' : '', icon: 'flag' })),
-      charts.trends,
-      grid(2,
-        card('Crash', h('div', { class: 'ad-stack' },
-          grid(4,
-            stat('Durum', c.paused ? 'Durduruldu' : ({ betting: 'Bahis alınıyor', running: 'Tur sürüyor', crashed: 'Patladı', idle: 'Beklemede', paused: 'Durduruldu' })[c.phase] || c.phase),
-            stat('Tur', fmtNum(c.stats.rounds)),
-            stat('RTP', pct(c.stats.rtpPct)),
-            stat('Kasa net', mc(c.stats.houseProfit), { tone: c.stats.houseProfit < 0 ? 'bad' : 'good' })),
-          h('div', { class: 'ad-mults' }, c.history.map((m) => h('span', { class: `ad-mult ${m.point >= 10 ? 'is-high' : m.point >= 2 ? 'is-mid' : 'is-low'}` }, `${String(m.point).replace('.', ',')}x`))),
-          c.queue?.length ? h('p', { class: 'ad-hint' }, `Kuyrukta ${c.queue.length} manuel tur var: ${c.queue.slice(0, 8).map((p) => `${p}x`).join(', ')}`) : null),
-        { actions: h('a', { class: 'btn btn-line btn-sm', href: '#/crash' }, 'Kontrol merkezi') }),
-        card('Masalar', h('div', { class: 'ad-stack' },
-          grid(2,
-            stat('Satranç', `${fmtNum(chess.playing || 0)} oyun`, { sub: `${fmtNum(chess.openRooms || 0)} açık masa, ${fmtNum(chess.botGames || 0)} bot oyunu` }),
-            stat('Pişti', `${fmtNum(pisti.playing || 0)} oyun`, { sub: `${fmtNum(pisti.openRooms || 0)} açık masa, ${fmtNum(pisti.botGames || 0)} bot oyunu` })),
-          h('div', { class: 'ad-activity' }, x.activities.length ? x.activities.map((a2) => chip(`${a2.label}: ${a2.count}`)) : h('span', { class: 'ad-hint' }, 'Şu an çevrimiçi oyuncu yok.'))))),
-      grid(2,
-        card('Canlı akış', feedList(x.feed), { sub: 'Oyuncuların ana sayfada gördüğü son büyük anlar' }),
-        card('Haftalık aktiflik yarışı', x.weekly.top.length ? h('ol', { class: 'ad-podium' }, x.weekly.top.map((r) => h('li', {},
-          h('span', { class: 'ad-rank' }, String(r.rank)), avatar({ avatar: r.avatar, frame: r.frame, size: 30 }), h('b', {}, r.username), h('span', { class: 'num' }, mc(r.wagered))))) : h('div', { class: 'ad-empty' }, 'Bu hafta henüz bahis yapılmadı.'),
-        { sub: `Sıfırlanma: ${when(x.weekly.resetsAt)}`, actions: h('a', { class: 'btn btn-line btn-sm', href: '#/rewards' }, 'Ödül ayarları') })),
-      card('Bot oyunları', table([
-        { label: 'Oyun', key: 'game' },
-        { label: 'Kademe', render: (r) => ({ easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' })[r.tier] },
-        { label: 'Oyun', num: true, render: (r) => fmtNum(r.games) },
-        { label: 'Oyuncu kazancı', num: true, render: (r) => pct(r.winRate) },
-        { label: 'RTP', num: true, render: (r) => pct(r.rtp) },
-        { label: 'Kasa net', num: true, render: (r) => mc(r.houseNet) }
-      ], botRows, { empty: 'Henüz bahisli bot oyunu oynanmadı.' }), { actions: h('a', { class: 'btn btn-line btn-sm', href: '#/bots' }, 'Zorluk ayarları') }),
-      card('Sunucu', h('div', { class: 'ad-stack' },
-        charts.server,
-        grid(5,
-          stat('Çalışma süresi', duration(x.server.uptimeSec)),
-          stat('Node', x.server.node),
-          dbStat(x.server),
-          stat('Ortam', x.server.production ? 'Canlı' : 'Geliştirme'),
-          stat('Yönetici şifreleri', x.server.adminConfigured ? 'Tanımlı' : 'Eksik', { tone: x.server.adminConfigured ? 'good' : 'bad' }))),
-        { actions: h('a', { class: 'btn btn-line btn-sm', href: '#/audit' }, 'Denetim ve sistem') }));
-  };
-  setRefresh(async () => {
-    if (location.hash.replace(/^#\/?/, '') && !location.hash.startsWith('#/dashboard')) return;
-    if (document.visibilityState !== 'visible' || main.querySelector('.ch:hover, .ch:focus, .ad-seg :focus')) return; // okunan grafiği yerinden oynatma
-    try { data = await api.get('/api/admin/dashboard'); replace(main, build(data)); setBadge('support', data.pending.tickets); setBadge('chat', data.pending.reports); } catch (_) { /* yoksay */ }
-  }, 15000);
-  return build(data);
-}
+window.addEventListener('hashchange', () => route());
+window.addEventListener('beforeunload', (e) => { if (session && A.dirty.size) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ------------------------------ Başlat ------------------------------ */
 (async () => {
-  try { await boot({ page: 'admin' }); } catch (_) { return; }
+  try { await boot({ page: 'admin' }); } catch (error) { gate('Panel açılamadı', '', errorState(error, () => location.reload())); return; }
   connectSocket({ page: 'admin' }).catch(() => null);
   await auth.whenReady();
   let lastUid = auth.currentAuth().uid || null;
   auth.onAuth((a) => {
-    if ((a.uid || null) !== lastUid) { lastUid = a.uid || null; saveSession(null, 0); renderGate(); }
+    if ((a.uid || null) === lastUid) return;
+    lastUid = a.uid || null;
+    saveSession(null, 0);
+    renderGate();
   });
   renderGate();
 })();

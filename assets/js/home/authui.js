@@ -3,12 +3,12 @@
  * Giriş: "Mail / Kullanıcı Adı" sekmeleri, "Devam Et" ile şifre adımı. Kayıt: geri düğmeli "Hesap Oluştur".
  * Alanlar solda limon ikonlu, hatalar alanın altında kırmızı ("Boş bırakılamaz").
  */
-import { h, icon, debounce, withLoading, fmtNum } from '../core/dom.js?v=5';
-import { api } from '../core/api.js?v=5';
-import * as auth from '../core/auth.js?v=5';
-import { state, on, setBalance } from '../core/store.js?v=5';
-import { openDrawer, closeDrawer, toast } from '../core/ui.js?v=5';
-import { setPendingProfile, refreshProfile } from '../core/app.js?v=5';
+import { h, icon, debounce, withLoading, fmtNum } from '../core/dom.js?v=6';
+import { api } from '../core/api.js?v=6';
+import * as auth from '../core/auth.js?v=6';
+import { state, on, setBalance } from '../core/store.js?v=6';
+import { openDrawer, openModal, toast } from '../core/ui.js?v=6';
+import { setPendingProfile, createProfile } from '../core/app.js?v=6';
 
 const USERNAME_RE = /^[a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]{3,16}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -162,7 +162,7 @@ function loginView(go) {
     await withLoading(submit, async () => {
       try {
         await auth.login(id, password);
-        closeDrawer();
+        go.close(); // yalnızca bu sayfayı kapatır: profili eksik hesapta açılan "Kullanıcı Adını Seç" sayfası kalır
         toast({ title: 'Giriş yapıldı', body: document.body.classList.contains('admin-page') ? 'Şimdi yönetici doğrulamasını tamamla.' : 'Masalar seni bekliyor.', tone: 'ok' });
       } catch (error) {
         const msg = auth.authMessage(error);
@@ -264,7 +264,7 @@ function registerView(go) {
         setPendingProfile({ username });
         redeemAfterSignup(code);
         await auth.register({ email, password });
-        closeDrawer();
+        go.close();
       } catch (error) {
         setPendingProfile(null);
         pendingPromo = '';
@@ -347,7 +347,7 @@ function forgotNameView(go) {
         reveal.replaceChildren(icon(name ? 'badge-check' : 'circle-check'), h('span', {}, name ? 'Kullanıcı adın' : 'Giriş yapıldı'),
           name ? h('strong', {}, name) : null,
           h('p', {}, name ? 'Giriş yaptın. Bundan sonra bu adla ya da e-postanla giriş yapabilirsin.' : 'Kullanıcı adın birazdan profil menüsünde görünecek.'),
-          h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: () => closeDrawer() } }, name ? 'Masalara Geç' : 'Tamam'));
+          h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: () => go.close() } }, name ? 'Masalara Geç' : 'Tamam'));
       } catch (error) {
         const msg = auth.authMessage(error);
         if (CREDENTIAL_ERRORS.has(error.code)) pw.setError(msg); else showAlert(alert, msg);
@@ -369,7 +369,7 @@ export function openUsernameSetup() {
     h('div', { class: 'fld fld-info', role: 'note' }, h('span', { class: 'fld-ico', 'aria-hidden': 'true' }, icon('gift-f')),
       h('span', { class: 'fld-text' }, 'Profilini oluştur, ', h('b', {}, `${fmtNum(state.config?.rewards?.signup || 1000)} MC`), ' hesabında')),
     un.el, alert, submit,
-    note('Başka bir hesapla mı gireceksin?', 'Çıkış yap', async () => { await auth.logout(); closeDrawer(); }));
+    note('Başka bir hesapla mı gireceksin?', 'Çıkış yap', async () => { await auth.logout(); drawer.close(); }));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     showAlert(alert, '');
@@ -382,24 +382,40 @@ export function openUsernameSetup() {
           const a = await api.get(`/api/auth/username-available?name=${encodeURIComponent(username)}`, { auth: false });
           if (!a.available) { un.setError(a.reason || 'Bu kullanıcı adı alınmış'); return; }
         }
-        await api.post('/api/me/bootstrap', { username });
-        await refreshProfile();
-        closeDrawer();
-        toast({ title: 'Hoş geldin!', body: 'Kayıt ödülün hesabına eklendi.', tone: 'gold' });
-      } catch (error) { showAlert(alert, error.message); }
+        await createProfile({ username }); // "registered" olayı hoş geldin mesajını ve bekleyen promosyon kodunu işler
+        drawer.close();
+      } catch (error) {
+        if (error.code === 'USERNAME_TAKEN') { un.setError(error.message); un.input.focus(); } else showAlert(alert, error.message);
+      }
     });
   });
-  openDrawer({ title: 'Kullanıcı Adını Seç', content: form, className: 'auth-sheet' });
+  const drawer = openDrawer({ title: 'Kullanıcı Adını Seç', content: form, className: 'auth-sheet' });
   focusLater(un.input);
+}
+
+/* ---------------- Askıya alınmış hesap ---------------- */
+export function openBanned() {
+  const mail = state.config?.home?.contact?.email || '';
+  openModal({
+    title: 'Hesabın askıda',
+    content: h('div', { class: 'form' },
+      h('p', { class: 'muted' }, state.auth.message || 'Hesabın yönetici tarafından askıya alındı.'),
+      mail ? h('p', { class: 'muted' }, 'İtiraz için ', h('a', { class: 'lime-link', href: `mailto:${mail}` }, mail), ' adresine yazabilirsin.') : null),
+    actions: [
+      { label: 'Kapat', variant: 'btn-ghost' },
+      { label: 'Çıkış yap', variant: 'btn-danger', onClick: async (close) => { close(); await auth.logout().catch(() => null); } }
+    ]
+  });
 }
 
 /* ---------------- Sayfa yönetimi ---------------- */
 const VIEWS = { login: loginView, register: registerView, forgot: forgotView, forgotName: forgotNameView };
 const TITLES = { login: 'Giriş Yap', register: 'Hesap Oluştur', forgot: 'Şifremi Unuttum', forgotName: 'Kullanıcı Adımı Unuttum' };
 
-export function openAuth(mode = 'login') {
+/** onClose(signedIn): sayfa kapandığında oturumun açılıp açılmadığı bilgisiyle çağrılır. */
+export function openAuth(mode = 'login', { onClose = null } = {}) {
   const holder = h('div', { class: 'auth' });
-  const drawer = openDrawer({ title: TITLES[mode] || TITLES.login, content: holder, className: 'auth-sheet' });
+  const drawer = openDrawer({ title: TITLES[mode] || TITLES.login, content: holder, className: 'auth-sheet', onClose: () => onClose?.(!!auth.currentAuth().signedIn) });
   const trail = [];
   let current = null;
   const go = (m, { back = false } = {}) => {
@@ -412,5 +428,6 @@ export function openAuth(mode = 'login') {
     holder.replaceChildren(VIEWS[m](go));
     drawer.body.scrollTop = 0;
   };
+  go.close = () => drawer.close();
   go(mode);
 }

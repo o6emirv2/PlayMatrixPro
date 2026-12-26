@@ -93,11 +93,13 @@ async function placeStake({ uid, amount, game, ref, stakeId }) {
   const userRef = db().collection('users').doc(uid);
   const id = stakeKey(stakeId);
   let balance = 0;
+  let placed = false;
   await db().runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
     if (!snap.exists) throw fail(403, 'PROFILE_REQUIRED');
     const user = snap.data();
     if (users.isBanned(user)) throw fail(403, 'ACCOUNT_BANNED');
+    placed = false;
     if (user.openStakes && user.openStakes[id]) { balance = toInt(user.balance); return; }
     const current = toInt(user.balance);
     if (current < value) throw fail(409, 'INSUFFICIENT_BALANCE');
@@ -108,9 +110,10 @@ async function placeStake({ uid, amount, game, ref, stakeId }) {
       hasOpenStakes: true,
       updatedAt: Date.now()
     });
+    placed = true;
   });
   users.invalidate(uid);
-  events.emit('balance', { uid, balance, delta: -value, reason: `${game}_stake` });
+  events.emit('balance', { uid, balance, delta: placed ? -value : 0, reason: `${game}_stake` });
   return { balance, stakeId: id };
 }
 
@@ -142,11 +145,13 @@ async function settleStake({ uid, stakeId, payout = 0, outcome, game, countWager
     };
     const previousLevel = levels.levelFromWagered(user.totalWagered);
     let level = previousLevel;
+    let wageredTotal = null;
     if (countWager && outcome !== 'refund') {
       const totalWagered = toInt(user.totalWagered) + amount;
       level = levels.levelFromWagered(totalWagered);
       patch.totalWagered = totalWagered;
       patch.level = level;
+      wageredTotal = totalWagered;
       const s = (user.stats && user.stats[game]) || {};
       const inc = (k, v = 1) => { patch[`stats.${game}.${k}`] = toInt(s[k]) + v; };
       inc('played');
@@ -164,11 +169,13 @@ async function settleStake({ uid, stakeId, payout = 0, outcome, game, countWager
       patch.recentGames = [entry, ...(Array.isArray(user.recentGames) ? user.recentGames : [])].slice(0, 20);
     }
     tx.update(userRef, patch);
-    result = { duplicate: false, balance, amount, payout: pay, level, previousLevel, levelUp: level > previousLevel, username: user.username, avatar: user.avatar, frame: user.frame };
+    result = { duplicate: false, balance, amount, payout: pay, level, previousLevel, levelUp: level > previousLevel, totalWagered: wageredTotal, username: user.username, avatar: user.avatar, frame: user.frame };
   });
   users.invalidate(uid);
   if (result && !result.duplicate) {
-    events.emit('balance', { uid, balance: result.balance, delta: result.payout, reason: `${game}_${outcome}` });
+    // Sayılan bahislerde seviye ilerlemesi de gönderilir; istemci halkayı/çubuğu yenilemeden günceller
+    const progress = result.totalWagered !== null ? levels.progressOf(result.totalWagered) : null;
+    events.emit('balance', { uid, balance: result.balance, delta: result.payout, reason: `${game}_${outcome}`, progress, totalWagered: result.totalWagered });
     if (countWager && outcome !== 'refund') {
       weekly.add(uid, result.amount, result);
       events.emit('settled', { uid, game, outcome, amount: result.amount, payout: result.payout });

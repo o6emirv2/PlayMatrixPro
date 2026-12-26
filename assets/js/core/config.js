@@ -23,9 +23,17 @@ let apiBase = '';
 let publicConfig = null;
 let serverOffset = 0;
 
+/** İstek zaman aşımı sinyali; AbortSignal.timeout olmayan eski Safari sürümlerinde de çalışır. */
+export function timeoutSignal(ms) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  return ctl.signal;
+}
+
 async function probe(base, timeoutMs) {
   try {
-    const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+    const res = await fetch(`${base}/api/health`, { signal: timeoutSignal(timeoutMs), cache: 'no-store' });
     if (!res.ok) return false;
     const data = await res.json();
     return data && data.service === 'playmatrix';
@@ -59,7 +67,7 @@ export async function loadPublicConfig({ onSlow } = {}) {
     while (attempt < 8) {
       attempt += 1;
       try {
-        const res = await fetch(`${apiBase}/api/public/config`, { signal: AbortSignal.timeout(20000), cache: 'no-store' });
+        const res = await fetch(`${apiBase}/api/public/config`, { signal: timeoutSignal(20000), cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           serverOffset = Number(data.serverTime || Date.now()) - Date.now();

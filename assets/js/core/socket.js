@@ -1,15 +1,32 @@
 /* Socket.io istemcisi: oturum değişince yeniden kimlik doğrular, sunucu saati farkını hesaplar. */
 import { io } from '../../vendor/socket.io.esm.min.js';
-import { resolveApiBase, setServerOffset } from './config.js?v=5';
-import { getToken } from './auth.js?v=5';
+import { resolveApiBase, setServerOffset } from './config.js?v=6';
+import { getToken } from './auth.js?v=6';
 
 let socket = null;
 let page = 'home';
 const handlers = new Map();
 const statusListeners = new Set();
 let status = 'idle';
+let retryTimer = 0;
+let retryCount = 0;
 
-function setStatus(next) { status = next; statusListeners.forEach((fn) => fn(next)); }
+function setStatus(next) {
+  if (status === next) return;
+  status = next;
+  statusListeners.forEach((fn) => { try { fn(next); } catch (error) { console.error('[soket durumu]', error); } });
+}
+
+/**
+ * Socket.io, sunucunun reddettiği ya da kapattığı bağlantıyı kendiliğinden yenilemez (yalnızca ağ kopmalarını yeniler).
+ * Bu durumda artan aralıklarla elle yeniden bağlanılır.
+ */
+function retryLater(base = 1500) {
+  clearTimeout(retryTimer);
+  const wait = Math.min(30000, base * 2 ** Math.min(5, retryCount));
+  retryCount += 1;
+  retryTimer = setTimeout(() => { if (socket && !socket.connected) { setStatus('connecting'); socket.connect(); } }, wait);
+}
 export function onStatus(fn) { statusListeners.add(fn); fn(status); return () => statusListeners.delete(fn); }
 export function getSocket() { return socket; }
 
@@ -25,19 +42,47 @@ export async function connectSocket(opts = {}) {
     timeout: 20000
   });
   setStatus('connecting');
-  socket.on('connect', () => { setStatus('online'); syncTime(); });
-  socket.on('disconnect', () => setStatus('offline'));
-  socket.on('connect_error', (err) => { setStatus(err?.data?.code === 'ACCOUNT_BANNED' ? 'banned' : 'offline'); });
+  socket.on('connect', () => { retryCount = 0; clearTimeout(retryTimer); setStatus('online'); syncTime(); });
+  socket.on('disconnect', (reason) => {
+    setStatus('offline');
+    if (reason === 'io server disconnect') retryLater();
+  });
+  socket.on('connect_error', (err) => {
+    if (err?.data?.code === 'ACCOUNT_BANNED') { setStatus('banned'); return; }
+    setStatus('offline');
+    if (!socket.active) retryLater(3000);
+  });
   socket.on('hello', (d) => { if (d?.serverTime) setServerOffset(d.serverTime - Date.now()); });
   for (const [event, set] of handlers) for (const fn of set) socket.on(event, fn);
+  watchNetwork();
   return socket;
 }
 
 /** Oturum açıldı/kapandı: yeni kimlikle yeniden bağlan. */
 export function reauthSocket() {
   if (!socket) return;
+  clearTimeout(retryTimer);
+  retryCount = 0;
   socket.disconnect();
+  setStatus('connecting');
   socket.connect();
+}
+
+/** Ağ gidip gelince ya da telefon uykudan dönünce ölü bağlantı, ping süresi beklenmeden yenilenir. */
+function watchNetwork() {
+  let hiddenAt = 0;
+  const usable = () => socket && !['idle', 'banned'].includes(status);
+  window.addEventListener('offline', () => { if (socket?.connected) socket.io.engine?.close(); });
+  window.addEventListener('online', () => { if (usable() && !socket.connected) reauthSocket(); });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (!usable()) return;
+    if (!socket.connected) { reauthSocket(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 20000) {
+      const r = await request('time:sync', {}, 3500);
+      if (r.error === 'TIMEOUT') reauthSocket();
+    }
+  });
 }
 
 export function onSocket(event, fn) {

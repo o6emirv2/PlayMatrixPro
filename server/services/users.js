@@ -94,7 +94,8 @@ function privateProfile(user) {
     blocked: Array.isArray(user.blocked) ? user.blocked.slice(0, 200) : [],
     muted: isMuted(user) ? { until: user.status.mutedUntil, reason: user.status.muteReason || '' } : null,
     lastBroadcastReadAt: Number(user.lastBroadcastReadAt || 0),
-    hasOpenStakes: !!user.hasOpenStakes
+    hasOpenStakes: !!user.hasOpenStakes,
+    updatedAt: Number(user.updatedAt || 0)
   };
 }
 

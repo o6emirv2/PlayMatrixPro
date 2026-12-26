@@ -1,5 +1,5 @@
 'use strict';
-/* Pişti masa testleri (smoke-games.js tarafından çağrılır). */
+/* Pişti masa testleri (smoke-test.js "pisti" bölümü). */
 const assert = require('assert');
 
 async function run({ connect, emit, step, wait, tokens }) {
@@ -46,6 +46,8 @@ async function run({ connect, emit, step, wait, tokens }) {
     assert.equal(vA.deckCount, 40);
     assert.equal(vA.pile.count, 4); assert.equal(vA.pile.hidden, 3); assert.equal(vA.pile.top.length, 1);
     assert.notEqual(Engine.rank(vA.pile.top[0]), 'J', 'yerdeki açık kart vale olamaz');
+    const left = vA.turnDeadline - Date.now();
+    assert.ok(left > 0 && left <= vA.turnMs + 1000, `ilk hamlenin süresi ilk görünümde belli olmalı (${left} ms)`);
     const json = JSON.stringify(views[A]);
     for (const c of table.state.g.hands[B]) assert.ok(!json.includes(`"${c}"`), 'rakibin kartı istemciye sızmamalı');
     for (const c of table.state.g.deck.slice(-6)) assert.ok(!views[A].game.hand.includes(c));

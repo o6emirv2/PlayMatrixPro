@@ -47,9 +47,18 @@ const SORTS = {
   active: ['lastSeenAt', 'desc']
 };
 
-/** Arama: UID, tam e-posta ya da kullanıcı adı başlangıcı. Boş aramada sıralı liste. */
+const ORDER = {
+  recent: (a, b) => b.createdAt - a.createdAt,
+  balance: (a, b) => b.balance - a.balance,
+  level: (a, b) => b.totalWagered - a.totalWagered,
+  active: (a, b) => Number(b.online) - Number(a.online) || b.lastSeenAt - a.lastSeenAt
+};
+const KEEP = { banned: (u) => u.banned, online: (u) => u.online, muted: (u) => u.muted, unverified: (u) => !u.emailVerified };
+
+/** Arama: UID, tam e-posta ya da kullanıcı adı başlangıcı. Boş aramada sıralı liste. Süzgeç ve sıralama aramayla birlikte çalışır. */
 async function list({ q = '', sort = 'recent', filter = '', limit = 50 } = {}) {
-  const n = Math.min(100, Math.max(1, Math.trunc(Number(limit) || 50)));
+  const n = Math.min(500, Math.max(1, Math.trunc(Number(limit) || 50)));
+  const finish = (rows) => rows.filter(KEEP[filter] || (() => true)).sort(ORDER[sort] || ORDER.recent);
   const query = V.cleanText(String(q || ''), 120).trim();
   const out = new Map();
   if (query) {
@@ -66,20 +75,27 @@ async function list({ q = '', sort = 'recent', filter = '', limit = 50 } = {}) {
       const snap = await usersCol().where('usernameLower', '>=', lower).where('usernameLower', '<=', `${lower}`).limit(n).get();
       for (const d of snap.docs) out.set(d.id, { ...d.data(), uid: d.id });
     }
-    return [...out.values()].map(summaryOf);
+    return finish([...out.values()].map(summaryOf));
   }
-  if (filter === 'banned') {
-    const snap = await usersCol().where('status.banned', '==', true).limit(n).get();
-    return snap.docs.map((d) => summaryOf({ ...d.data(), uid: d.id }));
+  const WHERE = { banned: ['status.banned', '==', true], muted: ['status.mutedUntil', '>', Date.now()], unverified: ['emailVerified', '==', false] };
+  if (WHERE[filter]) {
+    const snap = await usersCol().where(...WHERE[filter]).limit(n).get();
+    return finish(snap.docs.map((d) => summaryOf({ ...d.data(), uid: d.id })));
   }
   if (filter === 'online') {
-    const ids = presence.onlineUids().slice(0, n);
-    const docs = await users.getMany(ids);
-    return [...docs.values()].map(summaryOf);
+    const docs = await users.getMany(presence.onlineUids().slice(0, n));
+    return finish([...docs.values()].map(summaryOf));
   }
   const [field, dir] = SORTS[sort] || SORTS.recent;
   const snap = await usersCol().orderBy(field, dir).limit(n).get();
   return snap.docs.map((d) => summaryOf({ ...d.data(), uid: d.id }));
+}
+
+/** Kullanıcı kaydı; yoksa 404. Yazma işlemleri olmayan belgeyi güncellemeye kalkmasın diye hepsi bundan geçer. */
+async function mustGet(uid) {
+  const user = await users.getUser(uid, { fresh: true });
+  if (!user) throw fail(404, 'NOT_FOUND', 'Kullanıcı bulunamadı.');
+  return user;
 }
 
 async function authInfo(uid) {
@@ -99,8 +115,7 @@ async function authInfo(uid) {
 }
 
 async function detail(uid) {
-  const user = await users.getUser(uid, { fresh: true });
-  if (!user) throw fail(404, 'NOT_FOUND', 'Kullanıcı bulunamadı.');
+  const user = await mustGet(uid);
   const [ledger, authData, tickets] = await Promise.all([
     economy.ledgerFor(uid, 60).catch(() => []),
     authInfo(uid),
@@ -125,8 +140,7 @@ async function detail(uid) {
 }
 
 async function updateProfile(uid, patch = {}) {
-  const user = await users.getUser(uid, { fresh: true });
-  if (!user) throw fail(404, 'NOT_FOUND', 'Kullanıcı bulunamadı.');
+  const user = await mustGet(uid);
   const changes = {};
   if (patch.username !== undefined && patch.username !== user.username) {
     const { username, usernameLower } = V.username(patch.username);
@@ -157,35 +171,36 @@ async function updateProfile(uid, patch = {}) {
     await usersCol().doc(uid).update(rest);
   }
   users.invalidate(uid);
+  realtime.emitToUser(uid, 'profile:changed', {});
   return { ...changes, ...rest };
 }
 
 async function setLevel(uid, level) {
   const L = V.int(level, { min: 1, max: 1000, field: 'Seviye' });
   const target = levels.wageredForLevel(L);
-  const user = await users.getUser(uid, { fresh: true });
-  if (!user) throw fail(404, 'NOT_FOUND', 'Kullanıcı bulunamadı.');
+  const user = await mustGet(uid);
   const previousLevel = levels.levelFromWagered(user.totalWagered);
   const next = levels.levelFromWagered(target);
   await usersCol().doc(uid).update({ totalWagered: target, level: next, updatedAt: Date.now() });
   users.invalidate(uid);
   if (next > previousLevel) economy.events.emit('levelUp', { uid, level: next, previousLevel });
+  else realtime.emitToUser(uid, 'profile:changed', {});
   return { level: next, previousLevel, totalWagered: target };
 }
 
-async function revokeSessions(uid) {
+async function revokeSessions(uid, reason = 'REVOKED') {
+  await mustGet(uid);
   const now = Date.now();
   await usersCol().doc(uid).update({ 'status.sessionsRevokedAt': now, updatedAt: now });
   users.invalidate(uid);
   const a = auth();
   if (a && typeof a.revokeRefreshTokens === 'function') await a.revokeRefreshTokens(uid).catch(() => null);
-  realtime.disconnectUser(uid);
+  realtime.disconnectUser(uid, reason);
   return { sessionsRevokedAt: now };
 }
 
 async function setBan(uid, { banned, reason = '', hours = 0 } = {}) {
-  const user = await users.getUser(uid, { fresh: true });
-  if (!user) throw fail(404, 'NOT_FOUND', 'Kullanıcı bulunamadı.');
+  const user = await mustGet(uid);
   const on = V.bool(banned);
   const h = V.num(hours || 0, { min: 0, max: 24 * 3650, field: 'Süre' });
   const patch = {
@@ -196,33 +211,36 @@ async function setBan(uid, { banned, reason = '', hours = 0 } = {}) {
   };
   await usersCol().doc(uid).update(patch);
   users.invalidate(uid);
-  if (on) await revokeSessions(uid);
+  if (on) await revokeSessions(uid, 'ACCOUNT_BANNED');
   return { banned: on, banUntil: patch['status.banUntil'], banReason: patch['status.banReason'] };
 }
 
 async function setMute(uid, { minutes = 0, reason = '' } = {}) {
   const m = V.num(minutes || 0, { min: 0, max: 60 * 24 * 365, field: 'Süre' });
+  await mustGet(uid);
   const until = m > 0 ? Date.now() + m * 60000 : 0;
   await usersCol().doc(uid).update({ 'status.mutedUntil': until, 'status.muteReason': until ? V.cleanText(reason, 200) : '', updatedAt: Date.now() });
   users.invalidate(uid);
+  realtime.emitToUser(uid, 'profile:changed', {});
   return { mutedUntil: until };
 }
 
 async function verifyEmail(uid) {
+  await mustGet(uid);
   const a = auth();
   if (a && typeof a.updateUser === 'function') await a.updateUser(uid, { emailVerified: true });
   await users.syncEmailVerified(uid, true);
   let bonus = null;
   try { bonus = await rewards.claimEmailBonus(uid); } catch (error) { bonus = { error: error.code || 'BONUS_FAILED' }; }
+  realtime.emitToUser(uid, 'profile:changed', {});
   return { emailVerified: true, bonus };
 }
 
 async function remove(uid, confirmName) {
-  const user = await users.getUser(uid, { fresh: true });
-  if (!user) throw fail(404, 'NOT_FOUND', 'Kullanıcı bulunamadı.');
+  const user = await mustGet(uid);
   if (String(confirmName || '') !== user.username) throw fail(400, 'VALIDATION', 'Onay için kullanıcı adını birebir yazmalısın.');
   if (user.hasOpenStakes) throw fail(409, 'CONFLICT', 'Kullanıcının süren bir bahsi var. Oyun bitince tekrar dene.');
-  realtime.disconnectUser(uid);
+  realtime.disconnectUser(uid, 'ACCOUNT_DELETED');
   const batch = db().batch();
   batch.delete(usersCol().doc(uid));
   if (user.usernameLower) batch.delete(db().collection('usernames').doc(user.usernameLower));
@@ -247,4 +265,4 @@ async function counts() {
   return { total, newDay: day, newWeek: week, banned };
 }
 
-module.exports = { list, detail, updateProfile, setLevel, setBan, setMute, revokeSessions, verifyEmail, remove, counts, summaryOf };
+module.exports = { mustGet, list, detail, updateProfile, setLevel, setBan, setMute, revokeSessions, verifyEmail, remove, counts, summaryOf };

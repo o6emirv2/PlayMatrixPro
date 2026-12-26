@@ -12,8 +12,11 @@ const social = require('../services/social');
 const support = require('../services/support');
 const { requireUser, requireAuth } = require('../middleware/auth');
 const { limiter } = require('../middleware/security');
+const realtime = require('../realtime/socket');
 
 const router = express.Router();
+/** Görünüm, ad ya da ayar değişince oyuncunun açık diğer sekme ve cihazları da tazelenir. */
+const tellOtherDevices = (uid, user) => realtime.emitToUser(uid, 'profile:changed', { at: Number(user?.updatedAt || 0) });
 // Profil henüz yoksa 403 yerine 200 + needsProfile döner (istemci kullanıcı adı adımını gösterir).
 router.get('/me', requireAuth, async (req, res, next) => {
   const user = await users.getUser(req.uid, { fresh: true });
@@ -41,12 +44,14 @@ router.get('/me', async (req, res) => {
 router.patch('/me', limiter({ windowMs: 60000, max: 30 }), async (req, res) => {
   const user = await users.updateProfile(req.uid, req.body || {});
   res.json({ ok: true, profile: users.privateProfile(user) });
+  tellOtherDevices(req.uid, user);
 });
 
 router.post('/me/username', limiter({ windowMs: 3600000, max: 10 }), async (req, res) => {
   await users.changeUsername(req.uid, req.body?.username);
   const user = await users.getUser(req.uid, { fresh: true });
   res.json({ ok: true, profile: users.privateProfile(user) });
+  tellOtherDevices(req.uid, user);
 });
 
 router.post('/me/claim-email-bonus', limiter({ windowMs: 60000, max: 6 }), async (req, res) => {
@@ -72,6 +77,7 @@ router.post('/me/sign-out-everywhere', limiter({ windowMs: 3600000, max: 5 }), a
   await s.auth.revokeRefreshTokens(req.uid);
   await s.db.collection('users').doc(req.uid).update({ 'status.sessionsRevokedAt': Date.now() });
   users.invalidate(req.uid);
+  realtime.disconnectUser(req.uid, 'SIGNED_OUT');
   res.json({ ok: true });
 });
 

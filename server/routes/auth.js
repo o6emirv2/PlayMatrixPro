@@ -17,6 +17,7 @@ const users = require('../services/users');
 const { configService } = require('../services/configService');
 const { requireAuth } = require('../middleware/auth');
 const { limiter } = require('../middleware/security');
+const realtime = require('../realtime/socket');
 
 const router = express.Router();
 const signupsByIp = new TtlMap({ ttlMs: 24 * 3600000, max: 50000 });
@@ -88,7 +89,10 @@ router.get('/auth/username-available', limiter({ windowMs: 60000, max: 40 }), as
 /** Profil oluşturma (ilk giriş). Profil varsa mevcut profili döndürür. */
 router.post('/me/bootstrap', limiter({ windowMs: 3600000, max: 20 }), requireAuth, async (req, res) => {
   const existing = await users.getUser(req.uid, { fresh: true });
-  if (existing) return res.json({ ok: true, created: false, profile: users.privateProfile(existing) });
+  if (existing) {
+    realtime.attachProfile(req.uid);
+    return res.json({ ok: true, created: false, profile: users.privateProfile(existing) });
+  }
   const ip = req.ip || 'unknown';
   const max = configService.get().security.maxSignupsPerIp;
   if (env.isProduction && (signupsByIp.get(ip) || 0) >= max) throw fail(429, 'RATE_LIMITED', 'Bu ağdan bugün çok fazla hesap oluşturuldu. Yarın tekrar dene.');
@@ -100,6 +104,7 @@ router.post('/me/bootstrap', limiter({ windowMs: 3600000, max: 20 }), requireAut
     fullName: req.body?.fullName
   });
   signupsByIp.set(ip, (signupsByIp.get(ip) || 0) + 1);
+  realtime.attachProfile(req.uid);
   res.status(201).json({ ok: true, created: true, profile: users.privateProfile(created) });
 });
 
@@ -109,7 +114,7 @@ if (env.devAuth) {
     const name = V.cleanText(req.body?.name || 'oyuncu', 24).replace(/[^a-zA-Z0-9_]/g, '') || 'oyuncu';
     const uid = `${name.toLowerCase()}uid0`.slice(0, 40).padEnd(8, '0');
     const verified = req.body?.verified !== false;
-    res.json({ ok: true, token: `dev:${uid}:${name.toLowerCase()}@dev.local:${verified ? 1 : 0}`, uid });
+    res.json({ ok: true, token: `dev:${uid}:${name.toLowerCase()}@dev.local:${verified ? 1 : 0}:${Date.now()}`, uid });
   });
 }
 
