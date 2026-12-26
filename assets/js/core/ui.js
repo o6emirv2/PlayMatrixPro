@@ -196,16 +196,17 @@ export function openModal({ title, content, actions = [], wide = false, onClose,
   return { close };
 }
 
-export function confirmDialog({ title = 'Emin misin?', body = '', confirmText = 'Onayla', cancelText = 'Vazgeç', danger = false } = {}) {
+/** body: metin ya da hazır içerik (eleman). extra: aradaki üçüncü düğmenin yazısı; seçilirse 'extra' döner. */
+export function confirmDialog({ title = 'Emin misin?', body = '', confirmText = 'Onayla', cancelText = 'Vazgeç', extra = '', danger = false } = {}) {
   return new Promise((resolve) => {
     openModal({
       title,
-      content: h('p', { class: 'muted' }, body),
+      content: body instanceof Node ? body : h('p', { class: 'muted' }, body),
       actions: [
-        { label: cancelText, variant: 'btn-ghost', value: false },
+        extra ? { label: extra, variant: 'btn-line', value: 'extra' } : { label: cancelText, variant: 'btn-ghost', value: false },
         { label: confirmText, variant: danger ? 'btn-danger' : 'btn-gold', value: true }
       ],
-      onClose: (v) => resolve(v === true)
+      onClose: (v) => resolve(v || false)
     });
   });
 }

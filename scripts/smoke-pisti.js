@@ -23,18 +23,28 @@ async function run({ connect, emit, step, wait, tokens }) {
   await emit(sA, 'pisti:hello');
   await emit(sB, 'pisti:hello');
 
-  await step('pişti: bahis limitleri (min 500 / maks 5.000)', async () => {
-    const low = await emit(sA, 'pisti:create', { bet: 100 });
-    assert.equal(low.ok, false); assert.equal(low.error, 'BET_INVALID');
-    const high = await emit(sA, 'pisti:create', { bet: 9000 });
-    assert.equal(high.ok, false); assert.equal(high.error, 'BET_INVALID');
+  await step('pişti: bahis 500–5.000, puan hedefi zorunlu ve 50–500 arasında', async () => {
+    const refused = async (input, code, event = 'create') => { const r = await emit(sA, `pisti:${event}`, input); assert.equal(r.ok, false); assert.equal(r.error, code); };
+    await refused({ bet: 100, target: 101 }, 'BET_INVALID');
+    await refused({ bet: 9000, target: 101 }, 'BET_INVALID');
+    for (const target of [undefined, '', 0, 49, 501, 100.5, 'yüz']) await refused({ bet: 1000, target }, 'TARGET_INVALID');
+    await refused({ bet: 1000 }, 'TARGET_INVALID', 'quick');
+    await refused({ bet: 1000 }, 'TARGET_INVALID', 'bot');
+    assert.deepEqual(require('../server/services/configService').configService.publicView().games.pisti.target, { min: 50, max: 500 });
   });
 
   let table;
-  await step('pişti: özel masa açılır, kodla katılınca 4\'er kart dağıtılır ve eller gizli kalır', async () => {
-    const r = await emit(sA, 'pisti:create', { bet: 1000, visibility: 'private' });
+  await step('pişti: katılan hedefi görür, onaylamadan giremez; girince 4\'er kart dağıtılır ve eller gizli kalır', async () => {
+    const r = await emit(sA, 'pisti:create', { bet: 1000, visibility: 'private', target: 50 });
     assert.equal(r.ok, true, r.message);
-    const j = await emit(sB, 'pisti:join', { code: r.table.code });
+    const seen = await emit(sB, 'pisti:peek', { code: r.table.code });
+    assert.equal(seen.table.target, 50);
+    for (const target of [undefined, 51]) {
+      const no = await emit(sB, 'pisti:join', { code: r.table.code, target });
+      assert.equal(no.error, 'TARGET_UNCONFIRMED'); assert.match(no.message, /puan hedefi 50/);
+    }
+    assert.equal(await bal(B), 30000, 'onay verilmeden bahis alınmaz');
+    const j = await emit(sB, 'pisti:join', { code: r.table.code, target: seen.table.target });
     assert.equal(j.ok, true, j.message);
     await wait(200);
     table = T.activeTableOf(A);
@@ -44,6 +54,7 @@ async function run({ connect, emit, step, wait, tokens }) {
     assert.ok(vA.hand.every((c) => !vB.hand.includes(c)), 'eller çakışmamalı');
     assert.equal(vA.handCounts[B], 4);
     assert.equal(vA.deckCount, 40);
+    assert.equal(views[B].target, 50); assert.equal(vA.deckNo, 1); assert.equal(vA.scores[A].total, 0);
     assert.equal(vA.pile.count, 4); assert.equal(vA.pile.hidden, 3); assert.equal(vA.pile.top.length, 1);
     assert.notEqual(Engine.rank(vA.pile.top[0]), 'J', 'yerdeki açık kart vale olamaz');
     const left = vA.turnDeadline - Date.now();
@@ -66,39 +77,49 @@ async function run({ connect, emit, step, wait, tokens }) {
     assert.equal(r3.ok, false);
   });
 
-  await step('pişti: 48 kartlık oyun sonuna kadar oynanır, puanlar ve ödeme doğru', async () => {
-    const g = table.state.g;
-    let guard = 0;
-    while (table.status === 'playing' && guard < 60) {
-      const uid = g.turn;
-      const card = g.hands[uid][0];
-      const r = await emit(sockOf(uid), 'pisti:play', { card });
-      assert.equal(r.ok, true, r.message);
-      guard += 1;
+  await step('pişti: kartlar bitse de oyun bitmez, puanlar havuzda birikir ve hedefe ilk ulaşan kazanır', async () => {
+    const { g } = table.state;
+    // İlk destede kimse 50 puana ulaşmasın diye herkes elindeki alamayan kartı seçer
+    const dull = (uid) => g.hands[uid].find((c) => g.pile.length !== 1 && Engine.rank(c) !== 'J' && Engine.rank(c) !== Engine.rank(g.pile.at(-1) || 'x')) || g.hands[uid][0];
+    const starter = g.players[0];
+    let pool = null; let decks = 0;
+    for (let i = 0; i < 9000 && table.status === 'playing'; i += 1) {
+      const uid = g.turn; const before = { deckNo: g.deckNo, totals: g.teams.map((t) => t.score.total) };
+      const card = before.deckNo === 1 ? dull(uid) : g.hands[uid][0];
+      if (i < 48) { const r = await emit(sockOf(uid), 'pisti:play', { card }); assert.equal(r.ok, true, r.message); } else T.play(uid, { card });
+      if (g.deckNo > before.deckNo) {
+        decks += 1;
+        g.teams.forEach((t, k) => assert.ok(t.score.total >= before.totals[k], 'havuz yeni destede sıfırlanmaz'));
+        assert.equal(g.turn, g.players[(g.deckNo - 1) % 2], 'her destede sıradaki oyuncu başlar');
+        if (decks === 1) {
+          pool = g.teams.map((t) => t.score.total);
+          await wait(120);
+          const v = views[A].game;
+          assert.equal(v.lastPlay.newDeck, true); assert.equal(v.deckNo, 2); assert.equal(v.hand.length, 4); assert.equal(v.deckCount, 40); assert.equal(v.pile.count, 4);
+          assert.deepEqual([v.scores[g.players[0]].total, v.scores[g.players[1]].total], pool);
+          assert.equal(v.scores[A].deckCards, 0, 'yeni destede kart sayımı baştan başlar');
+          assert.ok(v.turnDeadline - Date.now() > v.turnMs, 'deste geçişi hamle süresinden sayılmaz');
+        }
+      }
     }
-    assert.equal(guard, 48);
+    assert.ok(decks >= 1 && pool, 'en az bir deste bitip yenisi açılmalı');
+    assert.equal(starter, g.players[0]);
     await wait(400);
     assert.equal(table.status, 'finished');
     const res = table.result;
-    const scores = table.state.final;
-    const all = g.teams.reduce((n, t) => n + t.cards.length, 0);
-    assert.equal(all, 52);
-    if (res.draw) {
-      assert.equal(scores[A].total, scores[B].total);
-      assert.equal(await bal(A), 30000); assert.equal(await bal(B), 30000);
-    } else {
-      const loser = res.winner === A ? B : A;
-      assert.ok(scores[res.winner].total > scores[loser].total);
-      assert.equal(await bal(res.winner), 29000 + 2000);
-      assert.equal(await bal(loser), 29000);
-      const u = await users.getUser(res.winner, { fresh: true });
-      assert.ok(u.stats.pisti.wins >= 1);
-      assert.equal(u.recentGames[0].game, 'pisti');
-    }
-    assert.ok(views[A].game.final && views[B].game.final, 'son puan dökümü iki tarafa da gönderilmeli');
+    const loser = res.winner === A ? B : A;
+    const { scores } = views[A].game;
+    assert.equal(res.reason, 'target'); assert.equal(res.draw, false);
+    assert.ok(scores[res.winner].total >= 50, 'kazanan hedefe ulaştı'); assert.ok(scores[loser].total < 50, 'kaybeden ulaşamadı');
+    assert.equal(await bal(res.winner), 29000 + 2000);
+    assert.equal(await bal(loser), 29000);
+    const u = await users.getUser(res.winner, { fresh: true });
+    assert.ok(u.stats.pisti.wins >= 1);
+    assert.equal(u.recentGames[0].game, 'pisti'); assert.equal(u.recentGames[0].note, 'Puan hedefine ulaşıldı');
+    assert.deepEqual(views[A].game.scores, views[B].game.scores, 'puan dökümü iki tarafa da aynı gider');
   });
 
-  await step('pişti: rövanşta ilk oynayan değişir', async () => {
+  await step('pişti: rövanşta puan hedefi korunur, ilk oynayan değişir', async () => {
     const firstBefore = table.state.g.players[0];
     await emit(sA, 'pisti:rematch');
     const r = await emit(sB, 'pisti:rematch');
@@ -106,6 +127,7 @@ async function run({ connect, emit, step, wait, tokens }) {
     table = T.activeTableOf(A);
     assert.equal(table.status, 'playing');
     assert.notEqual(table.state.g.players[0], firstBefore);
+    assert.equal(table.target, 50); assert.equal(table.state.g.target, 50);
   });
 
   await step('pişti: süre dolunca sistem kart atar, 3. kez dolunca oyuncu kaybeder', async () => {
@@ -132,7 +154,7 @@ async function run({ connect, emit, step, wait, tokens }) {
   await step('pişti: bota karşı oyunda bot kendi sırasında kart atar', async () => {
     await emit(sA, 'pisti:leave'); await emit(sB, 'pisti:leave');
     const a0 = await bal(A);
-    const r = await emit(sA, 'pisti:bot', { bet: 800, tier: 'easy' });
+    const r = await emit(sA, 'pisti:bot', { bet: 800, tier: 'easy', target: 500 });
     assert.equal(r.ok, true, r.message);
     const t = T.activeTableOf(A);
     t.bot.params.thinkMs = 1;
@@ -153,7 +175,7 @@ async function run({ connect, emit, step, wait, tokens }) {
   await step('pişti: antrenman oyununda bakiye değişmez', async () => {
     await emit(sA, 'pisti:leave');
     const a0 = await bal(A);
-    const r = await emit(sA, 'pisti:bot', { practice: true, tier: 'hard' });
+    const r = await emit(sA, 'pisti:bot', { practice: true, tier: 'hard', target: 151 });
     assert.equal(r.ok, true, r.message);
     assert.equal(r.table.practice, true);
     await emit(sA, 'pisti:resign');

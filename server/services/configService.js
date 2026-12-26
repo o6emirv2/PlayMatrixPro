@@ -6,6 +6,7 @@
 const { EventEmitter } = require('events');
 const fb = require('../config/firebase');
 const { fail } = require('../lib/errors');
+const { TARGET: PISTI_TARGET } = require('../games/pisti/engine');
 
 const BOT_LEVELS = ['easy', 'medium', 'hard', 'expert'];
 const MAX_CRASH_MULTIPLIER = 100; // gereksinim: crash çarpanı en fazla 100x
@@ -411,7 +412,7 @@ class ConfigService extends EventEmitter {
       games: {
         crash: { enabled: c.games.crash.enabled, minBet: c.games.crash.minBet, maxBet: c.games.crash.maxBet, maxMultiplier: c.games.crash.maxMultiplier, countdownSec: c.games.crash.countdownSec, maxWinPerBet: c.games.crash.maxWinPerBet },
         chess: { enabled: c.games.chess.enabled, minBet: c.games.chess.minBet, maxBet: c.games.chess.maxBet, rakePct: c.games.chess.rakePct, clockMin: c.games.chess.clockMin, incrementSec: c.games.chess.incrementSec, bot: botView('chess') },
-        pisti: { enabled: c.games.pisti.enabled, minBet: c.games.pisti.minBet, maxBet: c.games.pisti.maxBet, rakePct: c.games.pisti.rakePct, turnSec: c.games.pisti.turnSec, fourPlayerEnabled: c.games.pisti.fourPlayerEnabled, doubleDeckEnabled: c.games.pisti.doubleDeckEnabled, bot: botView('pisti') }
+        pisti: { enabled: c.games.pisti.enabled, minBet: c.games.pisti.minBet, maxBet: c.games.pisti.maxBet, rakePct: c.games.pisti.rakePct, turnSec: c.games.pisti.turnSec, fourPlayerEnabled: c.games.pisti.fourPlayerEnabled, doubleDeckEnabled: c.games.pisti.doubleDeckEnabled, target: PISTI_TARGET, bot: botView('pisti') }
       },
       chat: { enabled: c.chat.enabled, requireVerified: c.chat.requireVerified, slowModeSec: c.chat.slowModeSec, maxLength: c.chat.maxLength, dmFriendsOnly: c.chat.dmFriendsOnly, retentionDays: c.chat.retentionDays, dmRetentionDays: c.chat.dmRetentionDays }
     };

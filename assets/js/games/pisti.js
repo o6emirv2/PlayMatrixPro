@@ -1,4 +1,4 @@
-/* Pişti masası: deri kenarlı çuha masa, desteden dağıtılan kartlar, alınan kart yığınları, pişti kutlaması ve hamle süresi.
+/* Pişti masası: puan havuzu çubuğu, deri kenarlı çuha masa, desteden dağıtılan kartlar, alınan kart yığınları, pişti kutlaması ve hamle süresi.
    İki kişide rakip karşımda; dört kişide eşim karşımda, rakipler sağımda ve solumda oturur.
    Kart tıklanır tıklanmaz masaya uçar; sunucunun yanıtı geldiğinde animasyon kaldığı yerden sürer. */
 import { h, icon, prefersReducedMotion, replace } from '../core/dom.js?v=8';
@@ -12,23 +12,24 @@ import { createTableClient, ruleText, reasonText, seatsOf, teamsOf } from './tab
 const rules = (c) => {
   const t = ruleText(c);
   return [
-    ['Amaç:', 'Yerdeki kartları toplayıp rakipten fazla puan yapmak.'],
-    c.fourPlayerEnabled && ['Dört kişi:', 'Karşılıklı oturanlar eştir: aldığınız kartlar ve puanlarınız ortaktır. Sıra sağa doğru döner; kimse eşinin elini göremez.'],
-    ['Dağıtım:', `Yere 4 kart konur, yalnızca en üstteki açıktır. Her oyuncuya 4 kart verilir; eller bitince desteden yeniden 4'er kart dağıtılır. Tek deste 2 kişiyle 6${c.fourPlayerEnabled ? ', 4 kişiyle 3' : ''} el sürer.`],
-    c.doubleDeckEnabled && ['104 kart:', `Çift desteyle oynanır: yere 8 kart konur, her puan kartından ikişer tane daha vardır. Oyun 2 kişiyle 12${c.fourPlayerEnabled ? ', 4 kişiyle 6' : ''} el sürer.`],
+    ['Amaç:', 'Yerdeki kartları toplayıp puan hedefine rakipten önce ulaşmak.'],
+    ['Puan hedefi:', `Her masada zorunludur. Masayı kuran ${c.target.min} ile ${c.target.max} arasında bir sayı yazar; katılan bu hedefi görüp onaylar. Kartlar bitince oyun bitmez: puanlar havuzda birikir, kartlar yeniden karılır. Hedefe ilk ulaşan ya da geçen o anda kazanır.`],
+    c.fourPlayerEnabled && ['Takımlar:', 'Dört kişi, Takım 1 ve Takım 2 olarak ikişer kişi oynar. Odada boş yere dokunarak takımını seçer, karşı takımdaki bir oyuncudan yer değiştirmesini isteyebilirsin. Takım arkadaşın karşında oturur; aldığınız kartlar ve puanlarınız ortaktır. Kimse arkadaşının elini göremez.'],
+    ['Dağıtım:', `Yere 4 kart konur, yalnızca en üstteki açıktır. Her oyuncuya 4 kart verilir; eller bitince desteden yeniden 4'er kart dağıtılır. Bir deste 2 kişiyle 6${c.fourPlayerEnabled ? ', 4 kişiyle 3' : ''} el sürer.`],
+    c.doubleDeckEnabled && ['104 kart:', `Çift desteyle oynanır: yere 8 kart konur, her puan kartından ikişer tane daha vardır. Kartlar 2 kişiyle 12${c.fourPlayerEnabled ? ', 4 kişiyle 6' : ''} elde biter.`],
     ['Kart alma:', 'Yerdeki en üst kartla aynı değerde kart atarsan yerdeki tüm kartları alırsın. Vale her zaman yeri alır.'],
     ['Pişti:', 'Yerde tek kart varken aynı değerdeki kartla alırsan Pişti olur: 10 puan. Vale üstüne vale ile pişti 20 puandır.'],
-    ['Puanlar:', 'Her as 1, her vale 1, sinek 2\'li 2, karo 10\'lu 3 puandır. En çok kartı toplayan 3 puan alır. Son kalan kartlar son alan oyuncuya gider.'],
-    ['Bahis:', `${t.bet} ${t.prize}${c.fourPlayerEnabled ? ' Dört kişide ödül, kazanan iki eşin her birine ayrı ayrı ödenir.' : ''} Puanlar eşitse bahisler iade edilir.`],
+    ['Puanlar:', 'Her as 1, her vale 1, sinek 2\'li 2, karo 10\'lu 3 puandır. Kartlar bittiğinde yerde kalanlar son alan oyuncuya gider, en çok kartı toplayan 3 puan alır.'],
+    ['Bahis:', `${t.bet} ${t.prize}${c.fourPlayerEnabled ? ' Dört kişide ödül, kazanan takımın iki oyuncusuna ayrı ayrı ödenir.' : ''} Hedefe tek taraf ulaştığından oyun berabere bitmez.`],
     ['Süre:', `Her hamle için ${c.turnSec} saniyen var. Süre dolarsa senin yerine kart atılır; üst üste 3 kez süre dolarsa oyunu kaybedersin.`],
-    ['Bağlantı:', `Bağlantın koparsa 60 saniye içinde dönmelisin; dönmezsen oyunu hükmen kaybedersin.${c.fourPlayerEnabled ? ' Dört kişide ayrılan oyuncunun yerini bot alır, eşi oyuna devam eder.' : ''}`],
+    ['Bağlantı:', `Bağlantın koparsa 60 saniye içinde dönmelisin; dönmezsen oyunu hükmen kaybedersin.${c.fourPlayerEnabled ? ' Dört kişide ayrılan oyuncunun yerini bot alır, takım arkadaşı oyuna devam eder.' : ''}`],
     ['Bot gücü:', t.bot],
     ['Adil oyun:', 'Botlar kimsenin elini ya da destenin sırasını göremez; yalnızca oynanmış kartları hatırlayabilir. Aynı oyuncularla aynı gün oynanan ilk 5 maç seviyene sayılır.']
   ].filter(Boolean);
 };
 
-/** Animasyon süreleri (ms): kart uçuşu, yerin alınmadan önce görünmesi, süpürme. */
-const T = { fly: 260, hold: 220, pistiHold: 820, sweep: 420, deal: 70, dealFly: 340, flip: 240 };
+/** Animasyon süreleri (ms): kart uçuşu, yerin alınmadan önce görünmesi, süpürme, yeni deste duyurusu. */
+const T = { fly: 260, hold: 220, pistiHold: 820, sweep: 420, deal: 70, dealFly: 340, flip: 240, newDeck: 1700 };
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
 /** pending: sunucu yanıtı beklenen kartın elemanı. Çift destede elde aynı karttan iki tane olabilir, bu yüzden eleman izlenir. */
@@ -41,11 +42,11 @@ const isOurs = (uid) => teamsOf(P.view)[0].some((p) => p.uid === uid);
 const myTurn = () => P.view.game.turn === myUid(); // oyun bitince sıra kimsede değildir
 const calm = () => prefersReducedMotion() || document.hidden;
 
-/** Oyuncunun kısa adı: ben "Sen", eşim "Eşin", iki kişilik masada karşımdaki "Rakip". */
+/** Oyuncunun kısa adı: ben "Sen", takım arkadaşım "Takım arkadaşın", iki kişilik masada karşımdaki "Rakip". */
 function shortName(uid) {
   if (uid === myUid()) return 'Sen';
   if (!isFour()) return 'Rakip';
-  return isOurs(uid) ? 'Eşin' : P.view.players.find((p) => p.uid === uid).username;
+  return isOurs(uid) ? 'Takım arkadaşın' : P.view.players.find((p) => p.uid === uid).username;
 }
 
 /** Çuhaya basılı ödeme yazısı: yığının çevresinde altın bir halka. */
@@ -71,18 +72,22 @@ function mount(stage, ctx, view) {
   const wonMe = h('div', { class: 'ps-won is-me', role: 'img' });
   const hand = h('div', { class: 'ps-hand', role: 'group', 'aria-label': 'Elindeki kartlar' });
   const middle = [deck, h('div', { class: 'ps-spot' }, feltPrint(), pile), h('div', { class: 'ps-wins' }, wonOpp, wonMe)];
-  const side = (name) => h('div', { class: `ps-side is-${name}` }, ctx.seats[name], hands[name]);
+  const wing = (name) => h('div', { class: `ps-side is-${name}` }, ctx.seats[name], hands[name]);
   const felt = h('div', { class: 'ps-felt' },
     h('span', { class: 'ps-cloth', 'aria-hidden': 'true' }),
     h('span', { class: 'ps-rail', 'aria-hidden': 'true' }),
     hands.top,
-    four ? [side('left'), ...middle, side('right')] : h('div', { class: 'ps-center' }, middle),
+    four ? [wing('left'), ...middle, wing('right')] : h('div', { class: 'ps-center' }, middle),
     ctx.statusEl,
     hand);
   const fx = h('div', { class: 'ps-fx', 'aria-hidden': 'true' });
   const say = h('p', { class: 'sr-only', 'aria-live': 'polite' });
+  const side = (cls) => { const bar = h('i'); const num = h('b', { class: 'num' }, '0'); return { bar, num, el: h('div', { class: `ps-pool-side ${cls}` }, h('span', {}, cls === 'is-me' ? (four ? 'Biz' : 'Sen') : 'Rakip'), num, h('span', { class: 'ps-pool-bar' }, bar)) }; };
+  const pool = { me: side('is-me'), opp: side('is-opp') };
+  pool.el = h('div', { class: 'ps-pool', role: 'img' }, pool.me.el, h('div', { class: 'ps-pool-goal' }, icon('target', 'i-xs'), h('b', { class: 'num' }, String(view.target))), pool.opp.el);
+  stage.before(pool.el);
   stage.append(felt, fx, say);
-  P.els = { felt, hands, deck, pile, wonOpp, wonMe, hand, fx, say };
+  P.els = { felt, hands, deck, pile, wonOpp, wonMe, hand, fx, say, pool };
   clearInterval(P.timer);
   P.timer = setInterval(tickTimers, 100);
   document.addEventListener('keydown', onKey);
@@ -144,7 +149,7 @@ function paintOthers(dealt) {
 }
 
 function paintDeck() {
-  const g = P.view.game; const n = g.deckCount; const key = `${n}|${g.round}`;
+  const g = P.view.game; const n = g.deckCount; const key = `${n}|${g.round}|${g.deckNo}`;
   if (P.keys.deck === key) return;
   P.keys.deck = key;
   const layers = n ? Math.min(6, Math.ceil(n / 7)) : 0;
@@ -154,22 +159,33 @@ function paintDeck() {
     h('span', { class: 'ps-round' }, `El ${g.round}/${g.rounds}`));
 }
 
-/** Alınan kartların yığını; dört kişilik masada takım puanı da burada yazar. Sayılar, kartlar yığına vardığında artar. */
+/** Puan havuzu ve bu destede alınan kartların yığını. Sayılar, kartlar yığına vardığında artar. */
 function paintWon() {
-  const four = isFour();
-  const [[us], [them]] = teamsOf(P.view);
-  for (const [box, { uid }, name] of [[P.els.wonOpp, them, 'Rakip'], [P.els.wonMe, us, four ? 'Biz' : 'Sen']]) {
-    const { cards, points } = P.view.game.scores[uid]; const old = box.dataset.cards;
-    if (old === String(cards)) continue;
-    box.dataset.cards = cards;
-    const layers = Math.min(5, Math.ceil(cards / 6));
+  const { view, els } = P;
+  const [[us], [them]] = teamsOf(view);
+  const names = [isFour() ? 'Biz' : 'Sen', 'Rakip'];
+  const totals = [us, them].map(({ uid }, i) => {
+    const { deckCards, total } = view.game.scores[uid];
+    const { bar, num, el } = i ? els.pool.opp : els.pool.me;
+    if (num.textContent !== String(total)) {
+      if (total > Number(num.textContent) && !calm()) num.animate([{ scale: '1.5' }, { scale: '1' }], { duration: 460, easing: EASE });
+      num.textContent = String(total);
+      bar.style.setProperty('width', `${Math.min(100, (total / view.target) * 100)}%`);
+      el.classList.toggle('is-near', total >= view.target * 0.8);
+    }
+    const box = i ? els.wonOpp : els.wonMe; const old = box.dataset.cards;
+    if (old === String(deckCards)) return total;
+    box.dataset.cards = deckCards;
+    const layers = Math.min(5, Math.ceil(deckCards / 6));
     replace(box,
-      h('div', { class: 'ps-won-stack' }, Array.from({ length: layers }, (_, i) => { const el = backEl('ps-won-card'); el.style.setProperty('--l', String(i)); return el; })),
-      ...(four ? [h('b', { class: 'ps-won-team' }, `${name} ${points}`)] : []),
-      h('span', { class: 'ps-won-count' }, `${cards} kart`));
-    box.setAttribute('aria-label', `${name}: ${cards} kart, ${points} puan`);
-    if (cards > Number(old) && !calm()) box.animate([{ scale: '1.22' }, { scale: '1' }], { duration: 420, easing: EASE });
-  }
+      h('div', { class: 'ps-won-stack' }, Array.from({ length: layers }, (_, k) => { const card = backEl('ps-won-card'); card.style.setProperty('--l', String(k)); return card; })),
+      ...(isFour() ? [h('b', { class: 'ps-won-team' }, names[i])] : []),
+      h('span', { class: 'ps-won-count' }, `${deckCards} kart`));
+    box.setAttribute('aria-label', `${names[i]}: bu destede ${deckCards} kart aldı`);
+    if (deckCards > Number(old) && !calm()) box.animate([{ scale: '1.22' }, { scale: '1' }], { duration: 420, easing: EASE });
+    return total;
+  });
+  els.pool.el.setAttribute('aria-label', `Puan havuzu: ${names[0]} ${totals[0]}, ${names[1]} ${totals[1]}. Hedef ${view.target} puan.`);
 }
 
 function paintPile() {
@@ -186,10 +202,10 @@ function paintPile() {
   replace(P.els.pile, ...kids);
 }
 
-/** Masayı son duruma getirir. pile: false ise yer olduğu gibi kalır (alma animasyonu sürerken). Yeni dağıtılan kart elemanlarını dağıtım sırasıyla döndürür. */
-function paint({ pile = true, played = null, dealt = false } = {}) {
+/** Masayı son duruma getirir. pile, deck: false ise yer ve deste olduğu gibi kalır (alma animasyonu ya da deste sonu sürerken). Yeni dağıtılan kart elemanlarını dağıtım sırasıyla döndürür. */
+function paint({ pile = true, played = null, dealt = false, deck = true } = {}) {
   const fresh = [paintHand(played), ...paintOthers(dealt)];
-  paintDeck();
+  if (deck) paintDeck();
   if (pile) paintPile();
   return fresh[0].flatMap((_, i) => fresh.map((cards) => cards[i]));
 }
@@ -303,26 +319,36 @@ function pistiFx(lp) {
 }
 
 /** Alma sırasında gösterilen ek bilgiler: pişti rozeti, kazanılan puan, açılan kapalı kartlar. */
-function captureFx(lp, prevView) {
+function captureFx(lp) {
   if (lp.pisti) pistiFx(lp);
-  else {
-    const gain = P.view.game.scores[lp.uid].points - prevView.game.scores[lp.uid].points;
-    if (gain > 0) popup(`ps-gain ${isOurs(lp.uid) ? 'is-mine' : ''}`.trim(), 900, `+${gain} puan`);
-  }
+  else if (lp.gain) popup(`ps-gain ${isOurs(lp.uid) ? 'is-mine' : ''}`.trim(), 900, `+${lp.gain} puan`);
   if (lp.revealed.length) popup('ps-reveal', 2300, h('span', {}, 'Kapalı kartlar açıldı'), h('div', { class: 'ps-reveal-cards' }, lp.revealed.map((c) => cardEl(c, { cls: 'is-mini' }))));
 }
 
-function animatePlay(lp, prevView, { flight, from, played, turn }) {
+/** Deste bitti, hedefe ulaşan yok: havuzların durumu gösterilir, ardından yeni deste dağıtılır. */
+function newDeckFx(lp, ms = T.newDeck) {
+  const g = P.view.game;
+  const [us, them] = teamsOf(P.view).map(([p]) => g.scores[p.uid].total);
+  const majority = lp.majority && `Kart çoğunluğu: ${isOurs(lp.majority.uid) ? (isFour() ? 'Biz' : 'Sen') : 'Rakip'} +${lp.majority.points}`;
+  popup('ps-newdeck', ms, h('b', {}, `${g.deckNo}. deste`), h('span', { class: 'num' }, `${us} – ${them}`), majority ? h('small', {}, majority) : null, h('small', {}, `Hedef ${P.view.target} puan`));
+  sound.play('notify');
+}
+
+function animatePlay(lp, { flight, from, played, turn }) {
   const run = P.run;
   const later = (ms, fn) => setTimeout(() => { if (run === P.run) fn(); }, ms);
   const taker = lp.capture ? lp.uid : lp.leftover ? lp.leftover.uid : null;
   P.anim = true;
-  const dealt = paint({ pile: !taker, played, dealt: lp.dealt });
+  const dealt = paint({ pile: !taker, played, dealt: lp.dealt, deck: !lp.newDeck });
   if (lp.dealt) for (const el of dealt) el.classList.add('is-wait');
   const ghost = flight || fly(lp.card, from, { turnOver: true, turn });
   const finish = () => {
     if (!lp.dealt) { P.anim = false; paint(); return; }
-    later(deal(dealt, run), () => { P.anim = false; paint(); });
+    if (lp.newDeck) newDeckFx(lp);
+    later(lp.newDeck ? T.newDeck : 0, () => {
+      if (lp.newDeck) { paintDeck(); paintPile(); }
+      later(deal(dealt, run), () => { P.anim = false; paint(); });
+    });
   };
   if (!taker) {
     const top = P.els.pile.querySelector('.t0');
@@ -333,10 +359,13 @@ function animatePlay(lp, prevView, { flight, from, played, turn }) {
   later(ghost.left(), () => {
     ghost.el.remove();
     landOnPile(lp.card);
-    if (lp.capture) { P.els.pile.classList.add('is-hit'); sound.play('capture'); captureFx(lp, prevView); }
+    if (lp.capture) { P.els.pile.classList.add('is-hit'); sound.play('capture'); captureFx(lp); }
     later(lp.pisti ? T.pistiHold : T.hold, () => {
       sweep(taker);
-      later(T.sweep + P.els.pile.children.length * 24, () => { paintPile(); finish(); });
+      later(T.sweep + P.els.pile.children.length * 24, () => {
+        if (lp.newDeck) { P.keys.pile = ''; P.els.pile.classList.remove('is-sweeping', 'is-hit'); P.els.pile.replaceChildren(h('div', { class: 'ps-pile-empty' }, h('span', {}, 'Yer boş'))); paintWon(); } else paintPile();
+        finish();
+      });
     });
   });
 }
@@ -388,8 +417,8 @@ function announce(lp) {
   P.els.say.textContent = `${shortName(lp.uid)}: ${cardName(lp.card)}${lp.pisti ? `, pişti, ${lp.pisti} puan` : lp.capture ? `, yeri aldı, ${lp.takenCount} kart` : ''}`;
 }
 
-/** Oyuncu başına tutulan değerlerden [bizim, rakibin]; eşlerin değerleri aynıdır. Süre, pes ya da iptalle biten oyunda döküm (final) yoktur. */
-const pairOf = (view, values) => values && teamsOf(view).map(([p]) => values[p.uid]);
+/** Puan havuzları: [bizim, rakibin]. Takım arkadaşlarının değerleri aynıdır. */
+const pools = (view) => teamsOf(view).map(([p]) => view.game.scores[p.uid]);
 /** Skor tablolarının sütun başlıkları. */
 const heads = (view) => (view.size > 2 ? ['Biz', 'Rakip'] : ['Sen', view.bot ? 'Bot' : 'Rakip']);
 const scoreHead = (view) => h('thead', {}, h('tr', {}, h('th', {}, ''), heads(view).map((name) => h('th', { scope: 'col' }, name))));
@@ -442,12 +471,12 @@ const ui = {
     if (calm()) {
       flight?.el.remove();
       paint({ played });
-      if (lp.capture) captureFx(lp, prevView);
-      sound.play(lp.capture ? 'capture' : 'card');
-    } else animatePlay(lp, prevView, { flight, from, played, turn: { left: -90, right: 90 }[side] || 0 });
+      if (lp.capture) captureFx(lp);
+      if (lp.newDeck) newDeckFx(lp); else sound.play(lp.capture ? 'capture' : 'card');
+    } else animatePlay(lp, { flight, from, played, turn: { left: -90, right: 90 }[side] || 0 });
   },
   /** Son alınan kartlar toplanana kadar sonuç kartı bekler. */
-  resultDelay: (view) => (view.game.final ? 1500 : 500),
+  resultDelay: (view) => (view.result.reason === 'target' ? 1500 : 500),
   isTurn: (p, view) => view.game.turn === p.uid,
   canAbort: () => false,
   /** Durum yazısı ve vurgusu. */
@@ -456,62 +485,69 @@ const ui = {
     if (view.status === 'finished') return [reasonText(view), ''];
     const four = view.size > 2; // yazı, yanındaki yığına değmesin diye kısa kalır; oynayanın adı parlayan koltuğunda
     if (g.turn === view.you) return [`Sıra sende${g.timeouts ? ` (uyarı ${g.timeouts}/${g.maxTimeouts - 1})` : four ? '' : ', kartını seç'}`, 'mine'];
-    if (four) return [seatsOf(view).top.uid === g.turn ? 'Sıra eşinde' : 'Sıra rakipte', 'think'];
+    if (four) return [seatsOf(view).top.uid === g.turn ? 'Sıra arkadaşında' : 'Sıra rakipte', 'think'];
     return [view.bot ? 'Bot düşünüyor' : 'Rakibin düşünüyor', 'think'];
   },
   seatExtra(p, view) {
     const sc = view.game.scores[p.uid];
     const timer = h('div', { class: 'ps-timer', data: { uid: p.uid } }, h('i'), h('span', { class: 'num' }));
     paintTimer(timer);
-    if (view.size > 2) return timer; // takım puanı alınan kart yığınlarında yazar
+    if (view.size > 2) return timer;
     return [
       h('div', { class: 'ps-seat-stats' },
-        sc.pisti ? h('span', { class: 'is-gold', title: 'Pişti sayısı' }, icon('sparkles', 'i-xs'), String(sc.pisti)) : null,
-        h('b', { title: 'Puan (kart çoğunluğu hariç)' }, String(sc.points), h('small', {}, ' puan'))),
+        sc.pistiCount ? h('span', { class: 'is-gold', title: 'Pişti sayısı' }, icon('sparkles', 'i-xs'), String(sc.pistiCount)) : null,
+        h('b', { title: 'Puan havuzu' }, String(sc.total), h('small', {}, ' puan'))),
       timer
     ];
   },
   detailsTitle: 'Skor ve hamleler',
   details(view) {
     const g = view.game;
-    const [a, b] = pairOf(view, g.scores);
-    const total = a.points + b.points;
-    const [us, them] = heads(view);
+    const [a, b] = pools(view);
+    const row = (name, key) => scoreRow(name, a[key], b[key]);
     const logItems = g.log.slice().reverse().map((x) => {
       const who = x.uid === view.you ? 'Sen' : view.players.find((p) => p.uid === x.uid).username;
       const text = x.pisti ? `${who} pişti yaptı (+${x.pisti})` : x.capture ? `${who} yeri aldı (${x.count} kart)` : `${who} kart attı`;
       return h('li', { class: x.pisti ? 'is-pisti' : x.capture ? 'is-capture' : '' }, cardEl(x.card, { cls: 'is-mini' }), h('span', {}, text));
     });
     return [
-      total ? h('div', { class: 'ps-lead', role: 'img', 'aria-label': `Puan: ${us} ${a.points}, ${them} ${b.points}` }, h('i', { style: { width: `${(a.points / total) * 100}%` } })) : null,
       h('table', { class: 'ps-score' }, scoreHead(view),
-        h('tbody', {}, scoreRow('Kart', a.cards, b.cards), scoreRow('Pişti', a.pisti, b.pisti), scoreRow('Puan', a.points, b.points))),
-      h('p', { class: 'faint small' }, `El ${g.round}/${g.rounds}, destede ${g.deckCount} kart. Kart çoğunluğu (3 puan) oyun sonunda eklenir.`),
+        h('tbody', {}, row('Bu destede alınan kart', 'deckCards'), row('Pişti', 'pistiCount')),
+        h('tfoot', {}, row('Puan havuzu', 'total'))),
+      h('p', { class: 'faint small' }, `Hedef ${view.target} puan. ${g.deckNo}. deste, el ${g.round}/${g.rounds}, destede ${g.deckCount} kart. Deste bitince en çok kartı alana 3 puan yazılır.`),
       logItems.length ? h('div', { class: 'ps-log-wrap' }, h('h3', {}, 'Son hamleler'), h('ol', { class: 'ps-log' }, logItems)) : null
     ];
   },
-  resultScore(view) {
-    const pair = pairOf(view, view.game.final);
-    return pair && `${pair[0].total} – ${pair[1].total}`;
-  },
+  resultScore: (view) => pools(view).map((s) => s.total).join(' – '),
+  /** Havuzun dökümü; pes, süre ya da iptalle biten oyunda gösterilmez. */
   resultExtra(view) {
-    const pair = pairOf(view, view.game.final);
-    if (!pair) return null;
-    const row = (name, key) => scoreRow(name, pair[0][key], pair[1][key]);
+    if (view.result.reason !== 'target') return null;
+    const [a, b] = pools(view);
+    const row = (name, key) => scoreRow(name, a[key], b[key]);
     return h('table', { class: 'ps-score ps-final' }, scoreHead(view),
-      h('tbody', {}, row('Kart', 'cards'), row('As', 'aces'), row('Vale', 'jacks'), row('Sinek 2', 'twoClubs'), row('Karo 10', 'tenDiamonds'), row('Çoğunluk', 'majority'), row('Pişti', 'pisti')),
+      h('tbody', {}, row('As', 'aces'), row('Vale', 'jacks'), row('Sinek 2', 'twoClubs'), row('Karo 10', 'tenDiamonds'), row('Kart çoğunluğu', 'majority'), row('Pişti', 'pisti')),
       h('tfoot', {}, row('Toplam', 'total')));
   }
 };
 
-/** Masa seçenekleri: 2 ya da 4 kişi, 52 ya da 104 kart. İkinci seçenekler yönetimden kapatılabilir. */
+/** Bir destede iki tarafın yazdığı ortalama puana göre hedefe kaç destede ulaşılacağı (52 kartta yaklaşık 14 puanda bir deste). */
+const deckGuess = ({ target, decks }) => Math.max(2, Math.round(target / (14.3 * decks)));
+
+/** Masa seçenekleri: 2 ya da 4 kişi, 52 ya da 104 kart, puan hedefi. İkinci seçenekler yönetimden kapatılabilir. */
 const shape = {
   groups: (c) => [
     { key: 'size', label: 'Oyuncu sayısı', items: [[2, '2 kişi'], c.fourPlayerEnabled && [4, '4 kişi']].filter(Boolean) },
     { key: 'decks', label: 'Kart sayısı', items: [[1, '52 kart'], c.doubleDeckEnabled && [2, '104 kart']].filter(Boolean) }
   ],
-  note: ({ size, decks }) => `${size > 2 ? 'Karşında oturan eşin olur, puanlarınız ortaktır. ' : ''}${decks > 1 ? 'Çift desteyle' : 'Tek desteyle'} ${(12 * decks) / size} el sürer.`,
-  text: ({ size, decks }) => `${size} kişi, ${52 * decks} kart`
+  note: ({ size, decks }) => `${size > 2 ? 'Takım 1 ve Takım 2: takımlar odada seçilir, puanlar ortaktır. ' : ''}Bir deste ${(12 * decks) / size} el sürer.`,
+  goal: (c) => ({
+    ...c.target,
+    initial: 101,
+    chips: [50, 101, 151, 251, 500].filter((v) => v >= c.target.min && v <= c.target.max),
+    note: (s) => `Kartlar bitse de oyun bitmez: ${s.target} puana ilk ulaşan ya da geçen kazanır. Bu hedefte kartlar yaklaşık ${deckGuess(s)} kez dağıtılır.`
+  }),
+  table: ({ size, decks }) => `${size} kişi, ${52 * decks} kart`,
+  text: (t) => `${shape.table(t)}, hedef ${t.target}`
 };
 
 const client = createTableClient({
@@ -519,7 +555,8 @@ const client = createTableClient({
   title: 'Pişti',
   rules,
   shape,
-  tagline: '2 ya da 4 kişi, 52 ya da 104 kart. Pişti\u00a010, vale\u00a0piştisi 20\u00a0puan.',
+  tagline: 'Hedefi sen belirle: 50\u00a0ile\u00a0500 arasında. Puana ilk ulaşan kazanır.',
+  noDraw: true,
   settingsText: (c) => `Hamle ${c.turnSec} sn`,
   ui
 });
