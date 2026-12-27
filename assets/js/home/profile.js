@@ -1,12 +1,12 @@
 /* Profil çekmecesi: seviye, istatistik, görünüm (avatar/çerçeve), geçmiş, ayarlar, güvenlik. */
-import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=9';
-import { api } from '../core/api.js?v=9';
-import * as auth from '../core/auth.js?v=9';
-import { state, setProfile, on } from '../core/store.js?v=9';
-import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=9';
-import { sound, haptic } from '../core/sound.js?v=9';
-import { install } from '../core/appshell.js?v=9';
-import { checkVerification, signOut } from '../core/app.js?v=9';
+import { h, icon, fmtNum, fmtMult, fmtPct, timeAgo, dateTime, withLoading } from '../core/dom.js?v=10';
+import { api } from '../core/api.js?v=10';
+import * as auth from '../core/auth.js?v=10';
+import { state, setProfile, on } from '../core/store.js?v=10';
+import { openDrawer, toast, toastError, avatar, THEMES, applyTheme, rememberTheme, confirmDialog, openModal } from '../core/ui.js?v=10';
+import { sound, haptic } from '../core/sound.js?v=10';
+import { install } from '../core/appshell.js?v=10';
+import { checkVerification, signOut } from '../core/app.js?v=10';
 
 const GAMES = { blackjack: ['BlackJack', 'blackjack'], crash: ['Crash', 'rocket'], chess: ['Satranç', 'chess-knight'], pisti: ['Pişti', 'suit-spade'] };
 const OUTCOME = { win: 'Kazandın', loss: 'Kaybettin', draw: 'Berabere', refund: 'İade' };

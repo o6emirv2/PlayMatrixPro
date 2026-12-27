@@ -2,9 +2,11 @@
 /**
  * ONE BLACKJACK — canlı krupiyeli tek masa; oyuncu sayısı sınırsızdır.
  *
- * El akışı: bahis (geri sayım) → kapanış (bahisler hesaptan alınır) → dağıtım → sigorta / blackjack kontrolü →
- * karar adımları (herkes kendi elini oynar, kart ortaktır) → krupiye → sonuç → kartlar toplanır → yeni el.
- * Karar adımı, herkes kararını verince beklemeden kapanır; süresi dolan oyuncu kalmış sayılır.
+ * El akışı: bahis (geri sayım) → kapanış (bahisler hesaptan alınır) → dağıtım → krupiyede as varsa sigorta ve blackjack
+ * kontrolü → karar adımları → krupiye → sonuç → kartlar toplanır → yeni el.
+ * Karar adımı: herkes sıradaki eli için karar verir, sonra tek ortak kart çekilir ve kart bekleyen herkese gelir.
+ * Bölen oyuncu önce birinci elini bitirir; ikinci eli kartını ancak ondan sonra alır. Herkes karar verince adım
+ * beklemeden kapanır; süresi dolan oyuncunun sıradaki eli kalmış sayılır.
  *
  * Yayın: her adım 'bj:table' olayıyla masanın bütün açık hâlini ve ekrandaki krupiyenin yapacağı hareketi (beat) taşır.
  * Oyuncunun kendi bahsi ve elleri 'bj:me' ile yalnızca ona gider. Kapalı kart, açılana kadar hiçbir istemciye gönderilmez.
@@ -43,6 +45,10 @@ const T = {
   stake: 8000      // hesaptan alınamayan bahis bu süreden sonra ele katılmaz
 };
 const BET_KEYS = ['main', ...Engine.SIDES];
+const MOVES = ['hit', 'stand', 'double', 'split'];
+/** Masa bilgisinin biçimi değişince artar: eski sayfa yeni sunucuya bağlanınca hatalı çizmek yerine yenilenmeyi bekler. */
+const PROTOCOL = 2;
+const SIDE_MIN = Engine.LIMITS.main[0]; // ana bahsin alt sınırı panelden yükseltilse de yan bahisler buradan başlar
 const HISTORY_MAX = 40;
 const ROOM = 'blackjack';
 
@@ -77,7 +83,7 @@ const sumBets = (bets) => BET_KEYS.reduce((s, k) => s + bets[k], 0);
 /* ------------------------------ Görünüm ------------------------------ */
 function limits() {
   const c = cfg();
-  return { minBet: c.minBet, maxBet: c.maxBet, sides: c.sideBetsEnabled, sideMax: c.sideMax };
+  return { minBet: c.minBet, maxBet: c.maxBet, sides: c.sideBetsEnabled, sideMin: SIDE_MIN, sideMax: c.sideMax };
 }
 
 /** Masanın herkese açık hâli. beat: krupiyenin bu olayda yapacağı hareket. */
@@ -92,8 +98,11 @@ function tableView(beat = null) {
     endsAt: r?.endsAt || 0,
     durMs: r?.durMs || 0,
     step: r?.step || 0,
-    lanes: r ? r.table.lanes : { m: [], a: null, b: null },
+    cards: r?.table.cards || [],
+    main: r?.table.main || 0,
     dealer: r?.hole ? [...cards, null] : cards,
+    poll: r?.poll || null,
+    tally: r?.tally || null,
     waiting: r ? waitingCount(r) : 0,
     limits: limits(),
     history: st.history.slice(0, 14),
@@ -111,17 +120,25 @@ function entries() {
 const stakedBy = (x) => x.staked ?? sumBets(x.bets);
 function totals() { const rows = entries(); return { playersCount: rows.length, staked: rows.reduce((s, x) => s + stakedBy(x), 0) }; }
 
+/** Kararı beklenen el; oyuncunun kararı beklenmiyorsa boş. */
+function askedHand(r, seat) {
+  const hand = st.phase === 'decide' && Engine.activeOf(seat.hands);
+  return hand && !hand.move && Engine.options(r.table, hand).length ? hand : null;
+}
+const resultOf = (seat) => (seat.payout > seat.staked ? 'win' : seat.payout === seat.staked ? 'push' : 'loss');
+
 /** Oyuncunun kendi bahisleri, elleri ve kazancı. seq: geç ulaşan eski yanıt, yeni durumun üzerine yazılmasın. */
 function meView(uid) {
   const r = st.round;
   const seat = r?.seats.get(uid);
   if (!seat) return { seq: st.seq, roundId: r?.id || '', bets: r?.bets.get(uid)?.bets || null, locked: false, hands: [], side: {}, staked: 0 };
+  const turn = askedHand(r, seat);
   return {
     seq: st.seq,
     roundId: r.id,
     bets: seat.bets,
     locked: true,
-    hands: seat.hands.map((h) => ({ lane: h.lane, count: h.count, bet: h.bet, doubled: h.doubled, done: h.done, move: h.move, outcome: h.outcome || '', payout: h.payout || 0, options: st.phase === 'decide' && !h.move ? Engine.options(r.table, h) : [] })),
+    hands: seat.hands.map((h) => ({ at: h.at, bet: h.bet, doubled: h.doubled, done: h.done, move: h.move, outcome: h.outcome || '', payout: h.payout || 0, options: h === turn ? Engine.options(r.table, h) : [] })),
     side: seat.side,
     insurance: seat.insurance,
     askInsurance: st.phase === 'insure' && seat.insured === null,
@@ -136,7 +153,7 @@ function playersPayload() {
     ...x.lite,
     amount: stakedBy(x),
     payout: x.payout || 0,
-    state: !x.hands ? 'bet' : x.over ? (x.payout > x.staked ? 'win' : x.payout === x.staked ? 'push' : 'loss') : x.hands.some((h) => !h.done && !h.move) && st.phase === 'decide' ? 'think' : 'play'
+    state: !x.hands ? 'bet' : x.over ? resultOf(x) : askedHand(st.round, x) ? 'think' : 'play'
   })).sort((a, b) => b.amount - a.amount);
   return { roundId: st.round?.id || '', players: list.slice(0, 60), ...totals() };
 }
@@ -198,7 +215,7 @@ async function playRound() {
     id: `bj${now().toString(36)}${crypto.randomBytes(3).toString('hex')}`,
     no: st.stats.rounds + 1,
     table, hole: '', house: null, bets: new Map(), seats: new Map(), pending: new Set(),
-    endsAt: 0, durMs: 0, step: 0, dead: false
+    endsAt: 0, durMs: 0, step: 0, poll: null, tally: null, dead: false
   };
   st.round = r;
 
@@ -212,23 +229,25 @@ async function playRound() {
   if (r.dead) return;
 
   setPhase('deal', 0, null);
-  await give(r, 'm'); await give(r, 'd'); await give(r, 'm'); await give(r, 'd', true);
+  await give(r); await give(r, { house: true }); await give(r); await give(r, { house: true, hidden: true });
   if (r.dead) return;
   const first = Engine.firstSides(table);
   for (const seat of r.seats.values()) {
     seat.hands = [Engine.openHand(table, seat.bets.main)];
     for (const k of Object.keys(first)) if (seat.bets[k]) seat.side[k] = paySide(seat.bets[k], k, first[k]);
+    // Oyuncuda BlackJack varsa Eliniz Yandı Bonusu iade edilir: krupiye bu el için kart çekmez
+    if (seat.bets.bust && seat.hands[0].done === 'bj') seat.side.bust = { bet: seat.bets.bust, hit: 'back', payout: seat.bets.bust };
   }
   if (!r.seats.size) r.house = Engine.openHand(table, 0);
   broadcast({ type: 'dealt' });
   await wait(T.settle);
 
-  const up = Engine.value(table.dealer[0]);
-  if (up === 11 && r.seats.size) await askInsurance(r);
+  const ace = Engine.value(table.dealer[0]) === 11;
+  if (ace && r.seats.size) await askInsurance(r);
   if (r.dead) return;
-  if (up >= 10) { setPhase('peek', T.peek, { type: 'peek' }); await wait(T.peek); }
+  if (ace) { setPhase('peek', T.peek, { type: 'peek' }); await wait(T.peek); }
   if (r.dead) return;
-  if (up < 10 || !Engine.isNatural([table.dealer[0], r.hole])) await decide(r);
+  if (!ace || !Engine.isNatural([table.dealer[0], r.hole])) await decide(r);
   if (r.dead) return;
 
   st.phase = 'dealer';
@@ -236,8 +255,8 @@ async function playRound() {
   r.hole = '';
   broadcast({ type: 'reveal' });
   await wait(T.reveal);
-  if (handsOf(r).some(Engine.needsDealer) || [...r.seats.values()].some((s) => s.bets.bust)) {
-    while (!r.dead && Engine.dealerDraws(table.dealer)) await give(r, 'd');
+  if (handsOf(r).some(Engine.needsDealer) || [...r.seats.values()].some((s) => s.bets.bust && !s.side.bust)) {
+    while (!r.dead && Engine.dealerDraws(table.dealer)) await give(r, { house: true });
   }
   if (r.dead) return;
 
@@ -250,22 +269,23 @@ async function playRound() {
   await wait(T.collect);
 }
 
-/** Oynanan eller; bahis yapan yoksa masanın kendi eli. */
-const handsOf = (r) => (r.house ? [r.house] : [...r.seats.values()].flatMap((s) => s.hands));
+/** Oyuncuların elleri; bahis yapan yoksa masanın kendi eli. */
+const seatsOf = (r) => (r.house ? [[r.house]] : [...r.seats.values()].map((s) => s.hands));
+const handsOf = (r) => seatsOf(r).flat();
 
-/** Bir kart dağıtır ve krupiyenin hareketi bitene kadar bekler. hidden: krupiyenin kapalı kartı. */
-async function give(r, lane, hidden = false) {
+/** Bir kart dağıtır ve krupiyenin hareketi bitene kadar bekler. takers: ortak kartı bekleyen eller; hidden: kapalı kart. */
+async function give(r, { house = false, hidden = false, takers = [] } = {}) {
   const { table } = r;
   const card = Engine.draw(table.shoe);
-  const to = lane === 'd' ? table.dealer : table.lanes[lane];
+  const to = house ? table.dealer : table.cards;
   if (hidden) r.hole = card; else to.push(card);
-  if (!hidden && lane !== 'd') Engine.received(table, lane, handsOf(r));
-  broadcast({ type: 'card', lane, i: hidden ? to.length : to.length - 1 });
-  await wait(lane === 'd' ? T.dealerCard : T.playerCard);
+  Engine.received(table, takers);
+  broadcast({ type: 'card', house, i: hidden ? to.length : to.length - 1 });
+  await wait(house ? T.dealerCard : T.playerCard);
 }
 
 /** Kararı beklenen oyuncu sayısı. */
-const waitingCount = (r) => [...r.seats.values()].filter((s) => (st.phase === 'insure' ? s.insured === null : st.phase === 'decide' && s.hands.some((h) => !h.done && !h.move))).length;
+const waitingCount = (r) => [...r.seats.values()].filter((s) => (st.phase === 'insure' ? s.insured === null : askedHand(r, s))).length;
 const settled = async (r) => { while (r.pending.size) await Promise.allSettled([...r.pending]); };
 /** Kararlar tamamlandıysa süre dolmadan devam edilir. */
 function hurry(r) { if (st.round === r && ['insure', 'decide'].includes(st.phase) && !r.pending.size && !waitingCount(r)) poke(); }
@@ -277,28 +297,30 @@ async function askInsurance(r) {
   await settled(r);
 }
 
-/** Karar adımları: herkes durana, 21 yapana ya da batana kadar sürer. */
+/** Karar adımları: bütün eller bitene kadar sürer. */
 async function decide(r) {
   const { table, house } = r;
   for (; !r.dead && handsOf(r).some((h) => !h.done); r.step += 1) {
-    const ms = house ? T.house : cfg().decideSec * 1000;
-    setPhase('decide', ms, { type: 'decide' });
-    emitPlayers();
-    await wait(ms);
-    await settled(r);
-    if (r.dead) return;
+    const asked = seatsOf(r).map(Engine.activeOf).filter((h) => h && Engine.options(table, h).length);
+    r.poll = null;
+    if (asked.length) {
+      const ms = house ? T.house : cfg().decideSec * 1000;
+      setPhase('decide', ms, { type: 'decide' });
+      emitPlayers();
+      await wait(ms);
+      await settled(r);
+      if (r.dead) return;
+    }
     st.phase = 'draw';
     if (house) house.move = Engine.advise(Engine.cardsOf(table, house), table.dealer[0]);
-    let parted = false;
-    for (const seat of r.seats.values()) {
-      const h = seat.hands[0];
-      if (h.move !== 'split' || h.lane !== 'm') continue;
-      seat.hands = Engine.split(table, h);
-      parted = true;
-    }
-    if (parted) { broadcast({ type: 'split' }); await wait(T.split); }
-    for (const lane of Engine.closeStep(handsOf(r))) if (!r.dead) await give(r, lane);
+    else if (asked.length) r.poll = Object.fromEntries(MOVES.map((m) => [m, asked.filter((h) => (h.move || 'stand') === m).length]));
+    const cut = [...r.seats.values()].filter((seat) => seat.hands[0].move === 'split');
+    for (const seat of cut) seat.hands = Engine.split(seat.hands[0]);
+    if (cut.length) { broadcast({ type: 'split' }); await wait(T.split); }
+    const takers = Engine.closeStep(seatsOf(r));
+    if (takers.length && !r.dead) await give(r, { takers });
     if (r.dead) return;
+    for (const seat of r.seats.values()) if (seat.bets.c7) seat.side.c7 = paySide(seat.bets.c7, 'c7', Engine.crazySeven(Engine.firstThree(table, seat.hands)));
     broadcast({ type: 'drawn' });
     await wait(T.settle);
   }
@@ -361,8 +383,9 @@ function finish(r) {
   const house = Engine.count(table.dealer).total;
   const houseText = Engine.isNatural(table.dealer) ? 'blackjack' : house > 21 ? `${house} ile battı` : String(house);
   const bust = Engine.bustBonus(table.dealer);
+  r.tally = { win: 0, push: 0, loss: 0 };
   for (const seat of r.seats.values()) {
-    if (seat.bets.bust) seat.side.bust = paySide(seat.bets.bust, 'bust', bust);
+    if (seat.bets.bust && !seat.side.bust) seat.side.bust = paySide(seat.bets.bust, 'bust', bust);
     if (seat.insurance) seat.insurance.payout = Engine.isNatural(table.dealer) ? seat.insurance.amount * 3 : 0;
     for (const h of seat.hands) { const o = Engine.outcomeOf(table, h); h.outcome = o.outcome; h.payout = floorSafe(h.bet * o.pays); }
     const main = seat.hands.reduce((s, h) => s + h.payout, 0);
@@ -370,13 +393,14 @@ function finish(r) {
     seat.over = true;
     count(seat, main);
     const mine = seat.hands.map((h) => (h.outcome === 'bj' ? 'blackjack' : Engine.count(Engine.cardsOf(table, h)).total)).join(' ve ');
-    const outcome = seat.payout > seat.staked ? 'win' : seat.payout === seat.staked ? 'draw' : 'loss';
+    r.tally[resultOf(seat)] += 1;
+    const outcome = resultOf(seat) === 'push' ? 'draw' : resultOf(seat);
     settle(seat, seat.payout, outcome, { note: `Sen ${mine}, krupiye ${houseText}` }).then((res) => {
       if (outcome === 'win' && res && !res.duplicate) feed.tableWin({ game: 'blackjack', uid: seat.uid, payout: seat.payout, rival: 'krupiye' });
     });
   }
   st.stats.rounds += 1;
-  st.history.unshift({ no: r.no, dealer: house, natural: Engine.isNatural(table.dealer), hand: Engine.count(table.lanes.m).total, at: now() });
+  st.history.unshift({ no: r.no, dealer: house, natural: Engine.isNatural(table.dealer), hand: Engine.count(Engine.mainCards(table)).total, at: now() });
   st.history.length = Math.min(st.history.length, HISTORY_MAX);
 }
 
@@ -415,8 +439,8 @@ async function setBets(uid, input) {
   if (main < c.minBet) throw fail(400, 'BET_INVALID', `Ana bahis en az ${c.minBet} MC olmalı.`);
   const bets = { main };
   for (const k of Engine.SIDES) {
-    bets[k] = c.sideBetsEnabled ? V.int(input[k] || 0, { min: 0, max: c.sideMax, field: 'Yan bahis', code: 'BET_INVALID' }) : 0;
-    if (bets[k] && bets[k] < c.minBet) throw fail(400, 'BET_INVALID', `Yan bahis en az ${c.minBet} MC olmalı.`);
+    bets[k] = c.sideBetsEnabled ? V.int(input[k] || 0, { min: 0, max: c.sideMax[k], field: 'Yan bahis', code: 'BET_INVALID' }) : 0;
+    if (bets[k] && bets[k] < SIDE_MIN) throw fail(400, 'BET_INVALID', `Yan bahis en az ${SIDE_MIN} MC olmalı.`);
   }
   const user = await users.getUser(uid);
   if (!user) throw fail(403, 'PROFILE_REQUIRED');
@@ -436,12 +460,14 @@ function seatOf(uid, phase, message) {
   return [r, seat];
 }
 
-/** Kart al, kal, ikiye katla ya da böl. */
+/** Kart al, kal, ikiye katla ya da böl. step ve hand, kararın hangi soruya verildiğini söyler: geç ulaşan karar sonrakine işlenmez. */
 async function act(uid, input) {
   const [r, seat] = seatOf(uid, 'decide', 'Karar süresi doldu.');
-  const hand = seat.hands[V.int(input.hand ?? 0, { min: 0, max: 1, field: 'El' })];
-  const move = V.oneOf(String(input.move), ['hit', 'stand', 'double', 'split'], { field: 'Karar' });
-  if (!hand || hand.done || hand.move) throw fail(409, 'CONFLICT', 'Bu el için kararını verdin.');
+  const move = V.oneOf(String(input.move), MOVES, { field: 'Karar' });
+  if (input.roundId !== r.id || input.step !== r.step) throw fail(409, 'CONFLICT', 'Karar süresi doldu.');
+  const hand = Engine.activeOf(seat.hands);
+  if (!hand || hand.move) throw fail(409, 'CONFLICT', 'Bu el için kararını verdin.');
+  if (seat.hands.indexOf(hand) !== input.hand) throw fail(409, 'CONFLICT', 'Sıra bu elde değil.');
   if (!Engine.options(r.table, hand).includes(move)) throw fail(409, 'CONFLICT', 'Bu elde bunu yapamazsın.');
   hand.move = move;
   if (move === 'double' || move === 'split') {
@@ -479,7 +505,7 @@ function adminState() {
     paused: st.phase === 'paused',
     pauseRequested: st.held && st.phase !== 'paused',
     watchers: watchers(),
-    round: r ? { no: r.no, endsAt: r.endsAt, step: r.step, lanes: r.table.lanes, dealer: r.hole ? [...r.table.dealer, null] : r.table.dealer } : null,
+    round: r ? { no: r.no, endsAt: r.endsAt, step: r.step, cards: r.table.cards, main: r.table.main, dealer: r.hole ? [...r.table.dealer, null] : r.table.dealer } : null,
     ...playersPayload(),
     stats: { ...stats, houseProfit: stats.wagered - stats.paid, rtpPct: pct(stats.paid, stats.wagered), by: Object.fromEntries(Object.entries(by).map(([k, x]) => [k, { ...x, rtpPct: pct(x.paid, x.wagered) }])) },
     history: st.history
@@ -530,7 +556,12 @@ function init(io) {
   st.io = io;
   realtime.onConnection((socket, handler) => {
     const { uid } = socket.data;
-    socket.on('bj:subscribe', handler(async () => {
+    socket.on('bj:subscribe', handler(async (d) => {
+      if (d.v !== PROTOCOL) {
+        const text = 'Oyun güncellendi. Sayfayı yenile.';
+        if (!socket.data.outdated) { socket.data.outdated = true; socket.emit('bj:notice', { tone: 'warn', text }); }
+        throw fail(409, 'OUTDATED', text);
+      }
       socket.join(ROOM);
       if (uid) socket.join(userRoom(uid));
       if (!st.looping && canPlay()) loop();

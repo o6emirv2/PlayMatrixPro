@@ -1,12 +1,12 @@
 /* Yönetim: Crash kontrol merkezi, Satranç / Pişti ayarları ve masaları, bot zorlukları. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
-import { api } from '../core/api.js?v=9';
-import { serverNow } from '../core/config.js?v=9';
-import { onSocket } from '../core/socket.js?v=9';
-import { toast } from '../core/ui.js?v=9';
-import { multFor, timeFor } from '../games/crash-scene.js?v=9';
-import { mountLiveCrash } from '../home/livecrash.js?v=9';
-import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, mult, when, ago, run, action, field, num, toggle, select, checks, rowsEditor, showIf, saveBar, paintIf, minute } from './kit.js?v=9';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=10';
+import { api } from '../core/api.js?v=10';
+import { serverNow } from '../core/config.js?v=10';
+import { onSocket } from '../core/socket.js?v=10';
+import { toast } from '../core/ui.js?v=10';
+import { multFor, timeFor } from '../games/crash-scene.js?v=10';
+import { mountLiveCrash } from '../home/livecrash.js?v=10';
+import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, mult, when, ago, run, action, field, num, toggle, select, checks, rowsEditor, showIf, saveBar, paintIf, minute } from './kit.js?v=10';
 
 const TIERS = ['easy', 'medium', 'hard', 'expert'];
 const TIER = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', expert: 'Usta' };

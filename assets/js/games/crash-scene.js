@@ -3,7 +3,7 @@
  * sayfadaki canlı panel kullanır. Tuval ölçüleri CSS pikseliyle hesaplanır; gölge bulanıklığı yerine katmanlı çizgi
  * kullanılır ki telefonlarda kare hızı düşmesin. Azaltılmış hareket ayarında yıldız, kıvılcım ve patlama durur.
  */
-import { prefersReducedMotion } from '../core/dom.js?v=9';
+import { prefersReducedMotion } from '../core/dom.js?v=10';
 
 const GROWTH = 0.00006; // sunucudaki büyüme katsayısıyla aynı
 const TAU = Math.PI * 2;
@@ -74,7 +74,8 @@ export function createScene(canvas, { compact = false } = {}) {
     const w = Math.round(W * dpr); const hh = Math.round(H * dpr);
     if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
     R = compact ? Math.max(46, Math.min(104, W * 0.24, H * 0.42)) : Math.max(66, Math.min(164, W * 0.2, H * 0.26));
-    pad = compact ? { l: R * 0.36, r: R * 0.6 + 4, t: R * 0.78 + 4, b: 12 } : { l: Math.max(38, R * 0.42), r: R * 0.66 + 8, t: R * 0.8 + 10, b: 28 };
+    // Burun, eğrinin ucundan 0,9 roket boyu ileridedir: yatık uçarken de sağ kenarda kesilmez
+    pad = compact ? { l: R * 0.36, r: R * 0.87 + 4, t: R * 0.78 + 4, b: 12 } : { l: Math.max(38, R * 0.42), r: R * 0.87 + 8, t: R * 0.8 + 10, b: 28 };
     const at = Number(canvas.dataset.pad) || 0;
     wait = at ? { x: W * at, k: Math.max(1, Math.min(2, (H * 0.66) / R)) } : { x: pad.l, k: 1 };
     prepareShip();

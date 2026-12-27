@@ -1,11 +1,11 @@
 /* Bildirimler, destek talepleri, oyuncu kartı ve haftalık yarış ayrıntısı. */
-import { h, icon, fmtNum, fmtMult, timeAgo, dateTime, withLoading, timeLeft, sleep, replace } from '../core/dom.js?v=9';
-import { api } from '../core/api.js?v=9';
-import { serverNow } from '../core/config.js?v=9';
-import { state, setUnread, on } from '../core/store.js?v=9';
-import { openDrawer, openModal, toast, toastError, avatar, errorState } from '../core/ui.js?v=9';
-import { openSocialCenter } from '../core/app.js?v=9';
-import { relationOf, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from '../social/actions.js?v=9';
+import { h, icon, fmtNum, fmtMult, timeAgo, dateTime, withLoading, timeLeft, sleep, replace } from '../core/dom.js?v=10';
+import { api } from '../core/api.js?v=10';
+import { serverNow } from '../core/config.js?v=10';
+import { state, setUnread, on } from '../core/store.js?v=10';
+import { openDrawer, openModal, toast, toastError, avatar, errorState } from '../core/ui.js?v=10';
+import { openSocialCenter } from '../core/app.js?v=10';
+import { relationOf, addFriend, respondRequest, removeFriend, blockUser, unblockUser, reportFlow, inviteFlow } from '../social/actions.js?v=10';
 
 const TYPE_ICON = { reward: 'gift', social: 'users', invite: 'swords', support: 'headset', system: 'megaphone', level: 'crown', game: 'gamepad-2' };
 

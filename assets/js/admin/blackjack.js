@@ -1,9 +1,9 @@
 /* Yönetim: ONE BlackJack. Canlı masa, duraklatma, limitler, yan bahisler ve bahis türüne göre ödeme oranları. */
-import { h, fmtNum } from '../core/dom.js?v=9';
-import { api } from '../core/api.js?v=9';
-import { serverNow } from '../core/config.js?v=9';
-import { onSocket } from '../core/socket.js?v=9';
-import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, when, action, field, num, toggle, saveBar, paintIf } from './kit.js?v=9';
+import { h, fmtNum } from '../core/dom.js?v=10';
+import { api } from '../core/api.js?v=10';
+import { serverNow } from '../core/config.js?v=10';
+import { onSocket } from '../core/socket.js?v=10';
+import { A, getPath, page, card, grid, stat, table, chip, empty, playerCell, mc, pct, when, action, field, num, toggle, saveBar, paintIf } from './kit.js?v=10';
 
 const PHASE = {
   idle: 'Masada kimse yok', paused: 'Durduruldu', bet: 'Bahis alınıyor', close: 'Bahisler kapandı', deal: 'Kart dağıtılıyor', insure: 'Sigorta soruluyor', peek: 'Krupiye kartına bakıyor',
@@ -11,8 +11,10 @@ const PHASE = {
 };
 const TIMED = ['bet', 'insure', 'decide']; // süresi oyuncuyu ilgilendiren adımlar
 const STATE = { bet: ['Bahis koydu', ''], think: ['Düşünüyor', 'warn'], play: ['Elde', ''], win: ['Kazandı', 'good'], push: ['Berabere', ''], loss: ['Kaybetti', 'bad'] };
-/** [anahtar, ad, kuralların uzun vadedeki ödeme oranı (%)]. Oranlar 8 desteyle hesaplandı. */
-const BETS = [['main', 'Ana bahis', 99.5], ['pp', 'Perfect Pairs', 95.9], ['t3', '21+3', 96.3], ['c7', 'Crazy 7', 95.1], ['bust', 'Bust Bonus', 93.8], ['insurance', 'Sigorta', 92.5]];
+/** [anahtar, ad, kuralların uzun vadedeki ödeme oranı (%), yan bahsin üst sınırı]. Oranlar 8 desteyle hesaplandı. */
+const BETS = [['main', 'Ana bahis', 99.6], ['pp', 'Kusursuz Çiftler', 95.9, 10000], ['t3', '21+3', 96.3, 5000], ['c7', 'Crazy 7', 94.8, 500], ['bust', 'Eliniz Yandı Bonusu', 94.1, 2000], ['insurance', 'Sigorta', 92.5]];
+const SIDES = BETS.filter(([, , , max]) => max);
+const [MIN_BET, MAX_BET] = [20, 100000];
 const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
 
 const points = (c) => (c[0] === 'A' ? 1 : 'TJQK'.includes(c[0]) ? 10 : Number(c[0]));
@@ -45,10 +47,9 @@ export async function renderBlackjack(ctx) {
     seated.set(fmtNum(state.playersCount), state.playersCount ? 'bu elde' : 'bahis yok');
     staked.set(mc(state.staked), 'ana ve yan bahisler');
     watching.set(fmtNum(state.watchers), 'açık masa ekranı');
-    paintIf(hands, r && [r.dealer, r.lanes], () => {
-      const row = (label, cards) => (cards?.length ? h('div', { class: 'ad-bj-hand' }, h('small', {}, label), h('span', { class: 'ad-pcs' }, faces(cards)), h('b', { class: 'num' }, String(total(cards)))) : null);
-      const split = r && r.lanes.a;
-      return h('div', {}, r ? [row('Krupiye', r.dealer), row(split ? 'Ortak el (bölmeyenler)' : 'Oyuncular', r.lanes.m), row('Bölünen 1. el', r.lanes.a), row('Bölünen 2. el', r.lanes.b)] : null);
+    paintIf(hands, r && [r.dealer, r.cards, r.main], () => {
+      const row = (label, cards, sum = true) => (cards.length ? h('div', { class: 'ad-bj-hand' }, h('small', {}, label), h('span', { class: 'ad-pcs' }, faces(cards)), sum ? h('b', { class: 'num' }, String(total(cards))) : null) : null);
+      return h('div', {}, r ? [row('Krupiye', r.dealer), row('Ortak el', r.cards.slice(0, r.main)), row('Yalnızca bölünen ellere gelen kartlar', r.cards.slice(r.main), false)] : null);
     });
   }
 
@@ -97,17 +98,16 @@ export async function renderBlackjack(ctx) {
   const settings = card('Oyun ayarları', h('div', { class: 'ad-stack' },
     grid(3,
       field('Durum', toggle(S, 'enabled', 'BlackJack açık')),
-      field('En düşük ana bahis', num(S, 'minBet', { min: 10, max: 5000, suffix: 'MC' }), 'En az 10 MC'),
-      field('En yüksek ana bahis', num(S, 'maxBet', { min: 10, max: 5000, suffix: 'MC' }), 'En çok 5.000 MC')),
-    grid(4,
+      field('En düşük ana bahis', num(S, 'minBet', { min: MIN_BET, max: MAX_BET, suffix: 'MC' }), `En az ${fmtNum(MIN_BET)} MC`),
+      field('En yüksek ana bahis', num(S, 'maxBet', { min: MIN_BET, max: MAX_BET, suffix: 'MC' }), `En çok ${fmtNum(MAX_BET)} MC`),
       field('Yan bahisler', toggle(S, 'sideBetsEnabled', 'Açık')),
-      field('En yüksek yan bahis', num(S, 'sideMax', { min: 10, max: 5000, suffix: 'MC' }), 'Her yan bahis için ayrı ayrı uygulanır.'),
       field('Bahis süresi', num(S, 'betSec', { min: 8, max: 30, suffix: 'sn' }), 'Kartlar dağıtılmadan önce'),
       field('Karar süresi', num(S, 'decideSec', { min: 6, max: 25, suffix: 'sn' }), 'Süre dolunca oyuncu kalmış sayılır.')),
+    h('h3', { class: 'ad-h3' }, 'Yan bahislerin üst sınırı'),
+    grid(4, SIDES.map(([k, name, , max]) => field(name, num(S, `sideMax.${k}`, { min: MIN_BET, max, suffix: 'MC' }), `${fmtNum(MIN_BET)} – ${fmtNum(max)} MC`))),
     saveBar(S, { note: 'BlackJack ayarlarında kaydedilmemiş değişiklik var', validate: () => {
       const c = getPath(A.draft, S);
-      if (c.minBet > c.maxBet) return 'En düşük bahis, en yüksek bahisten büyük olamaz.';
-      return c.sideMax < c.minBet ? 'En yüksek yan bahis, en düşük bahisten küçük olamaz.' : '';
+      return c.minBet > c.maxBet ? 'En düşük bahis, en yüksek bahisten büyük olamaz.' : '';
     } })), { tone: 'blackjack', icon: 'sliders-horizontal', sub: 'Kaydedince bir sonraki elden itibaren geçerli olur.' });
 
   /* ---- Canlı güncelleme ---- */

@@ -72,13 +72,14 @@ function clientIp(req) {
 /** Sayaç anahtarı: IPv6'da aynı ev/hattın adres bloğu tek ziyaretçi sayılır. */
 const visitorKey = (req) => ipKeyGenerator(clientIp(req));
 
+/** İstek sayacı. Girişli isteklerde hesap sayılır: aynı mobil hattı paylaşan oyuncular birbirinin hakkını tüketmez. */
 function limiter({ windowMs, max, code = 'RATE_LIMITED' }) {
   return rateLimit({
     windowMs,
     limit: max,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    keyGenerator: visitorKey,
+    keyGenerator: (req) => (req.uid ? `uid:${req.uid}` : visitorKey(req)),
     handler: (_req, res) => res.status(429).json({ ok: false, error: code, message: messageFor(code) })
   });
 }

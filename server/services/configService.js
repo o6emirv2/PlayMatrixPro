@@ -7,6 +7,7 @@ const { EventEmitter } = require('events');
 const fb = require('../config/firebase');
 const { fail } = require('../lib/errors');
 const { TARGET: PISTI_TARGET } = require('../games/pisti/engine');
+const { LIMITS: BJ_LIMITS, SIDES: BJ_SIDES } = require('../games/blackjack/engine');
 
 const BOT_LEVELS = ['easy', 'medium', 'hard', 'expert'];
 const MAX_CRASH_MULTIPLIER = 100; // gereksinim: crash çarpanı en fazla 100x
@@ -66,10 +67,10 @@ const DEFAULTS = Object.freeze({
   games: {
     blackjack: {
       enabled: true,
-      minBet: 10,
-      maxBet: 5000,
+      minBet: BJ_LIMITS.main[0],
+      maxBet: BJ_LIMITS.main[1],
       sideBetsEnabled: true,
-      sideMax: 1000,
+      sideMax: Object.fromEntries(BJ_SIDES.map((k) => [k, BJ_LIMITS[k][1]])),
       betSec: 15,
       decideSec: 10
     },
@@ -218,10 +219,10 @@ function sanitizeBot(input, defaults, kind) {
 }
 
 /**
- * Bahis limitleri. Proje gereksinimi olan mutlak sınırlar (BlackJack/Crash 10–5.000, Satranç/Pişti 500–5.000)
- * admin panelinden daraltılabilir ama aşılamaz.
+ * Bahis limitleri. Proje gereksinimi olan mutlak sınırlar (BlackJack 20–100.000, Crash 10–5.000,
+ * Satranç/Pişti 500–5.000) admin panelinden daraltılabilir ama aşılamaz.
  */
-const BET_BOUNDS = { blackjack: [10, 5000], crash: [10, 5000], chess: [500, 5000], pisti: [500, 5000] };
+const BET_BOUNDS = { blackjack: BJ_LIMITS.main, crash: [10, 5000], chess: [500, 5000], pisti: [500, 5000] };
 function sanitizeBets(src, d, game) {
   const [lo, hi] = BET_BOUNDS[game];
   const minBet = clampInt(src.minBet, lo, hi, d.minBet);
@@ -295,13 +296,14 @@ function sanitize(input) {
   const bj = c.games.blackjack;
   const cr = c.games.crash;
   const maxMultiplier = clampNum(cr.maxMultiplier, 2, MAX_CRASH_MULTIPLIER, D.games.crash.maxMultiplier);
-  const bjBets = sanitizeBets(bj, D.games.blackjack, 'blackjack');
+  // 5.2.0 bütün yan bahisler için tek sınır tutardı: o sürümden kalan kaydın limitleri yenileriyle değişir
+  const bjLimits = isObj(bj.sideMax) ? bj : D.games.blackjack;
   out.games = {
     blackjack: {
       enabled: bool(bj.enabled, true),
-      ...bjBets,
+      ...sanitizeBets(bjLimits, D.games.blackjack, 'blackjack'),
       sideBetsEnabled: bool(bj.sideBetsEnabled, true),
-      sideMax: Math.max(bjBets.minBet, clampInt(bj.sideMax, ...BET_BOUNDS.blackjack, D.games.blackjack.sideMax)),
+      sideMax: Object.fromEntries(BJ_SIDES.map((k) => [k, clampInt(bjLimits.sideMax[k], ...BJ_LIMITS[k], BJ_LIMITS[k][1])])),
       betSec: clampInt(bj.betSec, 8, 30, D.games.blackjack.betSec),
       decideSec: clampInt(bj.decideSec, 6, 25, D.games.blackjack.decideSec)
     },

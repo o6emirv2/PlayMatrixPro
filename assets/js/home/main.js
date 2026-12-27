@@ -1,21 +1,21 @@
 /* Ana sayfa: üst çubuk, bölüm hapları, kaydırmalı afiş, arama, kategori ve oyun kartları, Göz At sayfası,
    alt sekme çubuğu, ekranlar (Oyunlar, Ödüller, Sıralama, Canlı Akış) ve yönlendirme. */
-import { h, icon, qs, qsa, fmtNum, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=9';
-import { api } from '../core/api.js?v=9';
-import { serverNow } from '../core/config.js?v=9';
-import { boot, refreshProfile, checkVerification, openSocialCenter, signOut } from '../core/app.js?v=9';
-import { currentAuth } from '../core/auth.js?v=9';
-import { state, on, emit, setBalance } from '../core/store.js?v=9';
-import { toast, avatar, openMenu, openDrawer, closeDrawer, openModal, errorState } from '../core/ui.js?v=9';
-import { initLiveCrash } from './livecrash.js?v=9';
-import { initTilt, initReveal } from './art.js?v=9';
-import { openAuth, openUsernameSetup, openBanned } from './authui.js?v=9';
-import { openProfile } from './profile.js?v=9';
-import { openWheel, renderMiniWheel } from './wheel.js?v=9';
-import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=9';
-import { install, updateWallet, animateNumber } from '../core/appshell.js?v=9';
-import { initFeed, setOnline, dative } from './feed.js?v=9';
-import { gameTarget, showGateTip, hideGateTip } from '../core/gate.js?v=9';
+import { h, icon, qs, qsa, fmtNum, countdown, withLoading, params, setParam, prefersReducedMotion } from '../core/dom.js?v=10';
+import { api } from '../core/api.js?v=10';
+import { serverNow } from '../core/config.js?v=10';
+import { boot, refreshProfile, checkVerification, openSocialCenter, signOut } from '../core/app.js?v=10';
+import { currentAuth } from '../core/auth.js?v=10';
+import { state, on, emit, setBalance } from '../core/store.js?v=10';
+import { toast, avatar, openMenu, openDrawer, closeDrawer, openModal, errorState } from '../core/ui.js?v=10';
+import { initLiveCrash } from './livecrash.js?v=10';
+import { initTilt, initReveal } from './art.js?v=10';
+import { openAuth, openUsernameSetup, openBanned } from './authui.js?v=10';
+import { openProfile } from './profile.js?v=10';
+import { openWheel, renderMiniWheel } from './wheel.js?v=10';
+import { openNotifications, openSupport, openPlayerCard, openWeekly } from './panels.js?v=10';
+import { install, updateWallet, animateNumber } from '../core/appshell.js?v=10';
+import { initFeed, setOnline, dative } from './feed.js?v=10';
+import { gameTarget, showGateTip, hideGateTip } from '../core/gate.js?v=10';
 
 function openSocial(tab, extra) {
   if (requireLogin('login', () => openSocial(tab, extra))) openSocialCenter(tab, extra);
@@ -197,6 +197,7 @@ function renderPromo() {
     const p = state.profile;
     kicker.textContent = greeting();
     big.textContent = p.username;
+    big.style.setProperty('--fit', p.username.length > 13 ? 0.7 : p.username.length > 10 ? 0.84 : 1); // uzun ad afişte kesilmesin
     text.textContent = p.progress.isMax ? `Seviye ${p.level} · zirvedesin` : `Seviye ${dative(p.level + 1)} ${fmtNum(p.progress.remainingForNext)} MC kaldı`;
     text.after(h('span', { class: 'meter slide-meter', style: { '--pct': `${p.progress.progressPct}%` } }, h('span')));
     cta.textContent = 'Profilim';

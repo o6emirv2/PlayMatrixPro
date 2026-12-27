@@ -296,12 +296,16 @@
   .bet-hint:not(.is-cap) { display: none; }
   .cr-stage[data-phase='crashed'] .cr-pop.is-other { display: none; }
 }
+@media (max-width: 374px) {
+  .bet-auto { grid-template-columns: minmax(0, 1fr) 58px; }
+  .auto-label { font-size: 11px; line-height: 1.05; white-space: normal; }
+}
 @media (max-width: 345px) {
   .bet-status { font-size: 12px; }
   .bet-repeat { font-size: 10.5px; gap: 4px; }
   .cchip { width: 31px; height: 31px; }
   .cchip span { font-size: 10px; }
-  .auto-label { font-size: 10.5px; line-height: 1.05; white-space: normal; }
+  .auto-label { font-size: 10.5px; }
   .bet-auto { grid-template-columns: minmax(0, 1fr) 56px; }
 }
 @media (prefers-reduced-motion: reduce) {

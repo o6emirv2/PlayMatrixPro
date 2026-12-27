@@ -1,14 +1,14 @@
 /* Oyun sayfaları ortak kabuğu: üst çubuk, bakiye/seviye, bağlantı durumu, ses, kurallar. */
-import { h, icon, qs, fmtNum } from '../core/dom.js?v=9';
-import { boot, openSocialCenter } from '../core/app.js?v=9';
-import { state, on } from '../core/store.js?v=9';
-import { onStatus } from '../core/socket.js?v=9';
-import { openModal, openMenu, toast } from '../core/ui.js?v=9';
-import { sound } from '../core/sound.js?v=9';
-import { updateWallet } from '../core/appshell.js?v=9';
-import { celebrate } from '../core/fx.js?v=9';
-import { loginUrl } from '../core/gate.js?v=9';
-import { startIntro } from './intro.js?v=9';
+import { h, icon, qs, fmtNum } from '../core/dom.js?v=10';
+import { boot, openSocialCenter } from '../core/app.js?v=10';
+import { state, on } from '../core/store.js?v=10';
+import { onStatus } from '../core/socket.js?v=10';
+import { openModal, openMenu, toast } from '../core/ui.js?v=10';
+import { sound } from '../core/sound.js?v=10';
+import { updateWallet } from '../core/appshell.js?v=10';
+import { celebrate } from '../core/fx.js?v=10';
+import { loginUrl } from '../core/gate.js?v=10';
+import { startIntro } from './intro.js?v=10';
 
 const TITLES = { blackjack: 'ONE BlackJack', crash: 'Crash', chess: 'Satranç', pisti: 'Pişti' };
 const ICONS = { crash: 'rocket', chess: 'chess-knight', pisti: 'suit-spade' };
@@ -114,8 +114,10 @@ function renderBar(page, rules) {
   paintDots();
 }
 
+/** rules(): [başlık, metin] listesi ya da hazır içerik (eleman). */
 function showRules(page, rules) {
-  openModal({ title: `${TITLES[page]} kuralları`, wide: true, content: h('ul', { class: 'rules' }, rules().map(([head, text]) => h('li', {}, h('strong', {}, head), ' ', text))) });
+  const body = rules();
+  openModal({ title: `${TITLES[page]} kuralları`, wide: true, content: body instanceof Node ? body : h('ul', { class: 'rules' }, body.map(([head, text]) => h('li', {}, h('strong', {}, head), ' ', text))) });
 }
 
 /**
