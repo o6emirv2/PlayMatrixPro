@@ -317,10 +317,13 @@ function historyView() {
 const winners = () => (['result', 'collect'].includes(phase()) ? G.players.filter((p) => p.state === 'win') : []);
 function winnersView(list) {
   const row = () => list.slice(0, 20).map((p) => h('span', { class: p.uid === state.profile?.uid ? 'is-mine' : '' }, p.username, h('b', {}, `+${fmtNum(p.payout)}`)));
-  const long = list.length > 3;
+  const strip = h('div', { class: 'bj-wins-row' }, h('div', {}, row()));
+  requestAnimationFrame(() => { // satıra sığmıyorsa kayarak geçer
+    if (strip.scrollWidth <= strip.clientWidth) return;
+    strip.classList.add('is-long'); strip.firstElementChild.append(...row());
+  });
   return h('div', { class: 'bj-wins', role: 'group', 'aria-label': 'Bu elin kazananları' },
-    h('small', {}, icon('crown'), `${fmtNum(G.t.tally?.win || list.length)} kazanan`, h('b', {}, `${fmtNum(list.reduce((s, p) => s + p.payout, 0))} MC`)),
-    h('div', { class: `bj-wins-row ${long ? 'is-long' : ''}`.trim() }, h('div', {}, row(), long ? row() : null)));
+    h('small', {}, icon('crown'), `${fmtNum(G.t.tally?.win || list.length)} kazanan`, h('b', {}, `${fmtNum(list.reduce((s, p) => s + p.payout, 0))} MC`)), strip);
 }
 
 let trayKey = '';

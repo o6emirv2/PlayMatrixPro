@@ -14,12 +14,13 @@ export function openNotifications() {
   const list = h('div', {}, h('div', { class: 'skel', style: { height: '64px' } }));
   const readAll = h('button', { class: 'btn btn-ghost btn-xs', type: 'button' }, 'Tümünü okundu say');
   const clearAll = h('button', { class: 'btn btn-ghost btn-xs', type: 'button' }, 'Temizle');
+  const bar = h('div', { class: 'notif-bar', hidden: true }, readAll, clearAll);
   const load = async () => {
     try {
       const r = await api.get('/api/me/notifications');
       setUnread({ notifications: r.unread });
       readAll.hidden = !r.unread;
-      clearAll.hidden = !r.items.length;
+      bar.hidden = !r.items.length;
       if (!r.items.length) { list.replaceChildren(h('div', { class: 'empty' }, icon('inbox'), h('strong', {}, 'Bildirim yok'), h('span', {}, 'Ödüller, arkadaşlık istekleri ve destek yanıtları burada görünür.'))); return; }
       list.replaceChildren(...r.items.map((n) => {
         const el = h('button', { class: `notif-item ${n.read ? '' : 'is-unread'}`, type: 'button' },
@@ -43,9 +44,8 @@ export function openNotifications() {
   };
   readAll.addEventListener('click', () => withLoading(readAll, async () => { await api.post('/api/me/notifications/read-all').catch(toastError); await load(); }));
   clearAll.addEventListener('click', () => withLoading(clearAll, async () => { await api.post('/api/me/notifications/clear').catch(toastError); await load(); }));
-  readAll.hidden = true; clearAll.hidden = true;
   const offs = [on('notify', load), on('auth', () => { if (state.auth.status !== 'ready') drawer.close(); })];
-  const drawer = openDrawer({ title: 'Bildirimler', headExtra: h('div', { style: { display: 'flex', gap: '4px' } }, readAll, clearAll), content: list, onClose: () => offs.forEach((off) => off()) });
+  const drawer = openDrawer({ title: 'Bildirimler', content: h('div', {}, bar, list), onClose: () => offs.forEach((off) => off()) });
   load();
 }
 
@@ -121,7 +121,7 @@ export function openSupport(ticketId = '') {
     }
     if (screen.name !== 'ticket' || screen.id !== id) return;
     if (!t) { showList(); return; }
-    drawer.setTitle(t.subject);
+    drawer.setTitle('Destek talebi');
     if (t.unreadForUser) { t.unreadForUser = false; api.post(`/api/support/tickets/${t.id}/seen`).catch(() => null); setUnread({ support: Math.max(0, state.unread.support - 1) }); }
     const old = keepDraft ? body.querySelector('textarea') : null;
     const draft = old?.value || '';
@@ -143,6 +143,7 @@ export function openSupport(ticketId = '') {
       catch (error) { toastError(error); }
     }));
     body.replaceChildren(
+      h('h3', { class: 'ticket-title' }, t.subject),
       h('div', { style: { display: 'flex', gap: '8px', 'align-items': 'center' } }, statusChip(t), h('span', { class: 'faint', style: { 'font-size': '13px' } }, t.category)),
       thread,
       t.status === 'closed' ? h('p', { class: 'faint' }, 'Bu talep kapatıldı. Yeni bir sorun için yeni talep oluştur.') : h('div', { class: 'form' }, reply, h('div', { style: { display: 'flex', gap: '8px', 'justify-content': 'space-between' } }, close, send)));

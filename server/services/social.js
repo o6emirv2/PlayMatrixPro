@@ -336,12 +336,12 @@ async function writeDM(uid, peerUid, rawText, cid = '') {
 }
 
 /** peerUnread: karşı tarafın henüz görmediği mesaj sayısı; note: yazmak mümkün değilse nedeni. */
+/** before: "daha eski" sayfası için ilk mesajın zamanı; aynı milisaniyedeki mesaj atlanmasın diye eşitlik dahildir, tekrarları istemci ayıklar. */
 async function dmHistory(uid, peerUid, before = 0) {
   V.uid(peerUid);
   const threadRef = db().collection('dmThreads').doc(pairId(uid, peerUid));
-  let q = threadRef.collection('messages').orderBy('at', 'desc');
-  if (before) q = q.startAfter(Number(before));
-  const [snap, thread, me, peer] = await Promise.all([q.limit(DM_PAGE).get(), threadRef.get(), users.getUser(uid), users.getUser(peerUid)]);
+  const all = threadRef.collection('messages').orderBy('at', 'desc');
+  const [snap, thread, me, peer] = await Promise.all([(before > 0 ? all.where('at', '<=', before) : all).limit(DM_PAGE).get(), threadRef.get(), users.getUser(uid), users.getUser(peerUid)]);
   const cutoff = Date.now() - configService.get().chat.dmRetentionDays * 86400000;
   const items = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.at >= cutoff).reverse();
   const unread = (thread.exists && thread.data().unread) || {};

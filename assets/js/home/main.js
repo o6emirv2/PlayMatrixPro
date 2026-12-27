@@ -621,8 +621,9 @@ function openBrowse() {
   const head = ready
     ? h('button', { class: 'browse-me', type: 'button', on: { click: go(() => openProfile()) } },
       avatar({ avatar: p.avatar, frame: p.frame, size: 48 }),
-      h('div', {}, h('strong', {}, p.username), h('span', {}, `Seviye ${p.level} · ${p.tier}`), h('div', { class: 'meter', style: { '--pct': `${p.progress.progressPct}%` } }, h('span'))),
-      h('span', { class: 'mc' }, fmtNum(p.balance)))
+      h('div', {}, h('strong', {}, p.username),
+        h('div', { class: 'browse-me-sub' }, h('span', {}, `Seviye ${p.level} · ${p.tier}`), h('span', { class: 'mc' }, fmtNum(p.balance))),
+        h('div', { class: 'meter', style: { '--pct': `${p.progress.progressPct}%` } }, h('span'))))
     : state.auth.status === 'needsProfile'
       ? h('button', { class: 'btn btn-gold btn-block', type: 'button', on: { click: go(() => openUsernameSetup()) } }, icon('user-add'), 'Profilini Tamamla')
       : h('div', { class: 'browse-auth' },

@@ -261,7 +261,7 @@
 /* Yer varsa hamleler alt alta satırlar halinde durur */
 @media (min-aspect-ratio: 6/5) and (min-height: 641px) {
   .tb-play-chess .tb-strip { grid-template-columns: minmax(0, 1fr); }
-  .ch-moves { order: 3; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; height: clamp(92px, 21svh, 230px); padding: 7px; border-radius: 16px; overflow: hidden auto; }
+  .ch-moves { order: 3; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; height: clamp(92px, 21svh, 230px); padding: 7px; border-radius: 16px; overflow-x: hidden; overflow-y: auto; }
   .ch-moves li { display: grid; grid-template-columns: 34px 1fr 1fr; gap: 2px; padding: 1px 2px; border-radius: 9px; font-size: 15px; }
   .ch-moves li:nth-child(odd) { background: rgba(255, 255, 255, .045); }
   .ch-mn { padding-left: 6px; }

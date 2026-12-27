@@ -101,6 +101,17 @@ async function run({ call, connect, emit, next, step, wait, devToken, tokens: { 
     assert.equal(hist.peerUnread, 0);
   });
 
+  await step('mesaj: aynı anda yazılmış mesajlar eski mesajların sayfa sınırında kaybolmaz', async () => {
+    const box = require('../server/config/firebase').get().db.collection('dmThreads').doc('aliceuid0--bobbyuid0').collection('messages');
+    const from = Date.now() - 60000; // dörder dörder aynı milisaniyede 60 mesaj: sınır bir dörtlüyü böler
+    for (let i = 0; i < 60; i += 1) await box.doc(`eski${i}`).set({ from: i % 2 ? 'aliceuid0' : 'bobbyuid0', text: `Eski ${i}`, at: from + Math.floor(i / 4) });
+    const first = await call('GET', '/api/social/dm/bobbyuid0', { token: A });
+    assert.equal(first.items.length, 40); assert.equal(first.hasMore, true);
+    const older = await call('GET', `/api/social/dm/bobbyuid0?before=${first.items[0].at}`, { token: A });
+    assert.equal(new Set([...first.items, ...older.items].map((m) => m.id)).size, 61);
+    assert.equal(older.hasMore, false);
+  });
+
   await step('mesaj: arkadaş olmayana yazılamaz, sebebi geçmişle birlikte gelir', async () => {
     const hist = await call('GET', '/api/social/dm/caroluid0', { token: A });
     assert.match(hist.note, /arkadaş/);

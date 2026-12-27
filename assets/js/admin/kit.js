@@ -288,7 +288,8 @@ export function countUp(el, n, { key = '', format = fmtNum } = {}) {
  * status: good|warn|bad|live durum rengi, tone: bölüm rengi, href: kutuyu bağlantı yapar, extra: mini grafik gibi ek öğe.
  */
 export function stat(label, value, { sub = '', tone = null, status = '', icon: ic = '', n = null, format = fmtNum, key = '', href = '', extra = null } = {}) {
-  const val = h('b', { class: 'ad-stat-value' }, value);
+  const size = (Number.isFinite(n) ? format(n) : String(value)).length; // büyük tutarlar kutuya sığsın
+  const val = h('b', { class: `ad-stat-value ${size > 13 ? 'is-xlong' : size > 11 ? 'is-long' : ''}`.trim() }, value);
   if (Number.isFinite(n)) countUp(val, n, { key, format });
   return h(href ? 'a' : 'div', { class: ['ad-stat', status && `is-${status}`, ic && 'has-ic', href && 'is-link'].filter(Boolean).join(' '), href: href || null, data: tone ? { tone } : {} },
     ic ? h('span', { class: 'ad-ico', 'aria-hidden': 'true' }, icon(ic)) : null,

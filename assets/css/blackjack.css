@@ -399,4 +399,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bj-live::before, .bj-wait .i, .bj-unmute, .bj-spot.is-open, .bj-btn[aria-pressed='true'] .i, .bj-ring, .bj-wins-row > div { animation: none !important; }
+  .bj-wins-row { overflow-x: auto; }
 }

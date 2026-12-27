@@ -214,7 +214,7 @@ export function confirmDialog({ title = 'Emin misin?', body = '', confirmText = 
 /* ---------------- Çekmece (masaüstünde yan panel, mobilde alt sayfa) ---------------- */
 let activeDrawer = null;
 /** setBack(fn): başlığın solundaki geri düğmesini açar, null verilirse gizler. */
-export function openDrawer({ title, content, onClose, headExtra = null, className = '' }) {
+export function openDrawer({ title, content, onClose, className = '' }) {
   if (activeDrawer) activeDrawer.close();
   let closed = false;
   let backFn = null;
@@ -223,7 +223,7 @@ export function openDrawer({ title, content, onClose, headExtra = null, classNam
   const body = h('div', { class: 'drawer-body' });
   const titleEl = h('h2', { class: 'drawer-title', id: titleId }, title);
   const backBtn = h('button', { class: 'circle-btn drawer-back', type: 'button', 'aria-label': 'Geri', hidden: true, on: { click: () => backFn?.() } }, icon('chevron-left'));
-  const head = h('div', { class: 'drawer-head' }, h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }), backBtn, titleEl, headExtra, h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')));
+  const head = h('div', { class: 'drawer-head' }, h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }), backBtn, titleEl, h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Kapat', on: { click: () => close() } }, icon('x')));
   const setBack = (fn) => { backFn = fn; backBtn.hidden = !fn; head.classList.toggle('has-back', !!fn); };
   const drawer = h('aside', { class: `drawer ${className}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, head, body);
   body.append(content);

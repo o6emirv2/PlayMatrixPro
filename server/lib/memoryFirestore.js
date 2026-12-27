@@ -4,7 +4,7 @@
  * - Yerel geliştirme ve testlerde (FIREBASE_SERVICE_ACCOUNT yokken) tek başına kullanılır.
  * - Üretimde Firestore veritabanı yoksa kalıcı yedek depo olarak kullanılır: her yazım `onWrite` kancasıyla
  *   bildirilir ve server/lib/storePersistence.js değişiklikleri Firebase Realtime Database'e toplu yazar.
- * Desteklenen alt küme: collection/doc/where/orderBy/limit/startAfter/count, get/set/update/delete,
+ * Desteklenen alt küme: collection/doc/where/orderBy/limit/count, get/set/update/delete,
  * runTransaction (seri kilit), batch, FieldValue (increment, delete, arrayUnion, arrayRemove).
  */
 const crypto = require('crypto');
@@ -145,7 +145,7 @@ const OPS = {
 class Query {
   constructor(db, collectionPath, spec = {}) {
     this._db = db; this._collectionPath = collectionPath;
-    this._spec = { filters: [], orders: [], limit: 0, startAfter: null, ...spec };
+    this._spec = { filters: [], orders: [], limit: 0, ...spec };
   }
   _with(patch) { return new Query(this._db, this._collectionPath, { ...this._spec, ...patch, filters: patch.filters || this._spec.filters.slice(), orders: patch.orders || this._spec.orders.slice() }); }
   where(field, op, value) {
@@ -154,7 +154,6 @@ class Query {
   }
   orderBy(field, dir = 'asc') { return this._with({ orders: [...this._spec.orders, { field, dir }] }); }
   limit(n) { return this._with({ limit: Math.max(0, Number(n) || 0) }); }
-  startAfter(...values) { return this._with({ startAfter: values }); }
   count() { return { get: async () => { const { size } = await this.get(); return { data: () => ({ count: size }) }; } }; }
   _run() {
     const store = this._db._store;
@@ -175,18 +174,6 @@ class Query {
       }
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
-    if (this._spec.startAfter) {
-      const cursor = this._spec.startAfter;
-      rows = rows.filter((r) => {
-        for (let i = 0; i < orders.length && i < cursor.length; i += 1) {
-          const v = getPath(r.data, orders[i].field); const c = cursor[i];
-          if (v === c) continue;
-          const after = orders[i].dir === 'desc' ? v < c : v > c;
-          return after;
-        }
-        return false;
-      });
-    }
     if (this._spec.limit) rows = rows.slice(0, this._spec.limit);
     return rows.map((r) => new DocSnapshot(new DocumentReference(this._db, this._collectionPath, r.id), clone(r.data)));
   }
