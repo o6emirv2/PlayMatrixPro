@@ -1,5 +1,5 @@
 /* Oyuna giriş denetimi: oyunlar yalnızca oturum açıkken açılır. Ana sayfa ve oyun sayfaları aynı kuralı kullanır. */
-import { h, icon, qs } from './dom.js?v=9';
+import { h, icon, qs } from './dom.js?v=10';
 
 export const GAMES = {
   blackjack: { name: 'ONE BlackJack', art: '/assets/img/games/blackjack-t.webp' },

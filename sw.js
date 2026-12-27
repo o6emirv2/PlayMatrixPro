@@ -1,8 +1,8 @@
 /* PlayMatrix servis çalışanı: çevrimdışı kabuk + görsel, krupiye yayını ve yazı tipi önbelleği. API ve soket asla önbelleğe alınmaz. */
-const VERSION = 'pm-v5.2.0';
+const VERSION = 'pm-v5.3.0';
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
-const PRECACHE = ['/', '/index.html', '/404.html', '/offline.html', '/assets/js/offline.js?v=9', '/assets/css/legal.css?v=9', '/assets/css/core.css?v=9', '/assets/css/panels.css?v=9', '/assets/css/home.css?v=9', '/assets/img/crest-96.webp', '/assets/img/crest-192.webp', '/assets/icons/sprite.svg?v=9'];
+const PRECACHE = ['/', '/index.html', '/404.html', '/offline.html', '/assets/js/offline.js?v=10', '/assets/css/legal.css?v=10', '/assets/css/core.css?v=10', '/assets/css/panels.css?v=10', '/assets/css/home.css?v=10', '/assets/img/crest-96.webp', '/assets/img/crest-192.webp', '/assets/icons/sprite.svg?v=10'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(PAGES).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

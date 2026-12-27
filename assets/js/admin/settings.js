@@ -1,8 +1,8 @@
 /* Yönetim: ana sayfa içeriği ve tema, bakım modu, denetim kaydı ve sistem durumu. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
-import { api } from '../core/api.js?v=9';
-import { THEMES } from '../core/ui.js?v=9';
-import { A, getPath, setPath, touch, bind, live, page, card, grid, stat, dbStat, table, chip, mc, mult, when, ago, duration, field, text, toggle, select, saveBar, csvButton, stamp, paintIf, minute } from './kit.js?v=9';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=10';
+import { api } from '../core/api.js?v=10';
+import { THEMES } from '../core/ui.js?v=10';
+import { A, getPath, setPath, touch, bind, live, page, card, grid, stat, dbStat, table, chip, mc, mult, when, ago, duration, field, text, toggle, select, saveBar, csvButton, stamp, paintIf, minute } from './kit.js?v=10';
 
 const GAMES = [['blackjack', 'BlackJack', 'blackjack'], ['crash', 'Crash', 'rocket'], ['chess', 'Satranç', 'chess-knight'], ['pisti', 'Pişti', 'suit-spade']];
 const GAME = Object.fromEntries(GAMES.map(([id, name, ic]) => [id, { name, ic }]));

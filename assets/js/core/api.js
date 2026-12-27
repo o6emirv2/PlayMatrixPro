@@ -1,5 +1,5 @@
 /* Sunucu API istemcisi: Bearer token ekler, hataları { error, message } biçiminde fırlatır. */
-import { resolveApiBase, timeoutSignal } from './config.js?v=9';
+import { resolveApiBase, timeoutSignal } from './config.js?v=10';
 
 let tokenProvider = async () => null;
 let adminSessionProvider = () => null;

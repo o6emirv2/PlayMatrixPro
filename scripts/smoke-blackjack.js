@@ -11,8 +11,11 @@ async function run({ connect, emit, next, step, wait, tokens }) {
   const { st, T, poke } = blackjack._internals;
 
   /* ------------------------------ Kurallar ------------------------------ */
-  const table = (m, dealer, lanes = {}) => ({ shoe: [], dealer, lanes: { m, a: null, b: null, ...lanes } });
-  const hand = (lane, n, done) => ({ ...E.createHand(lane, 100, n), done });
+  const table = (cards, dealer) => ({ shoe: [], dealer, cards, main: 2 });
+  /** Ortak sıranın verilen yerlerindeki kartlardan oluşan el; bölünen elin ilk kartı tektir. */
+  const hand = (at, done = '', cut = false) => ({ ...E.createHand(at, 100, cut), done });
+  /** Kararları işler, sıradaki kartı bekleyenlere dağıtır. */
+  const deal = (t, seats, card) => { const takers = E.closeStep(seats); if (takers.length) { t.cards.push(card); E.received(t, takers); } return takers.length; };
   await step('blackjack: el değeri, yumuşak as ve blackjack doğru hesaplanır', async () => {
     assert.deepEqual(E.count(['AS', '6H']), { total: 17, soft: true });
     assert.deepEqual(E.count(['AS', '6H', 'TD']), { total: 17, soft: false });
@@ -26,32 +29,66 @@ async function run({ connect, emit, next, step, wait, tokens }) {
   });
   await step('blackjack: sonuçlar (3:2 blackjack, beraberlik, altı kart, batan krupiye, krupiye blackjack\'i)', async () => {
     const of = (t, h) => { const o = E.outcomeOf(t, h); return `${o.outcome}:${o.pays}`; };
-    assert.equal(of(table(['AS', 'KH'], ['TD', '9C']), hand('m', 2, 'bj')), 'bj:2.5');
-    assert.equal(of(table(['AS', 'KH'], ['AD', 'QC']), hand('m', 2, 'bj')), 'push:1');
-    assert.equal(of(table(['TS', 'TH'], ['AD', 'QC']), hand('m', 2, 'stand')), 'lose:0');
-    assert.equal(of(table(['2S', '3H', '2D', '4C', '3S', '2H'], ['TD', '5C', '6H']), hand('m', 6, 'six')), 'six:2');
-    assert.equal(of(table(['TS', '3H'], ['6D', 'TC', 'KH']), hand('m', 2, 'stand')), 'win:2');
-    assert.equal(of(table(['TS', '8H'], ['8D', 'TC']), hand('m', 2, 'stand')), 'push:1');
-    assert.equal(of(table(['TS', '8H', '5D'], ['6D', 'TC', 'KH']), hand('m', 3, 'bust')), 'bust:0');
-    assert.equal(of(table(['8S', '8H'], ['TD', '9C'], { a: ['AS', 'KH'] }), hand('a', 2, '21')), 'win:2'); // bölünen elde 21 blackjack değildir
+    assert.equal(of(table(['AS', 'KH'], ['TD', '9C']), hand([0, 1], 'bj')), 'bj:2.5');
+    assert.equal(of(table(['AS', 'KH'], ['AD', 'QC']), hand([0, 1], 'bj')), 'push:1');
+    assert.equal(of(table(['AS', 'KH'], ['TD', '5C', '6H']), hand([0, 1], 'bj')), 'bj:2.5'); // krupiyenin üç kartlı 21'i blackjack değildir
+    assert.equal(of(table(['TS', 'TH'], ['AD', 'QC']), hand([0, 1], 'stand')), 'lose:0');
+    assert.equal(of(table(['TS', '5H', '6H'], ['KD', 'AC']), hand([0, 1, 2], '21')), 'lose:0');
+    assert.equal(of(table(['2S', '3H', '2D', '4C', '3S', '2H'], ['TD', '5C', '6H']), hand([0, 1, 2, 3, 4, 5], 'six')), 'six:2');
+    assert.equal(of(table(['2S', '3H', '2D', '4C', '3S', '2H'], ['TD', 'AC']), hand([0, 1, 2, 3, 4, 5], 'six')), 'six:2'); // altı kart her koşulda kazanır
+    assert.equal(of(table(['TS', '3H'], ['6D', 'TC', 'KH']), hand([0, 1], 'stand')), 'win:2');
+    assert.equal(of(table(['TS', '8H'], ['8D', 'TC']), hand([0, 1], 'stand')), 'push:1');
+    assert.equal(of(table(['TS', '8H', '5D'], ['6D', 'TC', 'KH']), hand([0, 1, 2], 'bust')), 'bust:0');
+    assert.equal(of(table(['AS', 'AH', 'KH'], ['TD', '9C']), hand([0, 2], '21', true)), 'win:2'); // bölünen elde 21 blackjack değildir
   });
   await step('blackjack: yan bahis kazançları doğru sınıflanır', async () => {
     assert.equal(E.perfectPairs(['8S', '8S']), 'perfect'); assert.equal(E.perfectPairs(['8S', '8C']), 'color'); assert.equal(E.perfectPairs(['8S', '8H']), 'mixed'); assert.equal(E.perfectPairs(['TS', 'KS']), '');
     const t3 = (...c) => E.twentyOnePlusThree(c);
     assert.equal(t3('9H', '9H', '9H'), 'suitedTrips'); assert.equal(t3('9H', '9S', '9H'), 'trips'); assert.equal(t3('TH', 'QH', 'JH'), 'straightFlush');
     assert.equal(t3('AS', '2H', '3H'), 'straight'); assert.equal(t3('QS', 'KH', 'AH'), 'straight'); assert.equal(t3('KS', 'AH', '2H'), ''); assert.equal(t3('2C', '9C', 'KC'), 'flush');
-    assert.equal(E.crazySeven(['7S', '7S', '7S']), 'threeSuited'); assert.equal(E.crazySeven(['7S', '7H', '7S']), 'three'); assert.equal(E.crazySeven(['7S', '2H', '7S']), 'twoSuited'); assert.equal(E.crazySeven(['7S', '2H', '7H']), 'two'); assert.equal(E.crazySeven(['7S', '2H', '3H']), 'one');
     assert.equal(E.bustBonus(['TS', '6H', 'KH']), '3'); assert.equal(E.bustBonus(['TS', '7H']), '');
   });
-  await step('blackjack: ikiye katlama yalnızca ilk iki kartta, bölme aynı değerde bir kez yapılır', async () => {
-    const t = table(['TS', 'KH'], ['6D']);
-    assert.deepEqual(E.options(t, hand('m', 2, '')), ['hit', 'stand', 'double', 'split']);
-    assert.deepEqual(E.options(table(['5S', '6H'], ['6D']), hand('m', 2, '')), ['hit', 'stand', 'double']);
-    assert.deepEqual(E.options(table(['5S', '6H', '2H'], ['6D']), hand('m', 3, '')), ['hit', 'stand']);
-    const [a, b] = E.split(t, hand('m', 2, ''));
-    assert.deepEqual([t.lanes.a, t.lanes.b], [['TS'], ['KH']]); assert.equal(a.lane + b.lane, 'ab');
-    t.lanes.a.push('5H'); E.received(t, 'a', [a]); assert.deepEqual(E.options(t, a), ['hit', 'stand']);
-    const aces = table(['AS', 'AH'], ['6D']); const [x] = E.split(aces, hand('m', 2, '')); aces.lanes.a.push('5H'); E.received(aces, 'a', [x]); assert.equal(x.done, 'stand');
+  await step('blackjack: Crazy 7 ilk karttan başlayarak art arda gelen yedileri sayar; bölen oyuncuda üçüncü kart ilk elinkidir', async () => {
+    const c7 = (...c) => E.crazySeven(c);
+    assert.equal(c7('7S', '7S', '7S'), 'threeSuited'); assert.equal(c7('7S', '7H', '7S'), 'three'); assert.equal(c7('7S', '7S', '9H'), 'twoSuited'); assert.equal(c7('7S', '7H'), 'two');
+    assert.equal(c7('7S', '2H'), 'one'); assert.equal(c7('7S', '2H', '7S'), 'one'); assert.equal(c7('2H', '7S', '7S'), '');
+    const t = table(['7S', '7H', '7D', '3C'], ['6D']);
+    assert.deepEqual(E.firstThree(t, [hand([0, 1, 2, 3], 'stand')]), ['7S', '7H', '7D']);
+    assert.deepEqual(E.firstThree(t, [hand([0, 1], 'stand')]), ['7S', '7H']);
+    assert.deepEqual(E.firstThree(t, [hand([0, 2], 'stand', true), hand([1, 3], 'stand', true)]), ['7S', '7H', '7D']);
+  });
+  await step('blackjack: yan bahis ödemeleri ve limitler tablodaki gibi', async () => {
+    assert.deepEqual(E.SIDE_PAYS, {
+      pp: { perfect: 25, color: 12, mixed: 6 },
+      t3: { suitedTrips: 100, straightFlush: 40, trips: 30, straight: 10, flush: 5 },
+      c7: { threeSuited: 2000, three: 500, twoSuited: 150, two: 25, one: 5 },
+      bust: { 8: 250, 7: 100, 6: 50, 5: 9, 4: 2, 3: 1 }
+    });
+    assert.deepEqual(E.LIMITS, { main: [20, 100000], pp: [20, 10000], t3: [20, 5000], c7: [20, 500], bust: [20, 2000] });
+  });
+  await step('blackjack: ikiye katlama her elin ilk iki kartında, bölme aynı değerde bir kez yapılır', async () => {
+    const t = table(['TS', 'KH', '6H'], ['6D']);
+    assert.deepEqual(E.options(t, hand([0, 1])), ['hit', 'stand', 'double', 'split']);
+    assert.deepEqual(E.options(table(['5S', '6H'], ['6D']), hand([0, 1])), ['hit', 'stand', 'double']);
+    assert.deepEqual(E.options(t, hand([0, 1, 2])), ['hit', 'stand']);
+    assert.deepEqual(E.options(t, hand([0], '', true)), [], 'tek kartlı ele karar sorulmaz');
+    assert.deepEqual(E.options(table(['TS', 'KH', 'QH'], ['6D']), hand([0, 2], '', true)), ['hit', 'stand', 'double'], 'bölünen el yeniden bölünmez');
+  });
+  await step('blackjack: bölünen ikinci el, birincisi bitmeden kart almaz; aslara birer kart gelir', async () => {
+    const t = table(['8S', '8H'], ['6D']);
+    const mine = E.split(E.openHand(t, 100)); const other = [E.openHand(t, 50)];
+    const view = () => [...mine, ...other].map((x) => `${E.cardsOf(t, x).join('')}${x.done ? `:${x.done}` : ''}`).join(' ');
+    other[0].move = 'hit';
+    assert.equal(deal(t, [mine, other], '3C'), 2); assert.equal(view(), '8S3C 8H 8S8H3C');
+    mine[0].move = 'hit'; other[0].move = 'stand';
+    assert.equal(deal(t, [mine, other], '4D'), 1); assert.equal(view(), '8S3C4D 8H 8S8H3C:stand'); assert.equal(t.main, 3);
+    mine[0].move = 'stand';
+    assert.equal(deal(t, [mine, other], 'TD'), 1); assert.equal(view(), '8S3C4D:stand 8HTD 8S8H3C:stand', 'kalan elin ardından kart ikinci ele gelir');
+    mine[1].move = 'double';
+    assert.equal(deal(t, [mine, other], '9C'), 1); assert.equal(mine[1].done, 'bust'); assert.equal(deal(t, [mine, other], '2C'), 0);
+    const aces = table(['AS', 'AH'], ['6D']); const pair = E.split(E.openHand(aces, 100));
+    deal(aces, [pair], '5H'); assert.deepEqual(pair.map((x) => x.done), ['stand', '']); deal(aces, [pair], 'KH');
+    assert.deepEqual(pair.map((x) => x.done), ['stand', '21']); assert.equal(E.outcomeOf({ ...aces, dealer: ['6D', 'TC', '2S'] }, pair[1]).pays, 2);
   });
 
   /* ------------------------------ Canlı masa ------------------------------ */
@@ -70,14 +107,17 @@ async function run({ connect, emit, next, step, wait, tokens }) {
   sA.on('bj:me', (d) => { me.A = d; }); sB.on('bj:me', (d) => { me.B = d; });
 
   await step('blackjack: masaya girince krupiye eli açar; durum, sınırlar ve ödemeler gelir', async () => {
-    const r = await emit(sA, 'bj:subscribe');
-    assert.equal(r.ok, true, r.message); assert.equal(r.table.phase, 'bet'); assert.deepEqual(r.table.limits, { minBet: 10, maxBet: 5000, sides: true, sideMax: 1000 });
+    const note = new Promise((resolve) => { sA.once('bj:notice', resolve); });
+    assert.equal((await emit(sA, 'bj:subscribe')).error, 'OUTDATED', 'eski sayfa masaya alınmaz');
+    assert.match((await note).text, /Sayfayı yenile/, 'eski sayfaya yenilemesi söylenir');
+    const r = await emit(sA, 'bj:subscribe', { v: 2 });
+    assert.equal(r.ok, true, r.message); assert.equal(r.table.phase, 'bet'); assert.deepEqual(r.table.limits, { minBet: 20, maxBet: 100000, sides: true, sideMin: 20, sideMax: { pp: 10000, t3: 5000, c7: 500, bust: 2000 } });
     assert.equal(r.pays.pp.perfect, 25); assert.equal(r.me.hands.length, 0);
-    assert.equal((await emit(sB, 'bj:subscribe')).ok, true);
+    assert.equal((await emit(sB, 'bj:subscribe', { v: 2 })).ok, true);
   });
   await step('blackjack: girişsiz ziyaretçi masayı izler ama bahis yapamaz', async () => {
     if (!guest) return;
-    assert.equal((await emit(guest, 'bj:subscribe')).ok, true);
+    assert.equal((await emit(guest, 'bj:subscribe', { v: 2 })).ok, true);
     assert.equal((await emit(guest, 'bj:bets', { main: 100 })).ok, false);
     guest.disconnect();
   });
@@ -89,12 +129,15 @@ async function run({ connect, emit, next, step, wait, tokens }) {
     log.length = 0;
   }
   const bet = async (s, bets) => { const r = await emit(s, 'bj:bets', bets); assert.equal(r.ok, true, r.message); return r; };
-  const act = (s, move, h = 0) => emit(s, 'bj:act', { move, hand: h });
+  const act = (s, move, h = 0) => emit(s, 'bj:act', { roundId: st.round?.id, step: st.round?.step, move, hand: h });
+  /** Oyuncunun verilen elinin sırası gelene kadar bekler. */
+  const turn = (who, h) => { const mine = (d) => d.hands[h]?.options.length > 0; return mine(me[who]) && st.phase === 'decide' ? me[who] : next(who === 'A' ? sA : sB, 'bj:me', mine, 6000); };
   const over = async (s = sA) => next(s, 'bj:me', (d) => d.over, 8000);
 
   await step('blackjack: sınır dışı bahis, tek başına yan bahis ve yetersiz bakiye reddedilir', async () => {
     await open();
-    for (const bad of [{ main: 5 }, { main: 5001 }, { main: 100, pp: 1001 }, { main: 100, pp: 5 }, { main: 12.5 }]) assert.equal((await emit(sA, 'bj:bets', bad)).error, 'BET_INVALID');
+    const main = 100;
+    for (const bad of [{ main: 19 }, { main: 100001 }, { main: 20.5 }, { main, pp: 19 }, { main, pp: 10001 }, { main, t3: 5001 }, { main, c7: 501 }, { main, bust: 2001 }]) assert.equal((await emit(sA, 'bj:bets', bad)).error, 'BET_INVALID', JSON.stringify(bad));
     assert.equal((await emit(sA, 'bj:bets', { main: 5000 })).error, 'INSUFFICIENT_BALANCE');
     const only = await bet(sA, { pp: 50 }); assert.equal(only.me.bets, null);
     assert.equal((await act(sA, 'hit')).ok, false);
@@ -103,7 +146,7 @@ async function run({ connect, emit, next, step, wait, tokens }) {
   await step('blackjack: ikiye katlayan ve kart alan aynı kartı alır, ödemeler doğru', async () => {
     await open('5S', '9D', '6H', '8C', 'TS');
     const [a0, b0] = [await balance('A'), await balance('B')];
-    await bet(sA, { main: 100, bust: 10 }); await bet(sA, { main: 120, bust: 20 }); await bet(sB, { main: 200, c7: 10 });
+    await bet(sA, { main: 100, bust: 30 }); await bet(sA, { main: 120, bust: 20 }); await bet(sB, { main: 200, c7: 20 });
     assert.equal(await balance('A'), a0, 'bahis süresinde para çekilmez');
     const results = Promise.all([over(sA), over(sB)]);
     poke(); await phase('decide');
@@ -116,32 +159,129 @@ async function run({ connect, emit, next, step, wait, tokens }) {
     assert.equal(ra.hands[0].bet, 240); assert.equal(ra.hands[0].outcome, 'win'); assert.equal(ra.payout, 480); assert.equal(ra.side.bust.payout, 0);
     assert.equal(rb.payout, 400); assert.equal(rb.side.c7.hit, '');
     await phase('collect'); await wait(150);
-    assert.equal(await balance('A'), a0 - 260 + 480); assert.equal(await balance('B'), b0 - 210 + 400);
+    assert.equal(await balance('A'), a0 - 260 + 480); assert.equal(await balance('B'), b0 - 220 + 400);
   });
   await step('blackjack: kapalı kart ve sıradaki kartlar açılmadan gönderilmez', async () => {
     const seen = log.findIndex((d) => d.beat?.type === 'reveal');
     assert.ok(seen > 5);
     for (const d of log.slice(0, seen)) assert.ok(!JSON.stringify(d).includes('8C'), 'kapalı kart sızdı');
     assert.ok(log.slice(0, seen).some((d) => d.dealer.length === 2 && d.dealer[1] === null));
-    assert.ok(!JSON.stringify(log.find((d) => d.phase === 'decide').lanes).includes('TS'), 'sıradaki kart sızdı');
+    assert.deepEqual(log.find((d) => d.phase === 'decide').cards, ['5S', '6H'], 'sıradaki kart sızdı');
   });
 
-  await step('blackjack: bölünen iki el ayrı oynanır, çift ve batma yan bahisleri öder', async () => {
-    await open('8S', '6D', '8H', 'TC', /* a */ '3H', /* b */ '9C', /* a */ 'QS', /* krupiye */ 'KH');
+  await step('blackjack: bölünen iki el sırayla oynanır; ikinci el, birincisi bitince ve herkesin kararından sonra kart alır', async () => {
+    await open('TS', '6D', 'KH', 'TC', /* A 1. el, B */ '3H', /* A 1. el */ '4S', /* A 2. el */ '9C', /* A 2. el, katladı */ '2D', /* krupiye */ 'KD');
     const [a0, b0] = [await balance('A'), await balance('B')];
-    await bet(sA, { main: 100, pp: 10, bust: 10 }); await bet(sB, { main: 100 });
+    await bet(sA, { main: 100, pp: 20, bust: 20 }); await bet(sB, { main: 100 });
     const results = Promise.all([over(sA), over(sB)]);
     poke(); await phase('decide');
-    assert.equal(me.A.side.pp.hit, 'mixed'); assert.equal(me.A.side.pp.payout, 70);
-    assert.equal((await act(sA, 'split')).ok, true); assert.equal((await act(sB, 'stand')).ok, true);
-    await next(sA, 'bj:me', (d) => d.hands.length === 2 && d.hands[0].options.length, 5000);
-    assert.deepEqual(me.A.hands.map((h) => `${h.lane}${h.count}${h.options.join('')}`), ['a2hitstand', 'b2hitstand']);
-    assert.equal((await act(sA, 'hit', 0)).ok, true); assert.equal((await act(sA, 'stand', 1)).ok, true);
+    const hands = () => me.A.hands.map((x) => `${x.at.join('')}${x.done ? `:${x.done}` : ''}${x.options.length ? `?${x.options.join('/')}` : ''}`);
+    assert.deepEqual(hands(), ['01?hit/stand/double/split']); assert.equal(me.A.side.pp.hit, '');
+    assert.equal((await act(sA, 'split')).ok, true); assert.deepEqual(hands(), ['01'], 'eller, öteki oyuncular karar verince ayrılır');
+    await wait(80); assert.equal(st.phase, 'decide', 'öteki oyuncunun kararı beklenir');
+    assert.equal((await act(sB, 'hit')).ok, true);
+    await turn('A', 0); assert.deepEqual(hands(), ['02?hit/stand/double', '1'], 'ilk kart birinci ele gelir, karar yalnızca ona sorulur');
+    assert.deepEqual(me.B.hands[0].at, [0, 1, 2]); assert.equal(me.B.hands[0].done, 'bust');
+    assert.match((await act(sA, 'hit', 1)).message, /Sıra bu elde değil/);
+    const step = st.round.step;
+    assert.equal((await act(sA, 'hit', 0)).ok, true);
+    await turn('A', 0); assert.deepEqual(hands(), ['023?hit/stand', '1'], 'kart isteyen birinci el sırada kalır');
+    assert.match((await emit(sA, 'bj:act', { roundId: st.round.id, step, move: 'hit', hand: 0 })).message, /süresi doldu/, 'geç ulaşan karar sonraki soruya işlenmez');
+    assert.equal((await act(sA, 'stand', 0)).ok, true);
+    await turn('A', 1); assert.deepEqual(hands(), ['023:stand', '14?hit/stand/double'], 'birinci el bitince kart ikinci ele gelir');
+    assert.equal((await act(sA, 'double', 1)).ok, true);
     const [ra, rb] = await results;
-    assert.deepEqual(ra.hands.map((h) => h.outcome), ['win', 'win']); assert.equal(ra.side.bust.payout, 20);
-    assert.equal(ra.staked, 220); assert.equal(ra.payout, 400 + 70 + 20); assert.equal(rb.payout, 200);
+    assert.deepEqual(hands(), ['023:stand', '145:21']); assert.deepEqual(ra.hands.map((x) => [x.outcome, x.bet, x.payout]), [['win', 100, 200], ['win', 200, 400]]);
+    assert.equal(ra.side.bust.payout, 40); assert.equal(ra.staked, 340); assert.equal(ra.payout, 640); assert.equal(rb.payout, 0);
+    const polls = log.filter((d) => d.beat?.type === 'card' && d.poll).map((d) => d.poll);
+    assert.deepEqual(polls[0], { hit: 1, stand: 0, double: 0, split: 1 }); assert.deepEqual(polls[2], { hit: 0, stand: 1, double: 0, split: 0 });
+    assert.deepEqual(log.findLast((d) => d.phase === 'result').tally, { win: 1, push: 0, loss: 1 });
     await phase('collect'); await wait(150);
-    assert.equal(await balance('A'), a0 - 220 + 490); assert.equal(await balance('B'), b0 + 100);
+    assert.equal(await balance('A'), a0 - 340 + 640); assert.equal(await balance('B'), b0 - 100);
+  });
+  await step('blackjack: iki oyuncu da bölerse eller birbirini beklemeden, aynı ortak kartlarla ilerler', async () => {
+    await open('8S', '7D', '8H', 'TC', /* ikisinin 1. eli */ 'TH', /* A 2., B 1. */ '5C', /* A 2., B 2. */ 'QS');
+    await bet(sA, { main: 100 }); await bet(sB, { main: 100 });
+    const results = Promise.all([over(sA), over(sB)]);
+    poke(); await phase('decide');
+    await act(sA, 'split'); await act(sB, 'split');
+    await turn('A', 0); await turn('B', 0);
+    await act(sA, 'stand', 0); await act(sB, 'hit', 0);
+    await turn('A', 1); assert.equal(me.B.hands[0].done, 'bust'); assert.deepEqual(me.B.hands.map((x) => x.options.length), [0, 0], 'ikinci eli kart bekleyen oyuncuya karar sorulmaz');
+    await act(sA, 'hit', 1);
+    await turn('B', 1); assert.deepEqual(me.A.hands[1].at, [1, 3, 4]); assert.deepEqual(me.B.hands[1].at, [1, 4]);
+    await act(sB, 'stand', 1);
+    const [ra, rb] = await results;
+    assert.deepEqual(ra.hands.map((x) => x.outcome), ['win', 'bust']); assert.deepEqual(rb.hands.map((x) => x.outcome), ['bust', 'win']);
+    assert.equal(ra.payout, 200); assert.equal(rb.payout, 200);
+  });
+  await step('blackjack: çift ve batma yan bahisleri öder', async () => {
+    await open('8S', '6D', '8H', 'TC', 'KH');
+    await bet(sA, { main: 100, pp: 20, bust: 20 });
+    const done = over(sA); poke(); await phase('decide');
+    assert.deepEqual(me.A.side.pp, { bet: 20, hit: 'mixed', payout: 140 });
+    await act(sA, 'stand');
+    const r = await done; assert.equal(r.side.bust.payout, 40); assert.equal(r.payout, 200 + 140 + 40);
+  });
+
+  await step('blackjack: Crazy 7 üçüncü kartla yükselir; duran oyuncu ilk iki kartının ödemesini alır', async () => {
+    await open('7H', '9D', '7H', '8C', '7H');
+    const [a0, b0] = [await balance('A'), await balance('B')];
+    await bet(sA, { main: 100, c7: 20 }); await bet(sB, { main: 100, c7: 20 });
+    const results = Promise.all([over(sA), over(sB)]);
+    poke(); await phase('decide');
+    assert.deepEqual(me.A.side.c7, { bet: 20, hit: 'twoSuited', payout: 20 * 151 });
+    const third = next(sA, 'bj:table', (d) => d.beat?.type === 'card' && d.beat.i === 2).then(() => me.A.side.c7.hit);
+    assert.equal((await act(sA, 'hit')).ok, true); assert.equal((await act(sB, 'stand')).ok, true);
+    assert.equal(await third, 'twoSuited', 'ödeme, kart masaya inmeden yükselmez');
+    const [ra, rb] = await results;
+    assert.deepEqual(ra.side.c7, { bet: 20, hit: 'threeSuited', payout: 20 * 2001 }); assert.equal(ra.payout, 200 + 40020);
+    assert.equal(rb.side.c7.hit, 'twoSuited'); assert.equal(rb.payout, 3020);
+    await phase('collect'); await wait(150);
+    assert.equal(await balance('A'), a0 - 120 + 40220); assert.equal(await balance('B'), b0 - 120 + 3020);
+  });
+  await step('blackjack: 7-7 bölünürse ilk ele gelen yedi üçüncü yedi sayılır', async () => {
+    await open('7S', 'TD', '7H', '7C', /* A 1. el, B */ '7D', /* A 2. el */ '2C');
+    await bet(sA, { main: 100, c7: 20 }); await bet(sB, { main: 100, c7: 20 });
+    const results = Promise.all([over(sA), over(sB)]);
+    poke(); await phase('decide');
+    assert.equal((await act(sA, 'split')).ok, true); assert.equal((await act(sB, 'hit')).ok, true);
+    await turn('A', 0); await act(sA, 'stand', 0);
+    await turn('A', 1); await act(sA, 'stand', 1);
+    const [ra, rb] = await results;
+    assert.equal(ra.side.c7.hit, 'three'); assert.equal(ra.payout, 20 * 501);
+    assert.equal(rb.side.c7.hit, 'three'); assert.equal(rb.payout, 20 * 501 + 200, 'kart isteyene de aynı kart gelir: 21');
+  });
+  await step('blackjack: krupiye asla başlayıp blackjack yaparsa üçüncü kart çekilmez, 7-7 kendi ödemesini alır', async () => {
+    await open('7S', 'AD', '7H', 'KC', '7D');
+    await bet(sA, { main: 100, c7: 20, bust: 20 });
+    const done = over(sA); poke(); await phase('insure'); await emit(sA, 'bj:insure', { yes: false });
+    const r = await done; assert.equal(r.side.c7.hit, 'two'); assert.equal(r.side.bust.payout, 0); assert.equal(r.payout, 20 * 26);
+    assert.ok(!log.some((d) => d.phase === 'decide'));
+  });
+  await step('blackjack: krupiye onlukla başlarsa karta bakılmaz; blackjack herkes oynadıktan sonra açılır ve katlanan bahsi de alır', async () => {
+    await open('5S', 'KD', '6H', 'AC', 'TS');
+    const [a0, b0] = [await balance('A'), await balance('B')];
+    await bet(sA, { main: 100 }); await bet(sB, { main: 100 });
+    const results = Promise.all([over(sA), over(sB)]);
+    poke(); await phase('decide');
+    assert.ok(!log.some((d) => ['insure', 'peek'].includes(d.phase)), 'onlukta sigorta ve kontrol yok');
+    assert.ok(!JSON.stringify(log).includes('AC'), 'kapalı as sızdı');
+    await act(sA, 'double'); await act(sB, 'stand');
+    const [ra, rb] = await results;
+    assert.deepEqual([ra.hands[0].done, ra.hands[0].outcome, ra.staked, ra.payout], ['21', 'lose', 200, 0]); assert.equal(rb.payout, 0);
+    assert.equal(log.findLast((d) => d.phase === 'result').dealer.length, 2);
+    await phase('collect'); await wait(150);
+    assert.equal(await balance('A'), a0 - 200); assert.equal(await balance('B'), b0 - 100);
+  });
+  await step('blackjack: iki taraf da blackjack yaparsa bahis iade edilir, karar sorulmaz', async () => {
+    await open('AS', 'QD', 'KH', 'AC');
+    const a0 = await balance('A');
+    await bet(sA, { main: 100 });
+    const done = over(sA); poke();
+    const r = await done; assert.equal(r.hands[0].outcome, 'push'); assert.equal(r.payout, 100);
+    assert.ok(!log.some((d) => ['decide', 'insure', 'peek'].includes(d.phase)));
+    await phase('collect'); await wait(150); assert.equal(await balance('A'), a0);
   });
 
   await step('blackjack: krupiye asla başlarsa sigorta sorulur; blackjack çıkarsa sigorta 2:1 öder', async () => {
@@ -158,13 +298,15 @@ async function run({ connect, emit, next, step, wait, tokens }) {
     assert.equal(await balance('A'), a0); assert.equal(await balance('B'), b0 - 100);
   });
 
-  await step('blackjack: oyuncunun blackjack\'i 3:2 öder; karar vermeyen kalmış sayılır', async () => {
-    await open('AS', '7D', 'KH', 'TC');
+  await step('blackjack: oyuncunun blackjack\'i 3:2 öder, Eliniz Yandı Bonusu iade edilir; karar vermeyen kalmış sayılır', async () => {
+    await open('AS', '6D', 'KH', 'TC');
     const a0 = await balance('A');
-    await bet(sA, { main: 100 });
+    await bet(sA, { main: 100, bust: 50 });
     let done = over(sA); poke();
-    assert.equal((await done).payout, 250);
+    const bj = await done; assert.equal(bj.payout, 250 + 50);
+    assert.deepEqual(bj.side.bust, { bet: 50, hit: 'back', payout: 50 }, 'oyuncuda blackjack varsa Eliniz Yandı Bonusu iade edilir');
     await phase('collect'); await wait(150);
+    assert.equal(log.find((d) => d.phase === 'result').dealer.length, 2, 'krupiye boşuna kart çekmez');
     assert.equal(await balance('A'), a0 + 150);
     await open('TS', '7D', '9H', 'TC');
     await bet(sA, { main: 100 });
@@ -179,7 +321,7 @@ async function run({ connect, emit, next, step, wait, tokens }) {
     const done = over(sB); poke(); await phase('decide');
     assert.equal((await act(sB, 'double')).error, 'INSUFFICIENT_BALANCE');
     for (let i = 0; i < 4; i += 1) {
-      if (i) await next(sB, 'bj:me', (d) => d.hands[0]?.options.length > 0, 5000);
+      await turn('B', 0);
       const r = await act(sB, 'hit'); assert.equal(r.ok, true, r.message);
     }
     const r = await done; assert.equal(r.hands[0].outcome, 'six'); assert.equal(r.payout, b0 * 2);
@@ -215,17 +357,30 @@ async function run({ connect, emit, next, step, wait, tokens }) {
     assert.equal((await back).playersCount, 0);
   });
 
+  await step('blackjack: yönetici limitleri daraltır, tablodakini aşamaz; eski sürümün kaydındaki limitler yenilenir', async () => {
+    const save = async (patch) => (await configService.update({ games: { blackjack: patch } })).games.blackjack;
+    const full = { ...configService.get().games.blackjack };
+    let c = await save({ minBet: 1000, maxBet: 200000, sideMax: { c7: 100, pp: 99999, bust: 1 } });
+    assert.deepEqual([c.minBet, c.maxBet, c.sideMax], [1000, 100000, { pp: 10000, t3: 5000, c7: 100, bust: 20 }]);
+    await open();
+    assert.equal((await emit(sA, 'bj:bets', { main: 999 })).error, 'BET_INVALID'); assert.equal((await emit(sA, 'bj:bets', { main: 1000, c7: 101 })).error, 'BET_INVALID');
+    assert.deepEqual((await bet(sA, { main: 1000, c7: 20 })).me.bets, { main: 1000, pp: 0, t3: 0, c7: 20, bust: 0 }, 'yan bahsin alt sınırı ana bahisle yükselmez');
+    await bet(sA, {});
+    c = await save({ minBet: 10, maxBet: 5000, sideMax: 1000 });
+    assert.deepEqual(c, full);
+  });
+
   await step('blackjack: yönetici durdurur, sürdürür; kasa toplamları bahis türüne göre tutar', async () => {
     const s = blackjack.admin.state();
-    assert.equal(s.stats.rounds, 7); assert.equal(s.stats.bets, 10);
+    assert.equal(s.stats.rounds, 14); assert.equal(s.stats.bets, 21);
     assert.equal(s.stats.wagered, Object.values(s.stats.by).reduce((n, x) => n + x.wagered, 0));
-    assert.equal(s.stats.houseProfit, s.stats.wagered - s.stats.paid); assert.equal(s.stats.by.insurance.paid, 150); assert.equal(s.stats.by.pp.paid, 70);
+    assert.equal(s.stats.houseProfit, s.stats.wagered - s.stats.paid); assert.equal(s.stats.by.insurance.paid, 150); assert.equal(s.stats.by.pp.paid, 140); assert.equal(s.stats.by.c7.paid, 40020 + 3020 + 10020 + 10020 + 520);
     assert.equal(blackjack.admin.pause().pauseRequested, true);
     poke(); await phase('paused', 15000);
     const again = next(sA, 'bj:table', (d) => d.phase === 'bet');
     blackjack.admin.resume(); await again;
     const profile = await users.getUser(uid.A, { fresh: true });
-    assert.equal(profile.stats.blackjack.played, 6); assert.equal(profile.hasOpenStakes, false); assert.match(profile.recentGames[0].note, /^Sen 11, krupiye 17$/);
+    assert.equal(profile.stats.blackjack.played, 13); assert.equal(profile.hasOpenStakes, false); assert.match(profile.recentGames[0].note, /^Sen 11, krupiye 17$/);
   });
 
   await step('blackjack: masada kimse yokken eller durur; bahis yokken krupiye masanın elini oynatır', async () => {
@@ -240,7 +395,7 @@ async function run({ connect, emit, next, step, wait, tokens }) {
   await step('blackjack: kapanışta yarım kalan elin bahsi tam iade edilir', async () => {
     E.draw = realDraw;
     const a0 = await balance('A');
-    await emit(sA, 'bj:subscribe'); await phase('bet'); script.length = 0;
+    await emit(sA, 'bj:subscribe', { v: 2 }); await phase('bet'); script.length = 0;
     await bet(sA, { main: 100, t3: 25 }); T.closing = 1200;
     poke(); await phase('close'); await wait(200);
     assert.equal(await balance('A'), a0 - 125);

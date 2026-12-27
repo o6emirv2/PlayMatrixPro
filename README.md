@@ -15,7 +15,9 @@ yakınlaştırma ve basılı tutarak metin seçme kapalıdır; yazı alanlarınd
 - **Oyunlar:** ONE BlackJack (canlı krupiyeli tek masa, oyuncu sınırı yok, dört yan bahis), Crash (en fazla 100x, yan yana iki bahis paneli), Satranç (saatli, tam kurallı, bot + PvP), Pişti (2 kişi ya da takımlı 4 kişi, 52 ya da 104 kart, 50–500 arası puan hedefi, bot + PvP).
   - **Giriş zorunlu:** hesaba girmeden oyuna geçilmez; giriş ekranı kendiliğinden açılır, girişten sonra seçilen oyun (ya da davet edilen oda) açılır.
   - **İntro:** her oyunun kendi açılış sahnesi vardır. Çubuk gerçek adımlara bağlıdır: dosyalar, ayarlar, hesap, soket, oyunun sunucudaki durumu, görseller.
-  - **BlackJack akışı:** masa sunucuda kesintisiz döner: bahis → kapanış → dağıtım → karar → krupiye → sonuç. Herkes aynı iki kartla başlar ve kararını kendi verir; o adımda çekilen kart, kart isteyen herkese gelir. Krupiye önceden çizilmiş kısa sahnelerden oynar, kartlar sahnenin üstüne sunucudan gelen elle yerleşir. Masada kimse yokken eller durur.
+  - **BlackJack akışı:** masa sunucuda kesintisiz döner: bahis → kapanış → dağıtım → (açık kart as ise sigorta) → karar adımları → krupiye → sonuç. Herkes aynı iki kartla başlar ve kararını kendi verir; her adımda tek kart çekilir ve o adımda kart isteyen herkese gelir. Masada kimse yokken eller durur.
+  - **BlackJack'te bölme:** eller sırayla oynanır. Birinci el bitene kadar ikinci ele kart gelmez ve karar sorulmaz; her adımda masadaki öteki oyuncuların kararı beklenir.
+  - **Krupiye:** önceden çizilmiş kısa sahnelerden oynar, kartlar sahnenin üstüne sunucudan gelen elle yerleşir. Masanın durumuna göre yaklaşık 440 sözden birini seçer ve aynı sözü art arda söylemez; söz uzunsa ona yeten sahne oynar.
   - **Satranç ve Pişti akışı:** İntro → Lobi (oda kur, açık odalar, kodla katıl) → Oda (kod, davet, koltuk ya da takım seçimi, oyuncu bekleme) → Oyun (tam ekran, yalnızca tahta ya da masa).
 - **Yönetim paneli:** `/admin/` — 3 adımlı giriş, canlı metrik grafikleri (çevrimiçi, bahis hacmi, Crash kasa neti, bellek, olay döngüsü), komut paleti (`Ctrl/⌘ K`), klavye kısayolları (`?`), CSV dışa aktarma (kullanıcılar, hesap hareketleri, denetim kaydı), kullanıcılar, bakiye, seviye, yaptırımlar, Crash kontrol merkezi, canlı BlackJack masası (durdurma, bahis türüne göre istatistik, süre ve sınırlar), bot zorlukları, ödüller, çark, promosyon kodları, ana sayfa içeriği, renk teması, sohbet moderasyonu, destek, duyurular, bakım modu, denetim kaydı.
 
@@ -26,7 +28,7 @@ Gereken: Node.js 22.
 ```bash
 npm ci
 npm run dev        # http://localhost:3000 — bellek içi veritabanı + geliştirme girişi
-npm test           # 169 test: 11 veri deposu + 158 uçtan uca (canlı bağlantı, ekonomi, oyunlar, sosyal, admin); bölümler aynı anda koşar
+npm test           # 181 test: 11 veri deposu + 170 uçtan uca (canlı bağlantı, ekonomi, oyunlar, sosyal, admin); bölümler aynı anda koşar
 npm run check      # sözdizimi + CSP (satır içi betik/stil yok) denetimi
 ```
 
@@ -134,8 +136,9 @@ yalnızca gerçekten müdahale gereken durumlarda (ör. hizmet hesabı geçersiz
 | E-posta doğrulama ödülü | 2.500 MC |
 | Haftalık aktiflik (en çok harcayan 3 kişi) | 1. 2.500, 2. 1.500, 3. 500 MC — Pazartesi 00:00 TSİ otomatik |
 | Crash bahis | en az 10, en çok 5.000 MC — çarpan tavanı 100x (panelden 2x–100x arası) |
-| BlackJack bahis | ana bahis en az 10, en çok 5.000 MC; yan bahislerin her biri en çok 1.000 MC |
-| BlackJack kuralları | 8 deste her elde yeniden karılır. Krupiye 16'ya kadar çeker, bütün 17'lerde kalır. BlackJack 3'e 2, sigorta 2'ye 1 öder. Batmadan altı kart kazanır. Bölme bir kez yapılır, bölünen aslara birer kart gelir. Ana oyunun geri ödeme oranı temel stratejiyle yaklaşık %99,5'tir. |
+| BlackJack bahis | ana bahis 20 – 100.000 MC; 21+3 20 – 5.000, Kusursuz Çiftler 20 – 10.000, Eliniz Yandı Bonusu 20 – 2.000, Crazy 7 20 – 500 MC |
+| BlackJack kuralları | 8 deste her elde yeniden karılır. Krupiye 16'ya kadar çeker, bütün 17'lerde kalır. BlackJack 3'e 2, sigorta 2'ye 1, kazanan öteki eller 1'e 1 öder. Batmadan altı kart kazanır. Krupiye yalnızca açık kartı as ise BlackJack'e bakar; açık kartı onluksa BlackJack'i herkes oynadıktan sonra açılır. Aynı değerdeki iki kart bir kez bölünür, bölünen ellerde ikiye katlanabilir, bölünen aslara birer kart gelir ve bölünmüş eldeki 21 BlackJack sayılmaz. Temel stratejiyle geri ödeme oranı %99,59'dur. |
+| BlackJack yan bahisleri | 21+3: 100, 40, 30, 10, 5 · Kusursuz Çiftler: 25, 12, 6 · Eliniz Yandı Bonusu (krupiye 8+, 7, 6, 5, 4, 3 kartla batarsa): 250, 100, 50, 9, 2, 1 · Crazy 7: 2000, 500, 150, 25, 5 (hepsi 1'e). Oyuncunun BlackJack'inde Yandı Bonusu iade edilir. |
 | Satranç / Pişti bahis | en az 500, en çok 5.000 MC |
 | Pişti puan hedefi | Zorunludur: masayı kuran 50–500 arasında bir sayı yazar, katılan bu hedefi görüp onaylar. Kartlar bitince puanlar havuzda birikir ve yeni deste dağıtılır; hedefe ilk ulaşan ya da onu ilk geçen oyuncu (4 kişilik masada takım) kazanır. |
 | Pişti masası | 2 kişi (52 ya da 104 kart) ya da 2'şer kişilik iki takım. Takımlar odada seçilir: boş yere geçilir ya da bir oyuncuya yer değiştirme isteği gönderilir. Takımlı masada kazanan iki oyuncunun her biri bahsinin iki katını alır; oda sahibi boş koltuklara bot ekleyebilir. Oyundan ayrılanın yerine bot geçer. 4 kişi ve 104 kart seçenekleri panelden kapatılabilir. |
@@ -168,9 +171,9 @@ server/games              blackjack (kurallar + canlı masa), crash, chess (moto
 server/realtime           soket kimliği, odalar, canlı istatistik
 shared                    istemci ve sunucunun ortak kullandığı katalog ve satranç motoru
 assets                    CSS, JS modülleri, yazı tipleri, ikonlar, görseller (tamamı yerel)
-assets/js/games           oyun istemcileri; dealer.js (krupiye sahneleri), ortak parçalar: intro.js, shell.js, tables.js (lobi/oda/oyun), cards.js
+assets/js/games           oyun istemcileri; dealer.js (krupiye sahneleri ve sesi), dealer-lines.js (söz tablosu, üretilmiş dosya), ortak parçalar: intro.js, shell.js, tables.js (lobi/oda/oyun), cards.js
 assets/img/{games,tables,cards}  3B oyun görselleri, tahta/masa dokuları, iskambil resimleri
-assets/media/blackjack    krupiyenin sahneleri (mp4 + webm) ve sesi
+assets/media/blackjack    krupiyenin sahneleri (mp4 + webm) ve sözleri (lines.mp3: temel, lines-more.mp3: ötekiler)
 games/{blackjack,crash,chess,pisti} oyun sayfaları
 admin/                    yönetim paneli
 legal/                    kullanım koşulları, gizlilik (KVKK), sorumlu oyun

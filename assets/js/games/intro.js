@@ -3,9 +3,9 @@
  * dosyalar + yazı tipi → yönetim ayarları → hesap → soket bağlantısı → oyunun sunucudaki güncel durumu → görseller.
  * Son adım bitince sahne kapanış hareketini oynatır ve oyun ekranı açılır.
  */
-import { h, qs, icon, prefersReducedMotion } from '../core/dom.js?v=9';
-import { state, on } from '../core/store.js?v=9';
-import { onStatus } from '../core/socket.js?v=9';
+import { h, qs, icon, prefersReducedMotion } from '../core/dom.js?v=10';
+import { state, on } from '../core/store.js?v=10';
+import { onStatus } from '../core/socket.js?v=10';
 
 const WEIGHT = { files: 14, config: 22, auth: 20, socket: 14, state: 18, art: 12 };
 const ORDER = Object.keys(WEIGHT);

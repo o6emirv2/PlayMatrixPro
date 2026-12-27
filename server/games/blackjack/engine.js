@@ -3,11 +3,13 @@
  * ONE BlackJack motoru (saf fonksiyonlar): bütün oyuncular aynı ilk iki kartla oynar, herkes kendi kararını verir.
  *
  * Kartlar: "<rütbe><renk>" (Pişti ile aynı kodlar): rütbe 2-9, T(10), J, Q, K, A; renk S(maça) H(kupa) D(karo) C(sinek).
- * Yollar (lanes): "m" ortak eldir; çekilen kart o adımda kart isteyen herkese gelir. Bölenlerin iki eli "a" ve "b"
- * yollarında yine ortak kartlarla ilerler. Bir oyuncunun eli, yolunun ilk `count` kartıdır; duran oyuncunun eli büyümez.
+ * Ortak sıra (table.cards): ilk iki kart ve sonradan çekilen bütün kartlar. Her adımda tek kart çekilir, o adımda kart
+ * bekleyen herkese gelir. El, kartlarının sıradaki yerlerini tutar (hand.at); duran oyuncunun eli büyümez.
+ * Bölünen iki el sırayla oynanır: birinci el bitmeden ikincisi ne kart alır ne de karar sorar.
  * Kurallar: 8 deste (her elde yeniden karılır), krupiye 16'ya kadar çeker ve bütün 17'lerde kalır, blackjack 3:2,
- * batmadan altı kart otomatik kazanır, aynı değerdeki iki kart bir kez bölünür (aslara birer kart), bölünen elde
- * ikiye katlama yoktur. Krupiyenin açık kartı as ise sigorta (2:1) sorulur; as ya da onluksa blackjack'e hemen bakılır.
+ * batmadan altı kart otomatik kazanır, her elin ilk iki kartında ikiye katlanır, aynı değerdeki iki kart bir kez
+ * bölünür (aslara birer kart). Krupiyenin açık kartı as ise sigorta (2:1) sorulur ve blackjack'e hemen bakılır.
+ * Onluksa bakılmaz: blackjack herkes oynadıktan sonra açılır, katlanan ve bölünen bahisler de kaybeder.
  */
 const crypto = require('crypto');
 
@@ -17,16 +19,17 @@ const FULL_DECK = SUITS.flatMap((s) => RANKS.map((r) => `${r}${s}`));
 const DECKS = 8;
 const SIX = 6;
 const DEALER_STANDS = 17;
-const LANES = ['m', 'a', 'b'];
 
-/** Yan bahislerin ödemeleri (1'e karşı), en yüksekten düşüğe. Oranlar 8 destede yaklaşık %94–96 geri öder. */
+/** Yan bahislerin ödemeleri (1'e karşı), en yüksekten düşüğe. 8 destede uzun vadede yaklaşık %94–96'sı geri döner. */
 const SIDE_PAYS = Object.freeze({
   pp: { perfect: 25, color: 12, mixed: 6 },
   t3: { suitedTrips: 100, straightFlush: 40, trips: 30, straight: 10, flush: 5 },
-  c7: { threeSuited: 1000, three: 150, twoSuited: 25, two: 14, one: 2 },
+  c7: { threeSuited: 2000, three: 500, twoSuited: 150, two: 25, one: 5 },
   bust: { 8: 250, 7: 100, 6: 50, 5: 9, 4: 2, 3: 1 }
 });
 const SIDES = Object.keys(SIDE_PAYS);
+/** Her bahsin limiti (MC): [en az, en çok]. Panelden daraltılabilir ama aşılamaz. */
+const LIMITS = Object.freeze({ main: [20, 100_000], pp: [20, 10_000], t3: [20, 5000], c7: [20, 500], bust: [20, 2000] });
 
 const rank = (c) => c[0];
 const suit = (c) => c[1];
@@ -54,52 +57,58 @@ function count(cards) {
 const isNatural = (cards) => cards.length === 2 && count(cards).total === 21;
 
 /* ----------------------------- Masa ve eller ----------------------------- */
-const createTable = () => ({ shoe: newShoe(), dealer: [], lanes: { m: [], a: null, b: null } });
-const createHand = (lane, bet, n) => ({ lane, count: n, bet, doubled: false, done: '', move: '' });
-const cardsOf = (table, hand) => table.lanes[hand.lane].slice(0, hand.count);
+/** main: bölmeyenlerin eli ortak sıranın ilk kaç kartı; masayı izleyen de bu eli görür. */
+const createTable = () => ({ shoe: newShoe(), dealer: [], cards: [], main: 2 });
+/** cut: bölünerek açılan el. */
+const createHand = (at, bet, cut = false) => ({ at, bet, cut, doubled: false, done: '', move: '' });
+const cardsOf = (table, hand) => hand.at.map((i) => table.cards[i]);
+const mainCards = (table) => table.cards.slice(0, table.main);
+/** Oyuncunun sıradaki eli. */
+const activeOf = (hands) => hands.find((h) => !h.done);
 
 /** Oyuncunun eli dağıtıldı: blackjack karar beklemez. */
 function openHand(table, bet) {
-  const hand = createHand('m', bet, 2);
-  if (isNatural(table.lanes.m)) hand.done = 'bj';
+  const hand = createHand([0, 1], bet);
+  if (isNatural(cardsOf(table, hand))) hand.done = 'bj';
   return hand;
 }
 
-/** Elin o anki seçenekleri. */
+/** Elin o anki seçenekleri. Bölünen el ikinci kartını karar sorulmadan alır. */
 function options(table, hand) {
-  if (hand.done) return [];
-  const cards = cardsOf(table, hand);
-  if (hand.lane !== 'm' || cards.length > 2) return ['hit', 'stand'];
-  return ['hit', 'stand', 'double', ...(value(cards[0]) === value(cards[1]) ? ['split'] : [])];
+  if (hand.done || hand.at.length < 2) return [];
+  if (hand.at.length > 2) return ['hit', 'stand'];
+  const [x, y] = cardsOf(table, hand);
+  return ['hit', 'stand', 'double', ...(!hand.cut && value(x) === value(y) ? ['split'] : [])];
 }
 
-/** Bölme: eldeki iki kart iki ayrı yola ayrılır; yollar masada bir kez açılır. */
-function split(table, hand) {
-  const [x, y] = table.lanes.m;
-  table.lanes.a = table.lanes.a || [x];
-  table.lanes.b = table.lanes.b || [y];
-  return ['a', 'b'].map((lane) => Object.assign(createHand(lane, hand.bet, 1), { move: 'split' }));
+/** Bölme: iki kart iki ayrı ele ayrılır. */
+const split = (hand) => hand.at.map((i) => createHand([i], hand.bet, true));
+
+/**
+ * Karar adımı kapandı: kararını vermeyen kalmış sayılır. seats: oyuncuların elleri.
+ * Dönüş: kart bekleyen eller; birinci elinde kalan oyuncunun ikinci eli bu adımın kartını alır.
+ */
+function closeStep(seats) {
+  return seats.map((hands) => {
+    const h = activeOf(hands);
+    if (h && h.at.length > 1 && (!h.move || h.move === 'stand')) Object.assign(h, { done: 'stand', move: '' });
+    return activeOf(hands);
+  }).filter(Boolean);
 }
 
-/** Karar adımı kapandı: kararını vermeyen kalmış sayılır. Dönüş: kart dağıtılacak yollar. */
-function closeStep(hands) {
-  const open = hands.filter((h) => !h.done);
-  for (const h of open) if (!h.move || h.move === 'stand') Object.assign(h, { done: 'stand', move: '' });
-  return LANES.filter((lane) => open.some((h) => h.lane === lane && !h.done));
-}
-
-/** Yola yeni kart geldi: onu bekleyen ellere işlenir. */
-function received(table, lane, hands) {
-  for (const h of hands) {
-    if (h.lane !== lane || h.done) continue;
-    h.count += 1;
+/** Ortak sıraya eklenen son kart, onu bekleyen ellere işlenir. */
+function received(table, takers) {
+  const last = table.cards.length - 1;
+  for (const h of takers) {
+    h.at.push(last);
+    if (!h.cut) table.main = h.at.length;
     const cards = cardsOf(table, h);
     const { total } = count(cards);
     if (total > 21) h.done = 'bust';
-    else if (h.count === SIX) h.done = 'six';
+    else if (cards.length === SIX) h.done = 'six';
     else if (total === 21) h.done = '21';
     else if (h.move === 'double') h.done = 'double';
-    else if (h.move === 'split' && rank(cards[0]) === 'A') h.done = 'stand';
+    else if (h.cut && rank(cards[0]) === 'A') h.done = 'stand';
     h.move = '';
   }
 }
@@ -115,9 +124,9 @@ function outcomeOf(table, hand) {
   const house = count(table.dealer).total;
   const houseNatural = isNatural(table.dealer);
   if (mine > 21) return { outcome: 'bust', pays: 0 };
+  if (hand.done === 'six') return { outcome: 'six', pays: 2 };
   if (hand.done === 'bj') return houseNatural ? { outcome: 'push', pays: 1 } : { outcome: 'bj', pays: 2.5 };
   if (houseNatural) return { outcome: 'lose', pays: 0 };
-  if (hand.done === 'six') return { outcome: 'six', pays: 2 };
   if (house > 21 || mine > house) return { outcome: 'win', pays: 2 };
   return mine === house ? { outcome: 'push', pays: 1 } : { outcome: 'lose', pays: 0 };
 }
@@ -140,22 +149,23 @@ function twentyOnePlusThree(cards) {
   return flush ? 'flush' : '';
 }
 
-/** Aynı üç kart içindeki yediler. */
+/** Ele ilk karttan başlayarak art arda gelen yediler: ilk kart, ilk iki kart ya da ilk üç kart. */
 function crazySeven(cards) {
-  const sevens = cards.filter((c) => rank(c) === '7');
-  if (!sevens.length) return '';
-  if (sevens.length === 1) return 'one';
-  const suited = sevens.every((c) => suit(c) === suit(sevens[0]));
-  return `${sevens.length === 3 ? 'three' : 'two'}${suited ? 'Suited' : ''}`;
+  const other = cards.findIndex((c) => rank(c) !== '7');
+  const sevens = other < 0 ? cards : cards.slice(0, other);
+  if (sevens.length < 2) return sevens.length ? 'one' : '';
+  return `${sevens.length === 3 ? 'three' : 'two'}${sevens.every((c) => suit(c) === suit(sevens[0])) ? 'Suited' : ''}`;
 }
+/** Oyuncuya gelen ilk üç kart; bölen oyuncuda üçüncüsü, ilk eline gelen karttır. */
+const firstThree = (table, [hand]) => table.cards.slice(0, hand.at.includes(2) ? 3 : 2);
 
 /** Krupiyenin kaç kartla battığı; batmadıysa boş. */
 const bustBonus = (dealer) => (count(dealer).total > 21 ? String(Math.min(8, dealer.length)) : '');
 
-/** İlk üç kartla sonuçlanan yan bahisler. */
+/** Kartlar dağıtılınca belli olan yan bahisler. Crazy 7, elin üçüncü kartıyla yükselebilir. */
 function firstSides(table) {
-  const three = [...table.lanes.m.slice(0, 2), table.dealer[0]];
-  return { pp: perfectPairs(three), t3: twentyOnePlusThree(three), c7: crazySeven(three) };
+  const two = table.cards.slice(0, 2);
+  return { pp: perfectPairs(two), t3: twentyOnePlusThree([...two, table.dealer[0]]), c7: crazySeven(two) };
 }
 
 /** Bahis yokken masanın eli için sade temel strateji: kart al ya da kal. */
@@ -168,4 +178,4 @@ function advise(cards, up) {
   return total >= 17 || d <= 6 ? 'stand' : 'hit';
 }
 
-module.exports = { DECKS, SIDES, SIDE_PAYS, value, count, isNatural, newShoe, draw, createTable, createHand, cardsOf, openHand, options, split, closeStep, received, dealerDraws, needsDealer, outcomeOf, perfectPairs, twentyOnePlusThree, crazySeven, bustBonus, firstSides, advise };
+module.exports = { DECKS, SIDES, SIDE_PAYS, LIMITS, value, count, isNatural, newShoe, draw, createTable, createHand, cardsOf, mainCards, activeOf, openHand, options, split, closeStep, received, dealerDraws, needsDealer, outcomeOf, perfectPairs, twentyOnePlusThree, crazySeven, firstThree, bustBonus, firstSides, advise };

@@ -1,8 +1,8 @@
 /* Yönetim: sohbet ve şikâyetler, destek talepleri, duyurular. */
-import { h, icon, fmtNum, replace } from '../core/dom.js?v=9';
-import { api } from '../core/api.js?v=9';
-import { toast, avatar } from '../core/ui.js?v=9';
-import { A, page, card, grid, table, chip, empty, when, ago, run, action, field, num, toggle, bind, touch, saveBar, paintIf, minute } from './kit.js?v=9';
+import { h, icon, fmtNum, replace } from '../core/dom.js?v=10';
+import { api } from '../core/api.js?v=10';
+import { toast, avatar } from '../core/ui.js?v=10';
+import { A, page, card, grid, table, chip, empty, when, ago, run, action, field, num, toggle, bind, touch, saveBar, paintIf, minute } from './kit.js?v=10';
 
 const userLink = (uid, name) => h('a', { class: 'ad-link', href: `#/users/${encodeURIComponent(uid)}` }, name || uid);
 /** Uzun akış kutuları: yenilemede kullanıcının kaydırdığı yer korunur. */

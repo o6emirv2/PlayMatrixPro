@@ -2,7 +2,7 @@
  * Kimlik doğrulama: Firebase Auth (e-posta/şifre). Kullanıcı adıyla giriş sunucu üzerinden "custom token" ile yapılır.
  * Geliştirme modunda (sunucu devAuth=true) sahte oturum kullanılır.
  */
-import { api } from './api.js?v=9';
+import { api } from './api.js?v=10';
 
 let mod = null;
 let auth = null;

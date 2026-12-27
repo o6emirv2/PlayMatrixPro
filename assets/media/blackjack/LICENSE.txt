@@ -26,7 +26,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The voice lines (voice.mp3) were generated with the Piper Turkish voice
+The voice lines (lines.mp3, lines-more.mp3) were generated with the Piper Turkish voice
 "tr_TR-fahrettin-medium" (https://github.com/rhasspy/piper). Its model card
 lists CC0 training data (https://github.com/NabuCasa/voice-datasets),
 fine-tuned from Piper's U.S. English "lessac" voice.

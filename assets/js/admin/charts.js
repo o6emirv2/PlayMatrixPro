@@ -1,8 +1,8 @@
 /* Yönetim paneli grafikleri: tek serili çizgi ve sütun grafiği, mini çizgi ve tablo görünümü.
    Artı imleç + ipucu fareyle, dokunarak ve klavyeyle (ok tuşları) çalışır; her grafiğin tablo görünümü de vardır.
    Seri renkleri (--s) koyu yüzeyde ayırt edilebilirlik denetiminden geçmiş sabit tonlardır. CSP gereği stiller CSSOM ile verilir. */
-import { h, icon, replace } from '../core/dom.js?v=9';
-import { countUp } from './kit.js?v=9';
+import { h, icon, replace } from '../core/dom.js?v=10';
+import { countUp } from './kit.js?v=10';
 
 const VW = 600;
 const VH = 100;

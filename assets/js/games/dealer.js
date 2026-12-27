@@ -7,34 +7,31 @@
  * Kartlar: masa düzlemi (mm) resme FELT matrisiyle oturtulur. Videodaki kart yerine varınca aynı noktada bu kart görünür.
  * Görüntü, sahne süreleri ve matris aynı 3B sahneden üretilmiştir; biri değişirse hepsi birlikte yenilenir.
  */
-import { h, qs } from '../core/dom.js?v=9';
-import { sound } from '../core/sound.js?v=9';
-import { cardEl, backEl } from './cards.js?v=9';
+import { h, qs } from '../core/dom.js?v=10';
+import { sound } from '../core/sound.js?v=10';
+import { cardEl, backEl } from './cards.js?v=10';
+import { LINES, FILES } from './dealer-lines.js?v=10';
 
 const BASE = '/assets/media/blackjack/';
 const PLATE_W = 2400; const PLATE_H = 1264;
 const FELT = [0.749654561, 0, 0, 0, -0.374771736, 0.103603576, 0, -0.000312309771, 0, 0, 1, 0, 1200, 654.062966, 0, 1];
 /** Açılışta ilk gerekenler önde; ötekiler oyun açıldıktan sonra iner. */
-const CLIPS = ['bekle1', 'kartO', 'kartK', 'ac', 'kapa', 'sor', 'cevir', 'topla', 'say', 'tebrik', 'kaybet', 'bekle2', 'bekle3', 'selam'];
+const CLIPS = ['bekle1', 'kartO', 'kartK', 'ac', 'kapa', 'sor', 'cevir', 'topla', 'say', 'tebrik', 'kaybet', 'bak', 'konus1', 'konus2', 'konus3', 'kapa2', 'bekle2', 'bekle3', 'selam'];
 const FIRST = 3;
 const IDLE = ['bekle1', 'bekle2', 'bekle3'];
-/** Krupiyenin sözleri: [ses dosyasındaki yeri (sn), süresi (sn), yazısı]. */
-const LINES = {
-  hello: [0.25, 0.871, 'Hoş geldiniz.'], open: [1.371, 1.787, 'Bahislerinizi yapın, lütfen.'], last: [3.408, 1.237, 'Son bahisler.'],
-  close: [4.895, 1.198, 'Bahisler kapandı.'], ask: [6.343, 0.993, 'Kararınızı verin.'], ins: [7.586, 1.599, 'Sigorta ister misiniz?'],
-  win: [9.435, 1.461, 'Tebrikler, kazandınız!'], lose: [11.146, 1.003, 'Krupiye kazandı.'], push: [12.399, 0.775, 'Beraberlik.'],
-  bj: [13.424, 0.667, 'BlackJack!'], dbj: [14.341, 1.387, 'Krupiye BlackJack yaptı.'], bust: [15.978, 0.864, 'Krupiye battı!'],
-  pbust: [17.092, 1.018, 'Oyuncu battı.'], six: [18.36, 1.519, 'Altı kart, kazandınız!'],
-  n4: [20.129, 0.459, 'Dört.'], n5: [20.837, 0.816, 'Toplam beş.'], n6: [21.903, 0.316, 'Altı.'], n7: [22.469, 0.342, 'Yedi.'], n8: [23.062, 0.548, 'Sekiz.'], n9: [23.859, 0.522, 'Dokuz.'],
-  n10: [24.632, 0.664, 'Toplam on.'], n11: [25.546, 0.55, 'On bir.'], n12: [26.346, 0.691, 'On iki.'], n13: [27.287, 0.502, 'On üç.'], n14: [28.039, 0.642, 'On dört.'], n15: [28.931, 0.623, 'On beş.'],
-  n16: [29.804, 0.511, 'On altı.'], n17: [30.565, 0.658, 'On yedi.'], n18: [31.474, 0.692, 'On sekiz.'], n19: [32.416, 0.746, 'On dokuz.'], n20: [33.412, 0.834, 'Toplam yirmi.'], n21: [34.496, 0.669, 'Yirmi bir.']
+/** Sahnede dudakların oynadığı aralık: [başladığı an (ms), süresi (sn)]. */
+const TALK = {
+  selam: [300, 0.87], ac: [280, 1.79], kapa: [300, 1.2], sor: [260, 1], tebrik: [260, 1.46], kaybet: [260, 1], bak: [180, 1.1],
+  kapa2: [260, 1.95], say: [160, 0.68], konus1: [160, 1.2], konus2: [180, 1.85], konus3: [180, 2.6]
 };
-/** Sahnede sözün başladığı an (ms). */
-const SPEECH = { selam: 300, ac: 280, kapa: 300, sor: 260, tebrik: 260, kaybet: 260, say: 160 };
+/** Yalnızca konuşulan sahneler, kısadan uzuna: söz, hareketli sahnenin dudaklarından uzunsa süresi yeten biri oynar. */
+const SPEAKERS = ['say', 'konus1', 'konus2', 'konus3'];
+/** Aynı hareketin uzun söze uyan biçimi. */
+const LONGER = { kapa: 'kapa2' };
 /** Sahnede kartın masaya değdiği, kapalı kartın kaldırıldığı an (ms). */
 const LAND = { kartO: 860, kartK: 760, cevir: 510 };
 /** Videodaki kartın masaya değdiği yer (mm). Video yoksa kart ayakkabıdan gelir. */
-const DROP = { d: [-35, 335], m: [0, 665], a: [0, 665], b: [0, 665] };
+const DROP = { d: [-35, 335], m: [0, 665] };
 const SHOE = [430, 342]; const TRAY = [-565, 235];
 const CARD_W = 63.5; const CARD_H = 88.9;
 
@@ -102,54 +99,112 @@ function idle() {
   play(list[idleAt % list.length]);
 }
 
-/* ------------------------------ Ses ------------------------------ */
-let voiceFile = null; let voice = null; let speaking = null;
-async function say(key, delay = 0) {
-  const line = LINES[key]; const ctx = sound.context;
-  if (!line || !ctx || !voiceFile) return;
-  const at = ctx.currentTime + delay / 1000;
-  voice = voice || ctx.decodeAudioData(voiceFile.slice(0));
-  try {
-    const buffer = await voice;
-    if (ctx.currentTime - at > 1) return; // söz çoktan geçti
-    speaking?.stop();
-    speaking = ctx.createBufferSource(); speaking.buffer = buffer;
-    speaking.connect(ctx.destination);
-    speaking.start(Math.max(at, ctx.currentTime), line[0], line[1]);
-  } catch (_) { voice = null; }
+/* ------------------------------ Konuşma ------------------------------ */
+const files = []; // inen ses dosyaları: 0 temel sözler, 1 ekler
+const heard = new Map(); // durum → son söylenenler
+const ready = new Map(); // son çözülen sözler
+const talk = { until: 0, level: 0, stop: () => null };
+let onLine = () => null; let serial = 0; let after = Promise.resolve();
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const talking = () => talk.until > performance.now();
+
+/** Durum için söz seçer: aynı söz art arda gelmez. max: en uzun süre (sn). Ek dosya inmediyse temel sözlerden seçilir. */
+function pick(key, max = Infinity) {
+  const have = (LINES[key] || []).filter(([file]) => !file || files[file]);
+  const fit = have.filter((x) => x[3] <= max);
+  const pool = fit.length ? fit : [...have].sort((x, y) => x[3] - y[3]).slice(0, 1);
+  const past = heard.get(key) || [];
+  const fresh = pool.filter((x) => !past.includes(x));
+  const list = fresh.length ? fresh : pool;
+  const line = list[Math.floor(Math.random() * list.length)];
+  if (line) heard.set(key, [line, ...past].slice(0, Math.floor(have.length / 2)));
+  return line;
+}
+
+/** Sözün sesi; her söz dosyanın içinde başlı başına bir kayıttır. */
+function voiceOf(ctx, line) {
+  let job = ready.get(line);
+  if (!job) {
+    const [file, start, size] = line;
+    job = ctx.decodeAudioData(files[file].slice(start, start + size)).catch(() => null);
+    ready.set(line, job);
+    if (ready.size > 24) ready.delete(ready.keys().next().value);
+  }
+  return job;
+}
+
+/**
+ * Sözü söyler. level: 2 oyunun kendisi (kart, sonuç), 1 soru ve duyuru, 0 sohbet. Krupiye konuşurken önceliği düşük söz
+ * ve sohbet atlanır; süren söz bitmek üzereyse beklenir, değilse kesilir. Ses kapalıyken de yazısı görünür.
+ */
+function speak(line, delay, level) {
+  const now = performance.now(); let at = now + delay;
+  if (talk.until > at) {
+    if (!level || level < talk.level) return;
+    if (talk.until - at < 700) at = talk.until + 60; else talk.stop();
+  }
+  let source = null; let over = false;
+  const shown = setTimeout(() => onLine(line[4]), at - now);
+  talk.until = at + line[3] * 1000; talk.level = level;
+  talk.stop = () => { over = true; clearTimeout(shown); try { source?.stop(); } catch (_) { /* henüz başlamadı */ } };
+  const ctx = sound.context;
+  if (ctx?.state !== 'running' || !files[line[0]]) return;
+  const start = ctx.currentTime + (at - now) / 1000;
+  voiceOf(ctx, line).then((buffer) => {
+    if (over || !buffer || ctx.currentTime - start > 0.8) return; // kesildi ya da söz çoktan geçti
+    source = ctx.createBufferSource(); source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(Math.max(start, ctx.currentTime));
+  });
+}
+
+/** Sözün süresine uyan sahne. Kart sahnelerinde dudak oynamaz, söz üstüne konuşulur. */
+function sceneFor(name, seconds) {
+  const fits = (n) => seconds <= TALK[n][1] + 0.3;
+  if (!TALK[name] || fits(name)) return name;
+  const list = [LONGER[name], ...SPEAKERS].filter((n) => urls.has(n));
+  return list.find(fits) || list.at(-1) || name;
+}
+
+async function perform(name, key, { level = 1, max } = {}) {
+  if (key && talking() && (!level || level < talk.level)) { if (TALK[name]) return false; key = ''; } // sözsüz dudak oynamasın
+  const line = key ? pick(key, max) : null;
+  const scene = line ? sceneFor(name, line[3]) : name;
+  const ok = await play(scene);
+  if (line) speak(line, ok ? TALK[scene]?.[0] || 0 : 0, level);
+  return ok;
 }
 
 /* ------------------------------ Masadaki kartlar ------------------------------ */
-const felt = new Map(); // anahtar: yol + sıra (ör. d0, m2)
+const felt = new Map(); // anahtar: sıra + kaçıncı kart (ör. d0, m2)
 let feltEl; let plateEl;
 
 const place = ([x, y], extra = '') => `translate(${(x - CARD_W / 2).toFixed(1)}px, ${(y - CARD_H / 2).toFixed(1)}px) ${extra}`.trim();
 const face = (code) => (code ? cardEl(code, { plain: true }) : backEl());
 
-/** Yoldaki i. kartın yeri: krupiyenin kartları yan yana, oyuncununkiler çerçevenin içinde, bölünen eller önde. */
-function spot(lane, i, n) {
-  const row = (cx, y, wide, gap) => { const s = n > 1 ? Math.min(gap, (wide - CARD_W) / (n - 1)) : 0; return [cx + (i - (n - 1) / 2) * s, y]; };
-  if (lane === 'd') return row(0, 335, 168, 70);
-  if (lane === 'm') return row(0, 665, 226, 42);
-  return row(lane === 'a' ? -150 : 150, 800, 220, 36);
+/** Sıradaki i. kartın yeri: krupiyenin kartları (d) önünde, ortak kartlar (m) çerçevenin içinde yan yana. */
+function spot(row, i, n) {
+  const [y, wide, gap] = row === 'd' ? [335, 168, 70] : [665, 226, 42];
+  const s = n > 1 ? Math.min(gap, (wide - CARD_W) / (n - 1)) : 0;
+  return [(i - (n - 1) / 2) * s, y];
 }
 
-/** Masadaki kartları istenen dizilişe getirir. cards: { d: [...], m: [...], a, b }; null kart kapalıdır. */
+/** Masadaki kartları istenen dizilişe getirir. cards: { d: krupiye, m: ortak kartlar }; null kart kapalıdır. */
 function layCards(cards, { shoe = false, jump = false } = {}) {
   const keep = new Set();
-  for (const lane of ['d', 'm', 'a', 'b']) {
-    const list = cards[lane] || [];
+  for (const row of ['d', 'm']) {
+    const list = cards[row];
     list.forEach((code, i) => {
-      const key = lane + i; keep.add(key);
-      const to = spot(lane, i, list.length);
+      const key = row + i; keep.add(key);
+      const to = spot(row, i, list.length);
       const old = felt.get(key);
       if (!old) {
-        const el = h('div', { class: 'bj-fc', data: { lane } }, face(code));
+        const el = h('div', { class: 'bj-fc' }, face(code));
         el.style.transform = place(to);
         feltEl.append(el);
         felt.set(key, { el, code, to });
         if (jump) return;
-        el.animate([{ transform: place(shoe ? SHOE : DROP[lane]) }, { transform: place(to) }], { duration: shoe ? 420 : 260, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+        el.animate([{ transform: place(shoe ? SHOE : DROP[row]) }, { transform: place(to) }], { duration: shoe ? 420 : 260, easing: 'cubic-bezier(.2, .8, .3, 1)' });
         return;
       }
       if (old.code !== code) { old.code = code; if (jump) old.el.replaceChildren(face(code)); else flip(old, code); }
@@ -167,6 +222,14 @@ function flip(c, code) {
   const at = c.to;
   c.el.animate([{ transform: place(at) }, { transform: place([at[0] + 10, at[1] - 26], 'scale(1.16, .06)') }], { duration: 130, easing: 'ease-in' }).finished
     .then(() => { c.el.replaceChildren(face(code)); c.el.animate([{ transform: place([at[0] + 10, at[1] - 26], 'scale(1.16, .06)') }, { transform: place(at) }], { duration: 150, easing: 'ease-out' }); }).catch(() => null);
+}
+
+/** Krupiye kapalı kartın kendine yakın kenarını kaldırıp bakar. */
+function peekCard() {
+  const c = felt.get('d1');
+  if (!c) return;
+  const flat = place(c.to); const up = place([c.to[0], c.to[1] - 5], 'scale(1.03, 1.12)');
+  c.el.animate([{ transform: flat }, { transform: flat, offset: 0.3 }, { transform: up, offset: 0.42 }, { transform: up, offset: 0.66 }, { transform: flat, offset: 0.76 }, { transform: flat }], { duration: 1700 });
 }
 
 /** Kartlar önce ortada birleşir, sonra elle atık kutusuna gider. */
@@ -194,7 +257,16 @@ async function fetchClip(name, ext) {
   } catch (_) { /* sahne inmediyse krupiye beklemede kalır */ }
 }
 
-function load() {
+async function fetchVoice(i) {
+  try {
+    const res = await fetch(BASE + FILES[i]);
+    if (res.ok) files[i] = await res.arrayBuffer();
+  } catch (_) { /* ses inmediyse sözler yalnızca yazıyla görünür */ }
+}
+
+/** caption: söylenen sözün yazısını gösterir. */
+function load(caption) {
+  onLine = caption;
   plateEl = qs('#bjPlate'); feltEl = qs('#bjFelt');
   const cast = qs('#bjCast');
   for (let i = 0; i < POOL; i += 1) videos.push(makeVideo());
@@ -210,8 +282,9 @@ function load() {
     ...(saver ? [] : CLIPS.slice(0, FIRST).map((n) => fetchClip(n, ext)))
   ]);
   first.then(async () => {
-    try { voiceFile = await (await fetch(`${BASE}voice.mp3`)).arrayBuffer(); } catch (_) { /* sessiz sürer */ }
-    if (!saver) for (const n of CLIPS.slice(FIRST)) await fetchClip(n, ext);
+    await fetchVoice(0);
+    if (saver) return;
+    for (const n of CLIPS.slice(FIRST)) { await fetchClip(n, ext); if (n === 'kaybet') await fetchVoice(1); }
   });
   // Düşük güç kipinde video ancak dokunuşla başlar: ilk dokunuş bütün oynatıcıları açar
   const unlock = () => {
@@ -226,15 +299,21 @@ function load() {
 }
 
 export const dealer = {
-  load, idle, prepare, layCards, sweepCards,
-  text: (key) => LINES[key]?.[2] || '',
+  load, idle, prepare, layCards, peekCard, sweepCards,
   /** Oynayan sahnede kartın masaya değdiği ana kadar bekler. */
   reach: (name) => new Promise((resolve) => { setTimeout(resolve, Math.max(0, LAND[name] - shown.currentTime * 1000)); }),
-  /** Sahneyi ve varsa sözünü oynatır; dönüş: sahne göründü mü. Söz, sahnedeki dudak hareketiyle başlar. */
-  async act(name, line = '') {
-    const ok = await play(name);
-    if (line) say(line, ok ? SPEECH[name] || 0 : 0);
-    return ok;
+  /** Sahneyi ve varsa sözünü hemen oynatır; dönüş: sahne göründü mü. Bekleyen sözlerden vazgeçilir. */
+  act(name, key = '', opts) { serial += 1; return perform(name, key, opts); },
+  /** Krupiye süren sözünü bitirince oynar; araya yeni bir hareket girerse atlanır. */
+  follow(name, key, opts) {
+    const mine = serial;
+    after = after.then(async () => {
+      while (mine === serial && talking()) await sleep(Math.min(150, talk.until - performance.now() + 30));
+      if (mine === serial) await perform(name, key, opts);
+    });
   },
-  say
+  /** Sırada bekleyen sorudan vazgeçer: oyuncu kararını verdi. */
+  hush() { serial += 1; },
+  /** Sahneyi değiştirmeden konuşur (kart dağıtırken). */
+  say(key, { level = 1, max } = {}) { const line = pick(key, max); if (line) speak(line, 0, level); }
 };
